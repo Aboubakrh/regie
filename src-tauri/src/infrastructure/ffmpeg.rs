@@ -335,7 +335,7 @@ fn render_args(montage: &Montage, target: &Path, live: &Path, envelopes: &[PathB
         };
         // Une source trop courte garde sa dernière image jusqu'à la fin du plan.
         graph.push(format!(
-            "[{i}:v:0]{frame},setsar=1,fps={fps},format=yuv420p,tpad=stop=-1:stop_mode=clone,trim=end_frame={frames},setpts=PTS-STARTPTS[v{i}]"
+            "[{i}:v:0]{frame},setsar=1,fps={fps},format=yuv420p,tpad=stop={frames}:stop_mode=clone,trim=end_frame={frames},setpts=PTS-STARTPTS[v{i}]"
         ));
         if clip.volume > 0.0 && matches!(clip.source, Source::Video(_)) {
             graph.push(sound_filter(i, clip.duration_ms, clip.volume, start, &format!("a{i}")));
@@ -383,8 +383,9 @@ fn render_args(montage: &Montage, target: &Path, live: &Path, envelopes: &[PathB
     if mixed.is_empty() {
         graph.push(format!("anullsrc=r=48000:cl=stereo,atrim=duration={end}[son]"));
     } else {
+        // Un silence de longueur exacte : sans fin, ffmpeg ne s'arrête parfois jamais.
         graph.push(format!(
-            "{}amix=inputs={}:normalize=0:duration=longest,alimiter=limit=0.95,apad,atrim=duration={end}[son]",
+            "{}amix=inputs={}:normalize=0:duration=longest,alimiter=limit=0.95,apad=whole_dur={end},atrim=duration={end}[son]",
             mixed.concat(),
             mixed.len()
         ));

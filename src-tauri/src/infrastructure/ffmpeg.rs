@@ -57,6 +57,31 @@ pub(super) fn command(program: &Path) -> Command {
     command
 }
 
+/// Travail de fond : les autres logiciels passent d'abord.
+fn background(program: &Path) -> Command {
+    #[cfg(unix)]
+    {
+        let mut command = command(Path::new("nice"));
+        command.args(["-n", "10"]).arg(program);
+        command
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
+        let mut command = Command::new(program);
+        command.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
+        command
+    }
+}
+
+/// Au-delà d'un tiers des cœurs, les effets chauffent le PC sans aller plus vite.
+fn threads() -> usize {
+    let all = thread::available_parallelism().map_or(4, |n| n.get());
+    (all / 3).clamp(2, 8)
+}
+
 /// Images gardées d'un GIF pour l'aperçu. Mêmes nombres que `frameAt`, dans l'atelier.
 const FRAME_COLUMNS: u64 = 8;
 fn frame_count(duration_ms: u64) -> u64 {
@@ -123,7 +148,7 @@ impl Ffmpeg {
         cancel: &AtomicBool,
         progress: OnProgress,
     ) -> Result<()> {
-        let mut child = command(self.ffmpeg.as_deref().ok_or(Error::NoTools)?)
+        let mut child = background(self.ffmpeg.as_deref().ok_or(Error::NoTools)?)
             .current_dir(folder)
             .args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-progress", "pipe:1", "-nostats"])
             .args(args)
@@ -439,6 +464,7 @@ impl MediaTools for Ffmpeg {
             masks: &masks,
             cards: &cards,
             gain,
+            threads: threads(),
         };
         let montage = &self.seekable(montage, folder.path(), cancel)?;
         self.run_in(folder.path(), render_args(montage, &prepared), montage.total_ms(), cancel, progress)

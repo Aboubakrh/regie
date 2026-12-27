@@ -156,6 +156,8 @@ pub struct Prepared<'a> {
     pub cards: &'a [String],
     /// Correction du volume final, en dB.
     pub gain: f64,
+    /// Fils de calcul pour les effets, et autant pour l'encodage.
+    pub threads: usize,
 }
 
 /// Entrées de ffmpeg, numérotées dans l'ordre où elles sont ajoutées.
@@ -294,6 +296,7 @@ pub fn loudness_args(montage: &Montage, envelopes: &[PathBuf]) -> Vec<String> {
         masks: &[],
         cards: &[],
         gain: 0.0,
+        threads: 2,
     };
     // Sans limiteur final, la crête mesurée serait celle du limiteur.
     sound_graph(montage, &mut files, &mut graph, &clips, &prepared);
@@ -457,8 +460,18 @@ pub fn render_args(montage: &Montage, prepared: &Prepared) -> Vec<String> {
         Quality::Standard => ("medium", 22),
         Quality::High => ("medium", 18),
     };
-    let mut all = files.args;
-    all.extend(args!["-filter_complex", graph.join(";"), "-map", "[film]", "-map", "[son]"]);
+    let mut all = args!["-filter_complex_threads", prepared.threads];
+    all.extend(files.args);
+    all.extend(args![
+        "-filter_complex",
+        graph.join(";"),
+        "-map",
+        "[film]",
+        "-map",
+        "[son]",
+        "-threads",
+        prepared.threads
+    ]);
     all.extend(match export.codec {
         Codec::H264 => args!["-c:v", "libx264", "-preset", preset, "-crf", crf],
         // Même rendu à l'œil avec un chiffre plus haut. L'étiquette sert aux appareils Apple.

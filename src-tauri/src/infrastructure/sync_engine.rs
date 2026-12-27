@@ -1,7 +1,7 @@
 //! Association et synchronisation entre PC. Une session est un aller-retour
 //! complet : il suffit qu'un seul des deux PC puisse joindre l'autre.
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io::{self, Read, Seek, SeekFrom, Write},
     net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket},
     sync::{
@@ -19,13 +19,18 @@ use serde::{Deserialize, Serialize};
 use super::{
     discovery::Discovery,
     secure_channel::{MAX_CHUNK, Role, SecureChannel, agree_on_key},
+    transfer_link,
 };
 use crate::{
-    application::ports::{MediaExchange, Need, Store},
+    application::{
+        ports::{MediaExchange, Need, Store},
+        transfers::Transfers,
+    },
     domain::{
         error::{Error, Result},
         peer::{Device, Peer},
         record::Record,
+        transfer::Offer,
     },
 };
 
@@ -39,6 +44,14 @@ const CODE_ATTEMPTS: u8 = 5;
 const MODE_PAIR: u8 = b'P';
 const MODE_SYNC: u8 = b'S';
 const MODE_MEDIA: u8 = b'M';
+/// Envoi de fichiers : celui qui appelle donne, ou vient chercher. Un seul des
+/// deux PC a besoin d'être joignable, même si le pare-feu de l'autre bloque.
+const MODE_GIVE: u8 = b'E';
+const MODE_FETCH: u8 = b'R';
+const TRANSFER_TIMEOUT: Duration = Duration::from_secs(30);
+/// Durée d'attente d'un nouvel envoi sur une connexion ouverte.
+const TRANSFER_PATIENCE: Duration = Duration::from_secs(20);
+const TRANSFER_RETRY: Duration = Duration::from_secs(3);
 /// Vérifier un gros fichier peut prendre quelques secondes entre deux envois.
 const MEDIA_TIMEOUT: Duration = Duration::from_secs(60);
 const ID_LENGTH: usize = 36;
@@ -99,6 +112,9 @@ struct PairingCode {
 pub struct SyncEngine {
     store: Arc<dyn Store>,
     media: Arc<dyn MediaExchange>,
+    transfers: Arc<Transfers>,
+    /// PC déjà suivis, dans chaque sens.
+    couriers: Mutex<HashSet<(String, u8)>>,
     /// Un seul échange de fichiers lancé d'ici à la fois.
     exchanging: AtomicBool,
     discovery: Option<Discovery>,
@@ -124,6 +140,7 @@ impl SyncEngine {
     pub fn start(
         store: Arc<dyn Store>,
         media: Arc<dyn MediaExchange>,
+        transfers: Arc<Transfers>,
         notify: impl Fn(Event) + Send + Sync + 'static,
     ) -> Result<Arc<Self>> {
         let listener = TcpListener::bind(("0.0.0.0", DEFAULT_PORT)).or_else(|_| TcpListener::bind(("0.0.0.0", 0)))?;
@@ -139,6 +156,8 @@ impl SyncEngine {
         let engine = Arc::new(Self {
             store,
             media,
+            transfers,
+            couriers: Mutex::default(),
             exchanging: AtomicBool::new(false),
             discovery,
             port,
@@ -158,6 +177,7 @@ impl SyncEngine {
             }
         });
 
+        engine.dispatch_couriers();
         let worker = engine.clone();
         thread::spawn(move || {
             loop {
@@ -169,6 +189,7 @@ impl SyncEngine {
                     Err(RecvTimeoutError::Timeout) => {}
                     Err(RecvTimeoutError::Disconnected) => return,
                 }
+                worker.dispatch_couriers();
                 worker.sync_all();
                 worker.exchange_files_in_background();
             }
@@ -254,6 +275,7 @@ impl SyncEngine {
 
     pub fn forget(&self, id: &str) -> Result<()> {
         self.store.remove_peer(id)?;
+        self.transfers.forget_peer(id)?;
         lock(&self.outcomes).remove(id);
         (self.notify)(Event::Status);
         Ok(())
@@ -293,6 +315,61 @@ impl SyncEngine {
                 }
             }
         }
+    }
+
+    /// Deux fils par PC associé : un qui donne, un qui va chercher.
+    fn dispatch_couriers(self: &Arc<Self>) {
+        for peer in self.store.peers().unwrap_or_default() {
+            for mode in [MODE_GIVE, MODE_FETCH] {
+                let key = (peer.device.id.clone(), mode);
+                if lock(&self.couriers).insert(key.clone()) {
+                    let engine = self.clone();
+                    thread::spawn(move || engine.run_courier(key));
+                }
+            }
+        }
+    }
+
+    fn run_courier(&self, key: (String, u8)) {
+        let find = || self.store.peers().ok()?.into_iter().find(|p| p.device.id == key.0);
+        while let Some(peer) = find() {
+            let result = if key.1 == MODE_GIVE { self.give_to(&peer) } else { self.fetch_from(&peer) };
+            if !result.unwrap_or(false) {
+                thread::sleep(TRANSFER_RETRY);
+            }
+        }
+        lock(&self.couriers).remove(&key);
+    }
+
+    fn give_to(&self, peer: &Peer) -> Result<bool> {
+        let Some(dispatch) = self.transfers.claim_for(&peer.device.id, TRANSFER_PATIENCE)? else { return Ok(true) };
+        let mut channel = self.open_transfer(peer, MODE_GIVE)?;
+        transfer_link::send(&mut channel, &dispatch)?;
+        Ok(true)
+    }
+
+    fn fetch_from(&self, peer: &Peer) -> Result<bool> {
+        let mut channel = self.open_transfer(peer, MODE_FETCH)?;
+        transfer_link::receive(&mut channel, &self.transfers, &peer.device)
+    }
+
+    fn open_transfer(&self, peer: &Peer, mode: u8) -> Result<SecureChannel> {
+        let mut last = Error::Unreachable("aucune adresse".into());
+        for address in self.addresses_of(&peer.device.id, peer.address.as_deref()) {
+            match self.open_transfer_at(&address, peer, mode) {
+                Ok(channel) => return Ok(channel),
+                Err(e) => last = e,
+            }
+        }
+        Err(last)
+    }
+
+    fn open_transfer_at(&self, address: &str, peer: &Peer, mode: u8) -> Result<SecureChannel> {
+        let mut stream = connect(address)?;
+        set_timeouts(&stream, TRANSFER_TIMEOUT)?;
+        stream.write_all(&[mode])?;
+        stream.write_all(self.store.device()?.id.as_bytes())?;
+        SecureChannel::establish(stream, &peer.key, Role::Client).map_err(|_| Error::Rejected)
     }
 
     fn addresses_of(&self, target: &str, known: Option<&str>) -> Vec<String> {
@@ -358,6 +435,7 @@ impl SyncEngine {
             MODE_PAIR => self.serve_pairing(stream),
             MODE_SYNC => self.serve_sync(stream),
             MODE_MEDIA => self.serve_media(stream),
+            MODE_GIVE | MODE_FETCH => self.serve_transfer(stream, mode[0]),
             _ => Err(Error::Rejected),
         }
     }
@@ -400,6 +478,19 @@ impl SyncEngine {
         channel.send(&ours.needs)?;
         self.send_files(&mut channel, &theirs)?;
         self.receive_files(&mut channel, &ours.needs)
+    }
+
+    fn serve_transfer(&self, stream: TcpStream, mode: u8) -> Result<()> {
+        set_timeouts(&stream, TRANSFER_TIMEOUT)?;
+        let (peer, mut channel) = self.welcome(stream)?;
+        if mode == MODE_GIVE {
+            transfer_link::receive(&mut channel, &self.transfers, &peer.device)?;
+            return Ok(());
+        }
+        match self.transfers.claim_for(&peer.device.id, TRANSFER_PATIENCE)? {
+            Some(dispatch) => transfer_link::send(&mut channel, &dispatch),
+            None => Ok(channel.send(&None::<Offer>)?),
+        }
     }
 
     fn serve_sync(&self, stream: TcpStream) -> Result<()> {
@@ -504,8 +595,12 @@ impl Drop for Claim<'_> {
 }
 
 fn prepare_for_files(stream: &TcpStream) -> io::Result<()> {
-    stream.set_read_timeout(Some(MEDIA_TIMEOUT))?;
-    stream.set_write_timeout(Some(MEDIA_TIMEOUT))
+    set_timeouts(stream, MEDIA_TIMEOUT)
+}
+
+fn set_timeouts(stream: &TcpStream, limit: Duration) -> io::Result<()> {
+    stream.set_read_timeout(Some(limit))?;
+    stream.set_write_timeout(Some(limit))
 }
 
 fn connect(address: &str) -> Result<TcpStream> {
@@ -518,8 +613,7 @@ fn connect(address: &str) -> Result<TcpStream> {
 
 fn prepare(stream: &TcpStream) -> io::Result<()> {
     stream.set_nodelay(true)?;
-    stream.set_read_timeout(Some(IO_TIMEOUT))?;
-    stream.set_write_timeout(Some(IO_TIMEOUT))
+    set_timeouts(stream, IO_TIMEOUT)
 }
 
 /// Adresse de l'interface principale. Aucun paquet n'est envoyé.

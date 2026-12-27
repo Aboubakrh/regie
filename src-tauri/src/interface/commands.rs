@@ -6,12 +6,13 @@ use std::{
 
 use serde_json::{Map, Value};
 use tauri::State;
-use tauri_plugin_opener::open_path;
+use tauri_plugin_opener::{open_path, reveal_item_in_dir};
 
 use crate::{
     application::{
         jobs::Job,
         studio::{Library, Studio},
+        transfers::{TransferView, Transfers},
         workspace::Workspace,
     },
     domain::{entity::Kind, error::{Error, Result}, peer::Device},
@@ -23,6 +24,7 @@ use crate::{
 
 type Engine<'a> = State<'a, Arc<SyncEngine>>;
 type Atelier<'a> = State<'a, Arc<Studio>>;
+type Courier<'a> = State<'a, Arc<Transfers>>;
 
 #[tauri::command(async)]
 pub fn list_records(workspace: State<Arc<Workspace>>, kind: Kind) -> Result<Vec<Value>> {
@@ -149,4 +151,43 @@ pub fn open_folder(studio: Atelier, content_id: String, with_files: bool) -> Res
     let folder =
         if with_files { studio.copy_to_folder(&content_id)? } else { studio.folder(&content_id)? };
     open_path(folder, None::<&str>).map_err(|e| Error::File(e.to_string()))
+}
+
+#[tauri::command(async)]
+pub fn list_transfers(transfers: Courier) -> Result<Vec<TransferView>> {
+    transfers.list()
+}
+
+#[tauri::command(async)]
+pub fn send_files(transfers: Courier, peer_id: String, paths: Vec<PathBuf>) -> Result<()> {
+    transfers.send(&peer_id, &paths)
+}
+
+#[tauri::command(async)]
+pub fn cancel_transfer(transfers: Courier, id: String) -> Result<()> {
+    transfers.cancel(&id)
+}
+
+#[tauri::command(async)]
+pub fn retry_transfer(transfers: Courier, id: String) -> Result<()> {
+    transfers.retry(&id)
+}
+
+#[tauri::command(async)]
+pub fn clear_transfers(transfers: Courier) -> Result<()> {
+    transfers.clear_finished()
+}
+
+/// Montre le fichier dans l'explorateur, ou au moins le dossier qui le contient.
+#[tauri::command(async)]
+pub fn show_transfer(transfers: Courier, id: String) -> Result<()> {
+    let path = transfers.location(&id)?;
+    reveal_item_in_dir(&path)
+        .or_else(|_| open_path(path.parent().unwrap_or(&path), None::<&str>))
+        .map_err(|e| Error::File(e.to_string()))
+}
+
+#[tauri::command(async)]
+pub fn open_inbox(transfers: Courier) -> Result<()> {
+    open_path(transfers.inbox()?, None::<&str>).map_err(|e| Error::File(e.to_string()))
 }

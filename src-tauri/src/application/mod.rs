@@ -3,3 +3,4 @@ pub mod ports;
 pub mod workspace;
 pub mod jobs;
 pub mod studio;
+pub mod transfers;

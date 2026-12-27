@@ -141,3 +141,21 @@ export interface Job {
   progress: number | null;
   bytes: number | null;
 }
+
+/** Envoi direct entre deux PC, hors de la bibliothèque des vidéos. */
+export interface Transfer {
+  id: string;
+  peer: Device;
+  direction: "sent" | "received";
+  title: string;
+  files: number;
+  size: number;
+  state: "waiting" | "done" | "failed" | "cancelled";
+  error: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+  /** Des octets circulent en ce moment. */
+  active: boolean;
+  done: number;
+  bytesPerSecond: number;
+}

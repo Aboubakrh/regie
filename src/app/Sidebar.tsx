@@ -1,5 +1,6 @@
 import {
   ArrowsClockwise,
+  ArrowsLeftRight,
   CalendarBlank,
   CheckSquare,
   CurrencyCircleDollar,
@@ -12,14 +13,14 @@ import {
   Sun,
   type Icon,
 } from "@phosphor-icons/react";
-import { useJobs, useSyncStatus } from "../data/hooks";
+import { useJobs, useSyncStatus, useTransfers } from "../data/hooks";
 import { relativeTime } from "../domain/dates";
 import type { SyncStatus } from "../domain/types";
 import { jobLabel } from "../domain/labels";
 import { Progress } from "../ui/controls";
 import { useTheme, type Theme } from "../ui/theme";
 
-export type Section = "production" | "week" | "contents" | "tasks" | "routines" | "resources" | "devices";
+export type Section = "production" | "week" | "contents" | "tasks" | "routines" | "resources" | "transfers" | "devices";
 
 const ITEMS: [Section, string, Icon][] = [
   ["production", "Production", FilmSlate],
@@ -28,6 +29,7 @@ const ITEMS: [Section, string, Icon][] = [
   ["tasks", "Tâches", CheckSquare],
   ["routines", "Routines", Repeat],
   ["resources", "Revenus", CurrencyCircleDollar],
+  ["transfers", "Transferts", ArrowsLeftRight],
   ["devices", "Appareils", Devices],
 ];
 
@@ -52,6 +54,7 @@ export function Sidebar({ section, onChange }: { section: Section; onChange: (s:
   const jobs = useJobs();
   // L'assemblage est ce qu'on attend le plus.
   const job = jobs.find((j) => j.kind === "render") ?? jobs[0];
+  const moving = useTransfers().data?.filter((t) => t.active) ?? [];
   const current = THEMES[theme];
   return (
     <nav className="sidebar" aria-label="Navigation principale">
@@ -75,6 +78,12 @@ export function Sidebar({ section, onChange }: { section: Section; onChange: (s:
           <button type="button" className="sync-line job" onClick={() => onChange("production")}>
             <span>{jobLabel[job.kind]}{jobs.length > 1 && ` et ${jobs.length - 1} autre${jobs.length > 2 ? "s" : ""}`}</span>
             <Progress value={job.progress} label={job.label} />
+          </button>
+        )}
+        {moving.length > 0 && (
+          <button type="button" className="sync-line job" onClick={() => onChange("transfers")}>
+            <span>{moving[0].direction === "sent" ? "Envoi" : "Réception"}{moving.length > 1 && ` et ${moving.length - 1} autre${moving.length > 2 ? "s" : ""}`}</span>
+            <Progress value={moving[0].size > 0 ? moving[0].done / moving[0].size : null} label={moving[0].title} />
           </button>
         )}
         <button type="button" className="sync-line" onClick={() => onChange("devices")}>

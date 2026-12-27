@@ -8,6 +8,7 @@ import { ProductionView } from "../features/production/ProductionView";
 import { ResourcesView } from "../features/resources/ResourcesView";
 import { RoutinesView } from "../features/routines/RoutinesView";
 import { TasksView } from "../features/tasks/TasksView";
+import { TransfersView } from "../features/transfers/TransfersView";
 import { WeekView } from "../features/week/WeekView";
 import { useToast } from "../ui/feedback";
 import { Sidebar, type Section } from "./Sidebar";
@@ -57,6 +58,7 @@ export function App() {
             tasks: <TasksView />,
             routines: <RoutinesView />,
             resources: <ResourcesView />,
+            transfers: <TransfersView onPair={() => go("devices")} />,
             devices: <DevicesView />,
           }[section]
         )}

@@ -150,6 +150,12 @@ input[type="checkbox"] { width: 17px; height: 17px; margin: 0; accent-color: var
 .stage:has(:checked) { border-color: var(--cobalt); background: var(--cobalt-tint); color: var(--cobalt); font-weight: 600; }
 .stage:has(:focus-visible) { outline: 2px solid var(--cobalt); outline-offset: 2px; }
 
+/* Transferts */
+.view-body.dropping { box-shadow: inset 0 0 0 2px var(--cobalt); background: var(--cobalt-tint); }
+.section > header .end { margin-left: auto; }
+.transfer { display: grid; gap: 5px; padding: 5px 0; }
+.transfer-error { color: var(--brick); font-size: 13px; }
+
 /* Appareils */
 .code, .code-input { font-variant-numeric: tabular-nums; }
 .code { display: flex; gap: 6px; font-size: 30px; font-weight: 600; }

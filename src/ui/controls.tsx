@@ -10,28 +10,33 @@ import {
 } from "react";
 import type { Icon } from "@phosphor-icons/react";
 
-interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+/** Le clic ne transmet jamais son événement : il finirait pris pour une donnée. */
+interface ClickProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onClick"> {
+  onClick?: () => void;
+}
+
+interface ButtonProps extends ClickProps {
   variant?: "primary" | "plain" | "danger";
   icon?: Icon;
 }
 
-export function Button({ variant = "plain", icon: Glyph, children, ...rest }: ButtonProps) {
+export function Button({ variant = "plain", icon: Glyph, children, onClick, ...rest }: ButtonProps) {
   return (
-    <button type="button" className={`button ${variant}`} {...rest}>
+    <button type="button" className={`button ${variant}`} {...rest} onClick={() => onClick?.()}>
       {Glyph && <Glyph size={17} aria-hidden />}
       {children}
     </button>
   );
 }
 
-interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+interface IconButtonProps extends ClickProps {
   label: string;
   icon: Icon;
 }
 
-export function IconButton({ label, icon: Glyph, ...rest }: IconButtonProps) {
+export function IconButton({ label, icon: Glyph, onClick, ...rest }: IconButtonProps) {
   return (
-    <button type="button" className="icon-button" aria-label={label} title={label} {...rest}>
+    <button type="button" className="icon-button" aria-label={label} title={label} {...rest} onClick={() => onClick?.()}>
       <Glyph size={18} aria-hidden />
     </button>
   );

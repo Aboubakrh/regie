@@ -7,3 +7,4 @@ pub mod secure_channel;
 pub mod sqlite;
 pub mod sync_engine;
 pub mod vault;
+mod transfer_link;

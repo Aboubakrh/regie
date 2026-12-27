@@ -9,6 +9,7 @@ use application::{
     jobs::Jobs,
     ports::{MediaTools, MediaVault, Store},
     studio::{Notice, Studio},
+    transfers::{self, Transfers},
     workspace::Workspace,
 };
 use infrastructure::{
@@ -53,6 +54,13 @@ pub fn run() {
             commands::render,
             commands::cancel_render,
             commands::open_folder,
+            commands::list_transfers,
+            commands::send_files,
+            commands::cancel_transfer,
+            commands::retry_transfer,
+            commands::clear_transfers,
+            commands::show_transfer,
+            commands::open_inbox,
         ])
         .run(tauri::generate_context!())
         .expect("impossible de démarrer l'application");
@@ -106,7 +114,16 @@ fn compose(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     Inbox::start(store.clone(), studio.clone());
 
     let handle = app.clone();
-    app.manage(SyncEngine::start(store, studio, move |event| {
+    let transfers = Transfers::new(store.clone(), received_dir(app)?, move |notice| {
+        let _ = match notice {
+            transfers::Notice::Changed => handle.emit("transfers-changed", ()),
+            transfers::Notice::Message(text) => handle.emit("message", text),
+        };
+    });
+    app.manage(transfers.clone());
+
+    let handle = app.clone();
+    app.manage(SyncEngine::start(store, studio, transfers, move |event| {
         let _ = handle.emit(
             match event {
                 Event::Records => "records-changed",
@@ -135,6 +152,15 @@ fn projects_dir(app: &AppHandle) -> tauri::Result<PathBuf> {
         return Ok(PathBuf::from(dir));
     }
     let base = app.path().video_dir().or_else(|_| app.path().home_dir())?;
+    Ok(base.join("Régie"))
+}
+
+/// Fichiers envoyés par l'autre PC, là où l'on cherche d'habitude.
+fn received_dir(app: &AppHandle) -> tauri::Result<PathBuf> {
+    if let Some(dir) = std::env::var_os("REGIE_RECEIVED_DIR") {
+        return Ok(PathBuf::from(dir));
+    }
+    let base = app.path().download_dir().or_else(|_| app.path().home_dir())?;
     Ok(base.join("Régie"))
 }
 

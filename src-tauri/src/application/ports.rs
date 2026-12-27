@@ -13,6 +13,7 @@ use crate::domain::{
     montage::Montage,
     peer::{Device, Peer},
     record::Record,
+    transfer::{Entry, Transfer},
 };
 
 /// Modifications à transmettre et position atteinte dans le journal.
@@ -54,8 +55,18 @@ pub trait LocalStore: Send + Sync {
     fn set_stamp(&self, path: &Path, stamp: FileStamp) -> Result<()>;
 }
 
-pub trait Store: RecordStore + PeerStore + LocalStore {}
-impl<T: RecordStore + PeerStore + LocalStore> Store for T {}
+/// Transferts entre PC, chacun gardant sa propre liste.
+pub trait TransferStore: Send + Sync {
+    fn transfers(&self) -> Result<Vec<Transfer>>;
+    fn transfer(&self, id: &str) -> Result<Option<Transfer>>;
+    fn manifest(&self, id: &str) -> Result<Vec<Entry>>;
+    /// `None` garde la liste de fichiers déjà enregistrée.
+    fn save_transfer(&self, transfer: &Transfer, manifest: Option<&[Entry]>) -> Result<()>;
+    fn remove_transfer(&self, id: &str) -> Result<()>;
+}
+
+pub trait Store: RecordStore + PeerStore + LocalStore + TransferStore {}
+impl<T: RecordStore + PeerStore + LocalStore + TransferStore> Store for T {}
 
 /// Coffre de fichiers rangés par empreinte SHA-256.
 pub trait MediaVault: Send + Sync {

@@ -12,6 +12,7 @@ const recordsKey = (kind: Kind) => ["records", kind] as const;
 const syncKey = ["sync"] as const;
 const libraryKey = ["library"] as const;
 const jobsKey = ["jobs"] as const;
+const transfersKey = ["transfers"] as const;
 
 export function useRecords<K extends Kind>(kind: K) {
   return useQuery({ queryKey: recordsKey(kind), queryFn: () => gateway.list(kind) });
@@ -49,6 +50,7 @@ export function useSyncStatus() {
   return useQuery({ queryKey: syncKey, queryFn: gateway.syncStatus });
 }
 
+export const useTransfers = () => useQuery({ queryKey: transfersKey, queryFn: gateway.transfers });
 export const useLibrary = () => useQuery({ queryKey: libraryKey, queryFn: gateway.library });
 export const useJobs = () => useQuery({ queryKey: jobsKey, queryFn: gateway.jobs }).data ?? NO_JOBS;
 const NO_JOBS: Job[] = [];
@@ -91,6 +93,7 @@ export function useLiveUpdates(onMessage: (text: string) => void) {
         void client.invalidateQueries({ queryKey: ["waveform"] });
       }),
       gateway.onJobsChanged(() => void client.invalidateQueries({ queryKey: jobsKey })),
+      gateway.onTransfersChanged(() => void client.invalidateQueries({ queryKey: transfersKey })),
       gateway.onMessage(onMessage),
       gateway.onSyncChanged(() => void client.invalidateQueries({ queryKey: syncKey })),
     ];

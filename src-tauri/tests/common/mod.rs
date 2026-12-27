@@ -12,6 +12,7 @@ use regie_lib::{
         jobs::Jobs,
         ports::{MediaVault, Store},
         studio::{Notice, Studio},
+        transfers::Transfers,
         workspace::Workspace,
     },
     infrastructure::{
@@ -25,6 +26,7 @@ pub struct Pc {
     pub workspace: Arc<Workspace>,
     pub engine: Arc<SyncEngine>,
     pub studio: Arc<Studio>,
+    pub transfers: Arc<Transfers>,
     pub vault: Arc<dyn MediaVault>,
     pub server: MediaServer,
     pub address: String,
@@ -55,10 +57,11 @@ pub fn pc(name: &str) -> Pc {
     .unwrap();
     Inbox::start(store.clone(), studio.clone());
     let server = MediaServer::start(vault.clone(), studio.clone()).unwrap();
-    let engine = SyncEngine::start(store, studio.clone(), |_| {}).unwrap();
+    let transfers = Transfers::new(store.clone(), dir.path().join("recus"), |_| {});
+    let engine = SyncEngine::start(store, studio.clone(), transfers.clone(), |_| {}).unwrap();
     let status = serde_json::to_value(engine.status().unwrap()).unwrap();
     let port = status["address"].as_str().unwrap().rsplit(':').next().unwrap().to_owned();
-    Pc { workspace, engine, studio, vault, server, address: format!("127.0.0.1:{port}"), messages, dir }
+    Pc { workspace, engine, studio, transfers, vault, server, address: format!("127.0.0.1:{port}"), messages, dir }
 }
 
 pub fn paired() -> (Pc, Pc) {

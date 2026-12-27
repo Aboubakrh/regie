@@ -1,6 +1,6 @@
 [package]
 name = "regie"
-version = "0.2.0"
+version = "0.3.0"
 description = "Régie de contenu locale, synchronisée entre deux PC"
 authors = ["Aboubakrh développement"]
 edition = "2024"

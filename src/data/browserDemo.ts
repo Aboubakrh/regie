@@ -55,6 +55,12 @@ export function startDemo() {
     nearby: [{ id: "c", name: "Portable" }],
   };
 
+  const transfer = (id: string, values: object) => ({ id, peer: status.peers[0], direction: "sent", files: 1, size: 4_200_000, state: "done", error: null, createdAt: new Date().toISOString(), finishedAt: new Date().toISOString(), active: false, done: 0, bytesPerSecond: 0, ...values });
+  const transfers = [
+    transfer("1", { title: "Rushs tournage", files: 48, size: 12_400_000_000, state: "waiting", active: true, done: 5_100_000_000, bytesPerSecond: 94_000_000, finishedAt: null }),
+    transfer("2", { title: "facture.pdf", direction: "received" }),
+    transfer("3", { title: "polices.zip et 2 autres", files: 3, state: "failed", error: "Fichier : plus assez de place sur le PC qui reçoit" }),
+  ];
   const trash = new Map<string, Row>();
 
   mockWindows("main");
@@ -83,6 +89,7 @@ export function startDemo() {
       case "library": return { available: ["h1", "h2", "h3", "h4"], posters: [], proxies: [], usedBytes: 51_000_000, tools: true };
       case "waveform": return Array.from({ length: 725 }, (_, i) => Math.round(120 + 110 * Math.sin(i / 3) * Math.sin(i / 17)));
       case "list_jobs": return [{ id: "w", kind: "writing", contentId: "demo-0", label: "plan-04.mp4", progress: null, bytes: 31_000_000 }];
+      case "list_transfers": return transfers;
       case "sync_status": return status;
       case "open_pairing": return "482915";
       case "pair_device": throw "Code incorrect ou expiré";

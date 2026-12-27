@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
-import type { Device, EntityMap, Job, Kind, Library, Patch, SyncStatus } from "../domain/types";
+import type { Device, EntityMap, Job, Kind, Library, Patch, SyncStatus, Transfer } from "../domain/types";
 
 export const gateway = {
   list: <K extends Kind>(kind: K) => invoke<EntityMap[K][]>("list_records", { kind }),
@@ -25,6 +25,16 @@ export const gateway = {
   cancelRender: (contentId: string) => invoke<void>("cancel_render", { contentId }),
   openFolder: (contentId: string, withFiles: boolean) => invoke<void>("open_folder", { contentId, withFiles }),
 
+  transfers: () => invoke<Transfer[]>("list_transfers"),
+  chooseToSend: (folder: boolean) =>
+    open({ multiple: true, directory: folder, title: folder ? "Envoyer des dossiers" : "Envoyer des fichiers" }),
+  sendFiles: (peerId: string, paths: string[]) => invoke<void>("send_files", { peerId, paths }),
+  cancelTransfer: (id: string) => invoke<void>("cancel_transfer", { id }),
+  retryTransfer: (id: string) => invoke<void>("retry_transfer", { id }),
+  clearTransfers: () => invoke<void>("clear_transfers"),
+  showTransfer: (id: string) => invoke<void>("show_transfer", { id }),
+  openInbox: () => invoke<void>("open_inbox"),
+
   syncStatus: () => invoke<SyncStatus>("sync_status"),
   syncNow: () => invoke<void>("sync_now"),
   openPairing: () => invoke<string>("open_pairing"),
@@ -38,6 +48,7 @@ export const gateway = {
   onFileDrag: (run: (event: DragDropEvent) => void) => getCurrentWebview().onDragDropEvent((e) => run(e.payload)),
   onMediaChanged: (run: () => void) => listen("media-changed", run),
   onJobsChanged: (run: () => void) => listen("jobs-changed", run),
+  onTransfersChanged: (run: () => void) => listen("transfers-changed", run),
   onMessage: (run: (text: string) => void) => listen<string>("message", (e) => run(e.payload)),
   onSyncChanged: (run: () => void) => listen("sync-changed", run),
 };

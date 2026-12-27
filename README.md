@@ -39,12 +39,16 @@ npm run tauri dev
 
 Si le PC n'apparaît pas, utilise « Saisir une adresse ». Régie utilise le port TCP 47615, ou un autre s'il est occupé, et le port UDP 5353 pour la détection.
 
+## Envoyer des fichiers d'un PC à l'autre
+
+Une fois les PC associés, ouvre **Transferts** et choisis des fichiers ou un dossier (sous Linux, tu peux aussi les glisser dans la fenêtre). Ils arrivent dans `Téléchargements/Régie` sur l'autre PC, sans rien écraser. Si l'autre PC est éteint, l'envoi part à son retour ; après une coupure, il reprend où il en était. Les liens symboliques sont ignorés.
+
 ## Architecture
 
 ```
 src-tauri/src
   domain/          règles métier pures (fusion, plans, montage, routines, validation)
-  application/     cas d'usage (espace de travail, studio) et interfaces
+  application/     cas d'usage (espace de travail, studio, transferts) et interfaces
   infrastructure/  SQLite, coffre de fichiers, ffmpeg, dossiers surveillés, réseau
   interface/       commandes appelées par React
 src

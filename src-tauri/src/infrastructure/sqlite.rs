@@ -9,13 +9,14 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use uuid::Uuid;
 
 use crate::{
-    application::ports::{Changes, FileStamp, LocalStore, PeerStore, RecordStore},
+    application::ports::{Changes, FileStamp, LocalStore, PeerStore, RecordStore, TransferStore},
     domain::{
         clock::Clock,
         entity::Kind,
         error::{Error, Result},
         peer::{Device, Peer},
         record::Record,
+        transfer::{Entry, Transfer},
     },
 };
 
@@ -41,6 +42,8 @@ const MIGRATIONS: &[&str] = &["
 ", "
     CREATE TABLE folders (content_id TEXT PRIMARY KEY, path TEXT NOT NULL) STRICT;
     CREATE TABLE stamps (path TEXT PRIMARY KEY, size INTEGER NOT NULL, modified_ms INTEGER NOT NULL) STRICT;
+", "
+    CREATE TABLE transfers (id TEXT PRIMARY KEY, summary TEXT NOT NULL, manifest TEXT NOT NULL) STRICT;
 "];
 
 pub struct SqliteStore {
@@ -258,6 +261,50 @@ impl LocalStore for SqliteStore {
             "INSERT OR REPLACE INTO stamps VALUES (?1, ?2, ?3)",
             params![path.to_string_lossy(), stamp.size as i64, stamp.modified_ms],
         )?;
+        Ok(())
+    }
+}
+
+impl TransferStore for SqliteStore {
+    fn transfers(&self) -> Result<Vec<Transfer>> {
+        let db = self.db();
+        let mut query = db.prepare_cached("SELECT summary FROM transfers")?;
+        let rows = query.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        rows.iter().map(|json| Ok(serde_json::from_str(json)?)).collect()
+    }
+
+    fn transfer(&self, id: &str) -> Result<Option<Transfer>> {
+        let json: Option<String> = self
+            .db()
+            .prepare_cached("SELECT summary FROM transfers WHERE id = ?1")?
+            .query_row([id], |r| r.get(0))
+            .optional()?;
+        Ok(json.map(|j| serde_json::from_str(&j)).transpose()?)
+    }
+
+    fn manifest(&self, id: &str) -> Result<Vec<Entry>> {
+        let json: String =
+            self.db().query_row("SELECT manifest FROM transfers WHERE id = ?1", [id], |r| r.get(0))?;
+        Ok(serde_json::from_str(&json)?)
+    }
+
+    fn save_transfer(&self, transfer: &Transfer, manifest: Option<&[Entry]>) -> Result<()> {
+        let summary = serde_json::to_string(transfer)?;
+        let db = self.db();
+        match manifest {
+            Some(entries) => db.execute(
+                "INSERT OR REPLACE INTO transfers VALUES (?1, ?2, ?3)",
+                params![transfer.id, summary, serde_json::to_string(entries)?],
+            )?,
+            None => {
+                db.execute("UPDATE transfers SET summary = ?2 WHERE id = ?1", params![transfer.id, summary])?
+            }
+        };
+        Ok(())
+    }
+
+    fn remove_transfer(&self, id: &str) -> Result<()> {
+        self.db().execute("DELETE FROM transfers WHERE id = ?1", [id])?;
         Ok(())
     }
 }

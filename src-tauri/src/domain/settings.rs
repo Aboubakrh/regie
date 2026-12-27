@@ -30,6 +30,10 @@ pub struct Settings {
     pub speech_languages: Vec<String>,
     /// Noms et mots techniques à bien écrire.
     pub vocabulary: String,
+    /// Accès gratuits aux bibliothèques en ligne. Vides : non réglés.
+    pub openverse_id: String,
+    pub openverse_secret: String,
+    pub pixabay_key: String,
 }
 
 impl Default for Settings {
@@ -44,6 +48,9 @@ impl Default for Settings {
             quality: Quality::High,
             speech_languages: vec!["fr".into(), "en".into()],
             vocabulary: String::new(),
+            openverse_id: String::new(),
+            openverse_secret: String::new(),
+            pixabay_key: String::new(),
         }
     }
 }
@@ -65,6 +72,10 @@ impl Settings {
         }
         if self.vocabulary.chars().count() > 600 {
             return Err(Error::Invalid("Garde au plus 600 caractères de vocabulaire".into()));
+        }
+        let access = [&self.openverse_id, &self.openverse_secret, &self.pixabay_key];
+        if access.iter().any(|k| k.len() > 200 || !k.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))) {
+            return Err(Error::Invalid("Cette clé contient des caractères inattendus. Copie-la de nouveau.".into()));
         }
         Ok(())
     }

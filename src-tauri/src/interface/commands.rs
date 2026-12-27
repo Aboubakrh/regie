@@ -16,6 +16,7 @@ use crate::{
         capture::{CaptureState, Captures, Request},
         filming::{Filming, FilmingState},
         jobs::Job,
+        online::Finder,
         ports::{Input, ScreenChoice},
         preferences::Preferences,
         recording::Recordings,
@@ -31,8 +32,10 @@ use crate::{
         export::Export,
         grade::Grade,
         music::Recipe,
+        online::{Page, Query},
         peer::Device,
         settings::Settings,
+        sfx::{self, Effect},
         voice::{Span, Treatment},
     },
     infrastructure::{
@@ -141,12 +144,50 @@ pub fn list_jobs(studio: Atelier) -> Vec<Job> {
 
 /// Importe tout ce qui peut l'être et renvoie les fichiers refusés.
 #[tauri::command(async)]
-pub fn import_files(studio: Atelier, content_id: String, paths: Vec<PathBuf>) -> Vec<String> {
+pub fn import_files(studio: Atelier, content_id: Option<String>, paths: Vec<PathBuf>) -> Vec<String> {
     let name_of = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
     paths
         .iter()
-        .filter_map(|p| studio.import(Some(&content_id), p, &name_of(p)).err().map(|e| format!("{} : {e}", name_of(p))))
+        .filter_map(|p| {
+            let made = match &content_id {
+                Some(id) => studio.import(Some(id), p, &name_of(p)),
+                None => studio.import_shared(p, &name_of(p)),
+            };
+            made.err().map(|e| format!("{} : {e}", name_of(p)))
+        })
         .collect()
+}
+
+#[tauri::command(async)]
+pub fn sound_effects() -> &'static [Effect] {
+    sfx::catalog()
+}
+
+/// Range un bruitage dans une vidéo, ou dans la bibliothèque sans `content_id`.
+#[tauri::command(async)]
+pub fn use_effect(studio: Atelier, content_id: Option<String>, id: String) -> Result<Value> {
+    studio.use_effect(content_id.as_deref(), &id)
+}
+
+/// Copie un fichier d'une vidéo vers la bibliothèque, ou l'inverse.
+#[tauri::command(async)]
+pub fn copy_asset(studio: Atelier, content_id: Option<String>, asset_id: String) -> Result<Value> {
+    studio.copy_asset(&asset_id, content_id.as_deref())
+}
+
+#[tauri::command(async)]
+pub fn search_online(finder: State<Arc<Finder>>, query: Query) -> Result<Page> {
+    finder.search(&query)
+}
+
+#[tauri::command(async)]
+pub fn take_online(finder: State<Arc<Finder>>, content_id: Option<String>, id: String) -> Result<Value> {
+    finder.take(content_id.as_deref(), &id)
+}
+
+#[tauri::command(async)]
+pub fn register_online(finder: State<Arc<Finder>>, email: String) -> Result<()> {
+    finder.register(&email)
 }
 
 #[tauri::command(async)]

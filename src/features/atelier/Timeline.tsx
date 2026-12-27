@@ -15,7 +15,7 @@ import type { Playback } from "./playback";
 export type Selection = { type: "scene" | "cue" | "lane" | "layer" | "marker"; id: string; /** Ouvre les réglages de transition du plan. */ transition?: boolean } | null;
 export const laneId = (lane: Lane) => `${lane.track}:${lane.index}`;
 
-/** Glisser-déposer interne : « scene:id » ou « asset:id ». */
+/** Glisser-déposer interne : « scene:id » ou « asset:id ». L’identifiant peut dire d’où vient le fichier : « bruit/pop ». */
 export const dragData = (type: "scene" | "asset", id: string) => `${type}:${id}`;
 const parseDrag = (e: DragEvent) => {
   const [type, id] = e.dataTransfer.getData("text/plain").split(":");

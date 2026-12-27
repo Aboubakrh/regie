@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { getVersion } from "@tauri-apps/api/app";
-import type { Aspect, Asset, CaptureState, Device, Dictation, EntityMap, Export, FilmingState, Grade, Job, Kind, Library, Loudness, Patch, Recipe, ScreenChoice, Settings, Span, SpeechStatus, SyncStatus, Transfer, Treatment, VoiceLevel } from "../domain/types";
+import type { Aspect, Asset, CaptureState, Device, Dictation, EntityMap, Export, FilmingState, FoundPage, Grade, Job, Kind, Library, Loudness, Medium, Patch, Recipe, ScreenChoice, Settings, SoundEffect, Span, SpeechStatus, SyncStatus, Transfer, Treatment, VoiceLevel } from "../domain/types";
 
 export const gateway = {
   list: <K extends Kind>(kind: K) => invoke<EntityMap[K][]>("list_records", { kind }),
@@ -18,8 +18,14 @@ export const gateway = {
   waveform: (hash: string) => invoke<number[]>("waveform", { hash }),
   jobs: () => invoke<Job[]>("list_jobs"),
   chooseFiles: () => open({ multiple: true, title: "Importer des fichiers" }),
-  /** Renvoie les fichiers refusés, avec la raison. */
-  importFiles: (contentId: string, paths: string[]) => invoke<string[]>("import_files", { contentId, paths }),
+  /** Renvoie les fichiers refusés, avec la raison. `null` : dans la bibliothèque commune. */
+  importFiles: (contentId: string | null, paths: string[]) => invoke<string[]>("import_files", { contentId, paths }),
+  soundEffects: () => invoke<SoundEffect[]>("sound_effects"),
+  takeEffect: (contentId: string | null, id: string) => invoke<Asset>("use_effect", { contentId, id }),
+  copyAsset: (contentId: string | null, assetId: string) => invoke<Asset>("copy_asset", { contentId, assetId }),
+  searchOnline: (query: { medium: Medium; text: string; page: number; credited: boolean }) => invoke<FoundPage>("search_online", { query }),
+  takeOnline: (contentId: string | null, id: string) => invoke<Asset>("take_online", { contentId, id }),
+  registerOnline: (email: string) => invoke<void>("register_online", { email }),
   splitScript: (contentId: string) => invoke<number>("split_script", { contentId }),
   fitToVoice: (contentId: string) => invoke<void>("fit_to_voice", { contentId }),
   voiceSpans: (contentId: string) => invoke<Span[]>("voice_spans", { contentId }),

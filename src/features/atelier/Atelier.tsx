@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { BookmarkSimple, CaretLeft, CaretRight, FilmStrip, Plus, Scissors } from "@phosphor-icons/react";
+import { useQueryClient } from "@tanstack/react-query";
 import { gateway } from "../../data/gateway";
-import { useJobs, useMediaUrls, useRecords, useRemove, useSave, useVoiceSpans } from "../../data/hooks";
+import { recordsKey, useJobs, useMediaUrls, useRecords, useRemove, useSave, useVoiceSpans } from "../../data/hooks";
 import { aspectRatio } from "../../domain/labels";
 import { PLAIN, WHOLE, arrange, fitIn, shiftFraming, type Arrangement } from "../../domain/picture";
 import { coverTitle, freeLane, guessTrack, isAnimated, isPicture, laneOf, lanesOf, placeCover, placeScenes, plainLane, positionBefore, totalDuration, type CoverKind } from "../../domain/timeline";
 import { fitText } from "../../domain/card";
+import { placeSound, suggestSounds, type Suggestion } from "../../domain/suggestions";
 import type { Asset, Content, Cue, Lane, Layer, Look, Marker, Patch, Scene, Track } from "../../domain/types";
 import { Button, IconButton } from "../../ui/controls";
 import { Splitter, usePanel } from "../../ui/panels";
@@ -18,6 +20,8 @@ import { Adjustments } from "../image/Adjustments";
 import { Looks } from "../image/Looks";
 import { ScreenDialog } from "../screen/ScreenDialog";
 import { history } from "../history";
+import { SuggestDialog, type Picked } from "../shelf/SuggestDialog";
+import { fetchInto } from "../shelf/useKeep";
 import { usePatch } from "../usePatch";
 import { useUndoableRemove } from "../useUndoableRemove";
 import { Inspector } from "./Inspector";
@@ -96,6 +100,8 @@ function Workshop({ content, data, page, onPage, onRecord, asked, onShown }: Pro
   const toast = useToast();
   const [selection, setSelection] = useState<Selection>(null);
   const [composing, setComposing] = useState(false);
+  const [suggestions, setSuggestions] = useState<Suggestion[] | null>(null);
+  const client = useQueryClient();
   const [filming, setFilming] = useState<string | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
   const [renderHidden, setRenderHidden] = useState(false);
@@ -277,26 +283,36 @@ function Workshop({ content, data, page, onPage, onRecord, asked, onShown }: Pro
     speed: 1,
     framing: [],
   });
-  const assign = (sceneId: string, assetId: string) => {
-    const asset = assets.find((a) => a.id === assetId);
+  /** Fichier que désigne un glisser-déposer. Ce qui vient d'ailleurs est d'abord copié dans la vidéo. */
+  const obtain = async (reference: string, then: (asset: Asset) => unknown) => {
+    const known = assets.find((a) => a.id === reference);
+    if (known) return void then(known);
+    if (!reference.includes("/")) return;
+    try {
+      const made = await fetchInto(content.id, reference);
+      await client.invalidateQueries({ queryKey: recordsKey("asset") });
+      then(made);
+    } catch (e) {
+      report(e);
+    }
+  };
+  const assign = (sceneId: string, asset: Asset) => {
     const target = placed.find((p) => p.scene.id === sceneId);
-    if (!asset || !target) return;
+    if (!target) return;
     if (!isPicture(asset)) return toast({ text: "Un plan attend une vidéo ou une image. Pose les sons sur les pistes du bas.", tone: "error" });
     patchScene(sceneId, pictureOf(asset, target.scene.narration !== ""));
   };
-  const addCue = (assetId: string, track: Track, startMs: number, place?: { lane?: number; made?: Asset }) => {
-    // Une musique tout juste composée n'est pas encore dans la liste.
-    const asset = place?.made ?? assets.find((a) => a.id === assetId);
-    if (!asset?.hasAudio) return void toast({ text: "Ce fichier n’a pas de son", tone: "error" });
-    const settings: Patch<"cue"> = track === "music" ? underVoice(asset, startMs, total) : {};
-    const lane = place?.lane ?? freeLane(cues, track, startMs, startMs + (settings.durationMs ?? asset.durationMs));
-    return newCue({ title: asset.title, contentId: content.id, assetId, track, lane, startMs, durationMs: asset.durationMs, ...settings });
+  const addCue = (asset: Asset, track: Track, startMs: number, wanted?: number, volume?: number) => {
+    if (!asset.hasAudio) return void toast({ text: "Ce fichier n’a pas de son", tone: "error" });
+    const settings: Patch<"cue"> = track === "music" ? underVoice(asset, startMs, total) : volume === undefined ? {} : { volume };
+    const lane = wanted ?? freeLane(cues, track, startMs, startMs + (settings.durationMs ?? asset.durationMs));
+    return newCue({ title: asset.title, contentId: content.id, assetId: asset.id, track, lane, startMs, durationMs: asset.durationMs, ...settings });
   };
   /** Deux musiques ensemble ne s'écoutent pas : la nouvelle prend la place de l'ancienne. */
   const addMusic = async (asset: Asset) => {
     const former = cues.filter((c) => c.track === "music" && c.lane === 0);
     await history.together(async () => {
-      if (!(await addCue(asset.id, "music", 0, { lane: 0, made: asset }))) return;
+      if (!(await addCue(asset, "music", 0, 0))) return;
       for (const { id } of former) {
         await soundCues.remove.mutateAsync(id).catch(report);
         history.add({ undo: () => soundCues.restore.mutateAsync(id), redo: () => soundCues.remove.mutateAsync(id) });
@@ -308,11 +324,48 @@ function Workshop({ content, data, page, onPage, onRecord, asked, onShown }: Pro
   const use = (asset: Asset) => {
     if (asset.category === "audio") {
       const track = guessTrack(asset.title, cues);
-      return void addCue(asset.id, track, track === "sfx" ? Math.round(playback.time) : 0);
+      return void addCue(asset, track, track === "sfx" ? Math.round(playback.time) : 0);
     }
     const target = scene ?? placed.find((p) => !p.asset);
-    if (target) assign(target.scene.id, asset.id);
+    if (target) assign(target.scene.id, asset);
     else void addScene(placed.length, pictureOf(asset, false));
+  };
+  /** Place un bruitage, un fichier commun ou un résultat en ligne. */
+  const take = (reference: string, overlay: boolean) =>
+    obtain(reference, (asset) => {
+      if (overlay) return addLayer(asset, Math.round(playback.time));
+      if (asset.category !== "audio") return use(asset);
+      // Une bibliothèque range des bruitages et des musiques, jamais ta voix.
+      const effect = reference.startsWith("bruit/");
+      const music = !effect && (guessTrack(asset.title, cues) === "music" || asset.durationMs > 45_000);
+      return addCue(asset, music ? "music" : "sfx", music ? 0 : Math.round(playback.time), undefined, effect ? 0.5 : undefined);
+    });
+  const suggest = () => {
+    playback.pause();
+    const found = suggestSounds(placed, layers, cues, crossingMs);
+    if (found.length === 0) return toast({ text: "Rien à proposer : ajoute une transition, un texte ou un dessin, ou retire un bruitage déjà posé." });
+    setSuggestions(found);
+  };
+  const placeSounds = async (picked: Picked[]) => {
+    try {
+      const made = new Map<string, Asset>();
+      for (const { effect } of picked) if (!made.has(effect.id)) made.set(effect.id, await gateway.takeEffect(content.id, effect.id));
+      await client.invalidateQueries({ queryKey: recordsKey("asset") });
+      await history.together(async () => {
+        // `cues` ne voit pas encore les sons qui viennent d'être posés.
+        const busy: Pick<Cue, "track" | "lane" | "startMs" | "durationMs">[] = [...cues];
+        for (const { suggestion, effect, volume } of picked) {
+          const asset = made.get(effect.id)!;
+          const times = placeSound(suggestion, effect);
+          const where = { ...times, track: "sfx" as const, lane: freeLane(busy, "sfx", times.startMs, times.startMs + times.durationMs) };
+          if (await newCue({ title: asset.title, contentId: content.id, assetId: asset.id, volume, ...where })) busy.push(where);
+        }
+      });
+      setSelection(null);
+      toast({ text: picked.length > 1 ? `${picked.length} sons placés` : "Son placé", action: { label: "Annuler", run: () => void history.undo().catch(report) } });
+    } catch (e) {
+      report(e);
+    }
   };
   /** Le morceau de droite devient un nouvel élément, réglé comme l'original. */
   const split = () => {
@@ -471,6 +524,9 @@ function Workshop({ content, data, page, onPage, onRecord, asked, onShown }: Pro
           onClose={() => setComposing(false)}
         />
       )}
+      {suggestions && (
+        <SuggestDialog suggestions={suggestions} urls={urls} onPlace={placeSounds} onShow={(ms) => playback.seek(ms)} onClose={() => setSuggestions(null)} />
+      )}
       {capturing && (
         <ScreenDialog contentId={content.id} target={scene ? { id: scene.scene.id, number: scene.number, filled: scene.asset !== undefined } : null} onClose={() => setCapturing(false)} />
       )}
@@ -519,6 +575,8 @@ function Workshop({ content, data, page, onPage, onRecord, asked, onShown }: Pro
         onOverlay={(asset) => addLayer(asset, Math.round(playback.time))}
         onImport={() => void importer.choose()}
         onUse={use}
+        onTake={take}
+        onSuggest={suggest}
         onView={(asset) => {
           playback.pause();
           setViewing(asset.id);
@@ -641,10 +699,7 @@ function Workshop({ content, data, page, onPage, onRecord, asked, onShown }: Pro
         markers={content.markers}
         onChangeMarker={changeMarker}
         reveal={asked}
-        onAddLayer={(id, startMs, lane) => {
-          const asset = assets.find((a) => a.id === id);
-          if (asset) addLayer(asset, startMs, lane);
-        }}
+        onAddLayer={(id, startMs, lane) => void obtain(id, (asset) => addLayer(asset, startMs, lane))}
         onAddCard={(kind) => void addCard(kind)}
         onChangeLayer={(id, change) => void patchLayer(id, change)}
         lanes={content.lanes}
@@ -667,13 +722,10 @@ function Workshop({ content, data, page, onPage, onRecord, asked, onShown }: Pro
           if (from !== before && from + 1 !== before) void patchScene(id, { position: positionBefore(placed, before) });
         }}
         onTrimScene={(id, change) => void patchScene(id, change)}
-        onAssign={assign}
+        onAssign={(sceneId, id) => void obtain(id, (asset) => assign(sceneId, asset))}
         onAddScene={() => void addScene(placed.length)}
-        onAddSceneWith={(id) => {
-          const asset = assets.find((a) => a.id === id);
-          if (asset && isPicture(asset)) void addScene(placed.length, pictureOf(asset, false));
-        }}
-        onAddCue={(assetId, track, startMs, lane) => void addCue(assetId, track, startMs, { lane })}
+        onAddSceneWith={(id) => void obtain(id, (asset) => isPicture(asset) && addScene(placed.length, pictureOf(asset, false)))}
+        onAddCue={(id, track, startMs, lane) => void obtain(id, (asset) => addCue(asset, track, startMs, lane, id.startsWith("bruit/") ? 0.5 : undefined))}
         onChangeCue={(id, change) => void patchCue(id, change)}
         onSplit={split}
         voice={voice}

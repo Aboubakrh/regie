@@ -9,6 +9,7 @@ use application::{
     capture::Captures,
     filming::Filming,
     jobs::Jobs,
+    online::Finder,
     ports::{MediaTools, MediaVault, Store},
     preferences::Preferences,
     recording::Recordings,
@@ -29,6 +30,7 @@ use infrastructure::{
     sqlite::SqliteStore,
     sync_engine::{Event, SyncEngine},
     vault::FileVault,
+    web::Web,
     whisper::Whisper,
 };
 use interface::{background, commands};
@@ -97,6 +99,12 @@ pub fn run() {
             commands::waveform,
             commands::list_jobs,
             commands::import_files,
+            commands::sound_effects,
+            commands::use_effect,
+            commands::copy_asset,
+            commands::search_online,
+            commands::take_online,
+            commands::register_online,
             commands::split_script,
             commands::fit_to_voice,
             commands::voice_spans,
@@ -225,7 +233,10 @@ fn compose(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             };
         })?;
     app.manage(studio.clone());
-    app.manage(MediaServer::start(vault.clone(), studio.clone())?);
+    let finder =
+        Arc::new(Finder::new(studio.clone(), preferences.clone(), Arc::new(Web::new()), dir.join("recherches"))?);
+    app.manage(finder.clone());
+    app.manage(MediaServer::start(vault.clone(), studio.clone(), finder)?);
     let handle = app.clone();
     app.manage(Filming::new(
         Arc::new(Android::new(dir.join("telephone.json"))),

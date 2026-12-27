@@ -10,11 +10,11 @@ export interface Upload {
 }
 
 /**
- * Entrée des fichiers : boîte de dialogue, ou glisser depuis l'explorateur.
+ * Entrée des fichiers d'une vidéo, ou de la bibliothèque commune avec `null` : boîte de dialogue, ou glisser depuis l'explorateur.
  * Le glisser arrive par Tauri sous Linux et par la page sous Windows, où
  * Tauri ne peut pas gérer les deux sortes de glisser à la fois.
  */
-export function useImport(contentId: string, urls: MediaUrls) {
+export function useImport(contentId: string | null, urls: MediaUrls) {
   const toast = useToast();
   const [over, setOver] = useState(false);
   const [uploads, setUploads] = useState<Upload[]>([]);

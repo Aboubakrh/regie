@@ -238,6 +238,39 @@ Tu as deux possibilités :
 
 La musique se place sous la voix : elle baisse quand tu parles, remonte pendant les pauses et finit en fondu. Clique dessus pour changer tout cela, ou pour la répéter jusqu'à la fin.
 
+### Ajouter des bruitages
+
+À gauche du montage, ouvre **Sons**. Régie contient plus de soixante bruitages : clavier, souris, apparitions, glissements, notifications, réussite, erreur, chocs, papier, ambiances. Ils marchent sans Internet, et tu peux les utiliser partout sans licence : ils sont fabriqués par Régie.
+
+- Clique sur le triangle pour écouter, puis glisse le son sur une piste, ou clique sur **+** pour le placer au curseur.
+- Cherche avec un mot simple, comme « porte », « argent » ou « bug ».
+- Le marque-page range tes préférés dans ta bibliothèque.
+
+### Laisser Régie proposer des sons
+
+Dans **Sons**, clique sur **Proposer des sons**. Régie regarde ton montage et propose un glissement sur une transition, un pop quand un texte apparaît, le clavier quand un texte se tape, un marqueur quand un dessin se trace, ou un son de réussite sur une coche.
+
+Écoute, choisis une autre variante, décoche ce que tu ne veux pas, puis place le reste. Un seul **Annuler** retire tout. Régie ne propose rien là où tu as déjà mis un bruitage, ni sur un simple fondu.
+
+### Garder tes fichiers préférés
+
+**Ma bibliothèque** réunit les sons, logos et images qui servent dans toutes tes vidéos. Tu la trouves dans le menu **Bibliothèque**, et dans **Biblio** à gauche du montage.
+
+- **Ajouter** ou un fichier glissé sur la page y range un fichier. Dans une vidéo, le marque-page d'un fichier l'y copie.
+- Le crayon change le nom et les étiquettes, comme « intro » ou « client ». La recherche les retrouve.
+- Un fichier placé dans une vidéo y est copié : le retirer de la bibliothèque ne casse aucun montage.
+- La bibliothèque se synchronise avec tes autres PC.
+
+### Chercher en ligne
+
+**En ligne** cherche des bruitages, des musiques et des images gratuits. Tu peux écrire en français : les mots courants sont traduits. Écoute ou regarde, puis place le résultat ou garde-le dans ta bibliothèque.
+
+- **Sans rien régler**, tu as 10 recherches par jour. Pour en avoir plus, crée un accès gratuit dans **Paramètres**, partie **Recherche en ligne**.
+- **Pour les vidéos**, et davantage d'images, colle au même endroit une clé Pixabay, gratuite aussi.
+- Par défaut, Régie montre les sons et les images que tu peux utiliser sans citer personne. Si tu acceptes les autres, ou si tu prends une musique, un encadré apparaît dans la liste des fichiers de la vidéo : **Copier les crédits** donne la phrase à coller dans ta légende.
+
+La licence vient du site d'origine, et Régie ne peut pas la garantir. Avant une vidéo importante, vérifie-la avec l'icône qui ouvre la page d'origine.
+
 ### Travailler sur plusieurs pistes
 
 - Le bouton plus, à côté de **Voix**, **Musique** ou **Bruitages**, ajoute une piste. Deux sons posés au même moment se rangent aussi sur deux pistes.
@@ -325,6 +358,7 @@ Dans **Paramètres**, tu choisis :
 - le thème, la police et la taille du texte ;
 - l'écran d'ouverture et les choix par défaut d'un nouveau contenu ;
 - la vitesse de parole, les images par seconde et la qualité des vidéos ;
+- les accès à la recherche en ligne ;
 - les dossiers utilisés, l'arrière-plan et les notifications.
 
 Ces réglages sont propres à chaque PC.
@@ -362,7 +396,7 @@ Sous Linux, accepte la demande de partage de ton bureau. Il faut les paquets `gs
 
 ### Des réglages manquent sur l'autre PC
 
-Les repères et les dossiers demandent Régie 0.12 ou plus récent sur tous tes PC.
+Les étiquettes et la bibliothèque commune demandent Régie 0.13 ou plus récent sur tous tes PC.
 
 ### Un transfert reste en attente
 

@@ -10,6 +10,7 @@ import { ResourcesView } from "../features/resources/ResourcesView";
 import { RoutinesView } from "../features/routines/RoutinesView";
 import { ScreenStatus } from "../features/screen/ScreenStatus";
 import { SettingsView } from "../features/settings/SettingsView";
+import { ShelfView } from "../features/shelf/ShelfView";
 import { TasksView } from "../features/tasks/TasksView";
 import { TransfersView } from "../features/transfers/TransfersView";
 import { WeekView } from "../features/week/WeekView";
@@ -66,6 +67,7 @@ export function App() {
             production: <ProductionView onOpen={openIn("atelier")} onCreate={create} />,
             week: <WeekView onOpen={openText} onCreate={create} />,
             contents: <ContentsView onOpen={openText} onCreate={create} />,
+            library: <ShelfView />,
             tasks: <TasksView />,
             routines: <RoutinesView />,
             resources: <ResourcesView />,

@@ -73,7 +73,7 @@ export function laneVolume(lanes: Lane[], track: Bus, index: number): number {
 }
 
 /** Première piste libre à cet endroit, pour ne jamais cacher un son sous un autre. */
-export function freeLane(cues: Cue[], track: Track, start: number, end: number): number {
+export function freeLane(cues: Pick<Cue, "track" | "lane" | "startMs" | "durationMs">[], track: Track, start: number, end: number): number {
   const busy = cues.filter((c) => c.track === track && c.startMs < end && start < c.startMs + c.durationMs).map((c) => c.lane);
   let lane = 0;
   while (busy.includes(lane)) lane++;

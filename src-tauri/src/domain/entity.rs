@@ -462,6 +462,10 @@ pub struct Asset {
     pub content_id: Option<String>,
     /// Dossier de la liste des fichiers. Vide : aucun.
     pub folder: String,
+    /// Mots pour le retrouver dans la bibliothèque.
+    pub tags: Vec<String>,
+    /// Auteur et licence à citer. Vide : rien à citer.
+    pub credit: String,
     pub category: Category,
     pub origin: Origin,
     pub hash: String,

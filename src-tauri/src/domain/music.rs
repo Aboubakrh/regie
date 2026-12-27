@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use super::error::{Error, Result};
 
 pub const SAMPLE_RATE: u32 = 48_000;
-const SR: f32 = SAMPLE_RATE as f32;
+pub(super) const SR: f32 = SAMPLE_RATE as f32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -52,10 +52,10 @@ impl Recipe {
     }
 }
 
-struct Random(u32);
+pub(super) struct Random(pub(super) u32);
 
 impl Random {
-    fn next(&mut self) -> u32 {
+    pub(super) fn next(&mut self) -> u32 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 17;
         self.0 ^= self.0 << 5;
@@ -63,33 +63,33 @@ impl Random {
     }
 
     /// Entre -1 et 1.
-    fn noise(&mut self) -> f32 {
+    pub(super) fn noise(&mut self) -> f32 {
         self.next() as f32 / u32::MAX as f32 * 2.0 - 1.0
     }
 
-    fn below(&mut self, n: usize) -> usize {
+    pub(super) fn below(&mut self, n: usize) -> usize {
         self.next() as usize % n
     }
 
-    fn chance(&mut self, p: f32) -> bool {
+    pub(super) fn chance(&mut self, p: f32) -> bool {
         (self.next() as f32 / u32::MAX as f32) < p
     }
 
-    fn pick<T: Copy>(&mut self, all: &[T]) -> T {
+    pub(super) fn pick<T: Copy>(&mut self, all: &[T]) -> T {
         all[self.below(all.len())]
     }
 }
 
 /// Filtre à variable d'état : stable même quand la coupure bouge vite.
 #[derive(Default, Clone, Copy)]
-struct Filter {
+pub(super) struct Filter {
     a: f32,
     b: f32,
 }
 
 impl Filter {
     /// Renvoie le passe-bas et le passe-haut.
-    fn run(&mut self, x: f32, cutoff: f32, resonance: f32) -> (f32, f32) {
+    pub(super) fn run(&mut self, x: f32, cutoff: f32, resonance: f32) -> (f32, f32) {
         let g = (PI * cutoff.clamp(20.0, SR * 0.45) / SR).tan();
         let k = 2.0 - 1.9 * resonance;
         let high = (x - (g + k) * self.a - self.b) / (1.0 + g * (g + k));
@@ -132,7 +132,7 @@ fn hertz(note: i32) -> f32 {
     440.0 * 2f32.powf((note - 69) as f32 / 12.0)
 }
 
-type Stereo = Vec<[f32; 2]>;
+pub type Stereo = Vec<[f32; 2]>;
 
 /// Les pistes, mélangées seulement à la fin.
 struct Studio {
@@ -160,7 +160,7 @@ impl Studio {
     }
 }
 
-fn add(track: &mut Stereo, at: usize, seconds: f32, pan: f32, mut voice: impl FnMut(f32) -> f32) {
+pub(super) fn add(track: &mut Stereo, at: usize, seconds: f32, pan: f32, mut voice: impl FnMut(f32) -> f32) {
     let (left, right) = ((1.0 - pan).min(1.0), (1.0 + pan).min(1.0));
     let end = track.len().min(at + (seconds * SR) as usize);
     for (i, out) in track.iter_mut().enumerate().take(end).skip(at) {
@@ -579,7 +579,7 @@ fn ambient(s: &mut Studio, recipe: &Recipe, bars: usize, step: f32, root: i32) {
 }
 
 /// Réverbération : des échos très serrés, de longueurs sans rapport entre elles.
-fn reverb(input: &Stereo) -> Stereo {
+pub(super) fn reverb(input: &Stereo) -> Stereo {
     const COMBS: [usize; 6] = [1_687, 1_861, 2_053, 2_251, 2_399, 2_617];
     const DIFFUSERS: [usize; 2] = [605, 241];
     let mut out = vec![[0.0; 2]; input.len()];

@@ -1,4 +1,4 @@
-import type { Align, Backing, Bus, CardFont, Figure, Idle, EffectKind, Entrance, Filter, Key, Mode, Shape, Blend, CaptionEffect, CaptionPlace, CaptionStyle, Quality, Transition, Aspect, Content, Fit, Format, Job, Platform, Resource, SceneState, Section, Status, Style, Track } from "./types";
+import type { Align, Backing, Bus, CardFont, Figure, Idle, EffectKind, Entrance, Filter, Key, Mode, Shape, Blend, CaptionEffect, CaptionPlace, CaptionStyle, Quality, Transition, Aspect, Content, Fit, Format, Job, Platform, Resource, SceneState, Section, SoundFamily, Status, Style, Track } from "./types";
 
 export const STATUSES: Status[] = ["idea", "script", "production", "ready", "published"];
 export const statusLabel: Record<Status, string> = {
@@ -152,6 +152,7 @@ export const sectionLabel: Record<Section, string> = {
   production: "Production",
   week: "Semaine",
   contents: "Contenus",
+  library: "Bibliothèque",
   tasks: "Tâches",
   routines: "Routines",
   resources: "Revenus",
@@ -170,3 +171,16 @@ export function scriptStats(script: string, wordsPerMinute: number) {
 
 export const isLate = (c: Content, today: string) =>
   c.status !== "published" && c.scheduledFor !== null && c.scheduledFor < today;
+
+export const familyLabel: Record<SoundFamily, string> = {
+  keyboard: "Clavier",
+  mouse: "Souris",
+  interface: "Apparitions",
+  whoosh: "Glissements",
+  bell: "Notifications",
+  result: "Réussite et erreur",
+  impact: "Chocs",
+  rise: "Montées et chutes",
+  desk: "Papier et bureau",
+  ambience: "Ambiances",
+};

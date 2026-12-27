@@ -16,4 +16,5 @@ mod subtitles;
 pub mod sync_engine;
 mod transfer_link;
 pub mod vault;
+pub mod web;
 pub mod whisper;

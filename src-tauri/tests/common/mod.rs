@@ -10,15 +10,16 @@ use std::{
 use regie_lib::{
     application::{
         jobs::Jobs,
-        preferences::Preferences,
+        online::Finder,
         ports::{MediaVault, Store},
+        preferences::Preferences,
         studio::{Notice, Studio},
         transfers::Transfers,
         workspace::Workspace,
     },
     infrastructure::{
         ffmpeg::Ffmpeg, inbox::Inbox, media_server::MediaServer, sqlite::SqliteStore, sync_engine::SyncEngine,
-        vault::FileVault,
+        vault::FileVault, web::Web,
     },
 };
 use tempfile::TempDir;
@@ -63,12 +64,27 @@ pub fn pc(name: &str) -> Pc {
     )
     .unwrap();
     Inbox::start(store.clone(), studio.clone());
-    let server = MediaServer::start(vault.clone(), studio.clone()).unwrap();
+    // Aucun essai ne sort sur Internet : ces adresses ne mènent nulle part.
+    let catalog = Arc::new(Web::at("http://127.0.0.1:9", "http://127.0.0.1:9", false));
+    let finder =
+        Arc::new(Finder::new(studio.clone(), preferences.clone(), catalog, dir.path().join("recherches")).unwrap());
+    let server = MediaServer::start(vault.clone(), studio.clone(), finder).unwrap();
     let transfers = Transfers::new(store.clone(), preferences.clone(), |_| {});
     let engine = SyncEngine::start(store, studio.clone(), transfers.clone(), |_| {}).unwrap();
     let status = serde_json::to_value(engine.status().unwrap()).unwrap();
     let port = status["address"].as_str().unwrap().rsplit(':').next().unwrap().to_owned();
-    Pc { workspace, engine, studio, transfers, preferences, vault, server, address: format!("127.0.0.1:{port}"), messages, dir }
+    Pc {
+        workspace,
+        engine,
+        studio,
+        transfers,
+        preferences,
+        vault,
+        server,
+        address: format!("127.0.0.1:{port}"),
+        messages,
+        dir,
+    }
 }
 
 pub fn paired() -> (Pc, Pc) {

@@ -1,13 +1,14 @@
 import { useState, type ReactNode } from "react";
-import { FolderOpen, X } from "@phosphor-icons/react";
+import { ArrowSquareOut, FolderOpen, X } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { gateway } from "../../data/gateway";
 import { settingsKey, useFonts, useSettings, useSpeech } from "../../data/hooks";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { formatLabel, platformLabel, sectionLabel, styleLabel } from "../../domain/labels";
 import type { Quality, Settings } from "../../domain/types";
 import { LANGUAGES, languageName } from "../../domain/languages";
 import { ModelNotice } from "../speech/ModelNotice";
-import { Button, DraftArea, Select } from "../../ui/controls";
+import { Button, DraftArea, Input, Select } from "../../ui/controls";
 import { LoadError, SkeletonRows, useToast } from "../../ui/feedback";
 import { DEFAULTS, ZOOM, setPreferences, usePreferences, type Theme } from "../../ui/preferences";
 import { FontPicker } from "./FontPicker";
@@ -133,6 +134,7 @@ function ThisComputer({ settings }: { settings: Settings }) {
         </Line>
       </section>
       <SpeechSettings settings={settings} onChange={save.mutate} />
+      <OnlineSettings settings={settings} onChange={save.mutate} />
       <section className="section">
         <header><h2>Dossiers</h2></header>
         <Folder title="Fichiers reçus" path={settings.receivedPath} custom={settings.receivedDir !== null} onChoose={() => void choose("receivedDir")} onReset={() => save.mutate({ receivedDir: null })} />
@@ -168,6 +170,59 @@ function SpeechSettings({ settings, onChange }: { settings: Settings; onChange: 
       <div className="setting-wide">
         <DraftArea label="Mots à bien écrire" value={settings.vocabulary} maxLength={600} placeholder="Docker, index SQL, noms de personnes ou de marques" onSave={(vocabulary) => onChange({ vocabulary })} />
       </div>
+    </section>
+  );
+}
+
+/** Accès gratuits, gardés sur ce PC seulement. */
+function OnlineSettings({ settings, onChange }: { settings: Settings; onChange: (patch: Partial<Settings>) => void }) {
+  const client = useQueryClient();
+  const toast = useToast();
+  const [email, setEmail] = useState("");
+  const [key, setKey] = useState("");
+  const register = useMutation({
+    mutationFn: () => gateway.registerOnline(email),
+    onSuccess: () => {
+      setEmail("");
+      toast({ text: "Accès créé. Ouvre l’e-mail d’Openverse et clique sur son lien pour l’activer." });
+      void client.invalidateQueries({ queryKey: settingsKey });
+    },
+    onError: (e) => toast({ text: String(e), tone: "error" }),
+  });
+  const page = "https://pixabay.com/api/docs/";
+  return (
+    <section className="section">
+      <header><h2>Recherche en ligne</h2></header>
+      <Line title="Sons et images, Openverse" text={settings.openverseId ? "Accès créé. Il marche dès que tu as cliqué sur le lien reçu par e-mail." : "Marche sans rien faire, avec 10 recherches par jour. Pour en avoir plus, crée un accès gratuit : ton adresse est envoyée à Openverse, qui t’écrit pour la vérifier."}>
+        {settings.openverseId ? (
+          <Button onClick={() => onChange({ openverseId: "", openverseSecret: "" })}>Retirer</Button>
+        ) : (
+          <form className="inline-form" onSubmit={(e) => {
+            e.preventDefault();
+            register.mutate();
+          }}>
+            <Input label="Ton adresse e-mail" hideLabel type="email" required placeholder="Ton adresse e-mail" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <Button type="submit" disabled={!email.trim() || register.isPending}>{register.isPending ? "Demande en cours" : "Créer mon accès"}</Button>
+          </form>
+        )}
+      </Line>
+      <Line title="Images et vidéos, Pixabay" text={settings.pixabayKey ? "Clé enregistrée sur ce PC." : "Crée un compte gratuit sur Pixabay, puis copie ici la clé affichée sur leur page."}>
+        {settings.pixabayKey ? (
+          <Button onClick={() => onChange({ pixabayKey: "" })}>Retirer</Button>
+        ) : (
+          <>
+            <Button icon={ArrowSquareOut} onClick={() => void openUrl(page).catch((e) => toast({ text: String(e), tone: "error" }))}>Ouvrir la page</Button>
+            <form className="inline-form" onSubmit={(e) => {
+              e.preventDefault();
+              onChange({ pixabayKey: key.trim() });
+              setKey("");
+            }}>
+              <Input label="Clé Pixabay" hideLabel type="password" autoComplete="off" placeholder="Clé Pixabay" value={key} onChange={(e) => setKey(e.target.value)} />
+              <Button type="submit" disabled={!key.trim()}>Enregistrer</Button>
+            </form>
+          </>
+        )}
+      </Line>
     </section>
   );
 }

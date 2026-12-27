@@ -1,4 +1,5 @@
 //! Cas d'usage. Ils ne connaissent le stockage qu'à travers `ports`.
+pub mod online;
 pub mod ports;
 pub mod workspace;
 pub mod jobs;

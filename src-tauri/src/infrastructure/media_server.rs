@@ -14,11 +14,15 @@ use uuid::Uuid;
 
 use crate::{
     application::{
+        online::Finder,
         ports::{MediaVault, Preview},
         studio::Studio,
     },
     domain::error::{Error, Result},
 };
+
+/// À la place d'une vidéo : la bibliothèque commune.
+const SHARED: &str = "bibliotheque";
 
 pub struct MediaServer {
     pub base_url: String,
@@ -28,15 +32,16 @@ struct Context {
     token: String,
     vault: Arc<dyn MediaVault>,
     studio: Arc<Studio>,
+    finder: Arc<Finder>,
 }
 
 impl MediaServer {
-    pub fn start(vault: Arc<dyn MediaVault>, studio: Arc<Studio>) -> Result<Self> {
+    pub fn start(vault: Arc<dyn MediaVault>, studio: Arc<Studio>, finder: Arc<Finder>) -> Result<Self> {
         let server = Server::http("127.0.0.1:0").map_err(|e| Error::File(e.to_string()))?;
         let port = server.server_addr().to_ip().map(|a| a.port()).unwrap_or_default();
         let token = format!("{:032x}", rand::random::<u128>());
         let base_url = format!("http://127.0.0.1:{port}/{token}");
-        let context = Arc::new(Context { token, vault, studio });
+        let context = Arc::new(Context { token, vault, studio, finder });
         thread::spawn(move || {
             for request in server.incoming_requests() {
                 let context = context.clone();
@@ -101,16 +106,17 @@ impl Context {
                 Some((self.vault.strip(hash, key), "image/png"))
             }
             "image" => Some((self.vault.preview(id, Preview::Poster), "image/jpeg")),
+            "bruit" => Some((self.studio.effect_file(id).ok()?, "audio/wav")),
+            // Seulement ce qu'une recherche a trouvé : jamais une adresse venue de la page.
+            "ligne" => typed(self.finder.preview(id).ok()?),
+            "vignette" => typed(self.finder.thumbnail(id).ok()?),
             "direct" => Some((self.studio.live_image(id), "image/jpeg")),
             _ => None,
         }
     }
 
     fn original(&self, hash: &str) -> Option<(PathBuf, &'static str)> {
-        let path = self.vault.path(hash)?;
-        let mut start = [0; 16];
-        let n = File::open(&path).ok()?.read(&mut start).ok()?;
-        Some((path, sniff(&start[..n])))
+        typed(self.vault.path(hash)?)
     }
 
     /// Fichier glissé dans la fenêtre. Il arrive par morceaux, sans passer en mémoire.
@@ -123,9 +129,12 @@ impl Context {
         let expected = request.body_length().unwrap_or(0) as u64;
         let copied = File::create(&temporary).and_then(|mut f| io::copy(request.as_reader(), &mut f));
         let result = match copied {
-            Ok(n) if n == expected => {
-                self.studio.import(Some(content_id), &temporary, &name).map_err(|e| e.to_string())
+            Ok(n) if n == expected => if content_id == SHARED {
+                self.studio.import_shared(&temporary, &name)
+            } else {
+                self.studio.import(Some(content_id), &temporary, &name)
             }
+            .map_err(|e| e.to_string()),
             Ok(_) => Err("envoi interrompu".into()),
             Err(e) => Err(e.to_string()),
         };
@@ -135,6 +144,12 @@ impl Context {
             Err(e) => status(request, 422, &e),
         }
     }
+}
+
+fn typed(path: PathBuf) -> Option<(PathBuf, &'static str)> {
+    let mut start = [0; 16];
+    let n = File::open(&path).ok()?.read(&mut start).ok()?;
+    Some((path, sniff(&start[..n])))
 }
 
 fn send_file(request: Request, path: &Path, mime: &str) -> io::Result<()> {

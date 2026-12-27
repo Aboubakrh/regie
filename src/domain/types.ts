@@ -273,9 +273,49 @@ export interface Asset extends Entity {
   version: number;
   /** Ce qui est dit dans le fichier, en temps du fichier. */
   captions: Caption[];
+  /** Mots pour le retrouver dans la bibliothèque. */
+  tags: string[];
+  /** Auteur et licence à citer. Vide : rien à citer. */
+  credit: string;
   /** Présent pour un modèle de transition. */
   blend: Blend | null;
   updatedAt: string | null;
+}
+
+export type SoundFamily = "keyboard" | "mouse" | "interface" | "whoosh" | "bell" | "result" | "impact" | "rise" | "desk" | "ambience";
+/** Bruitage intégré, fabriqué par Rust. */
+export interface SoundEffect {
+  id: string;
+  name: string;
+  family: SoundFamily;
+  /** Autres mots pour le trouver. */
+  words: string;
+  durationMs: number;
+  /** Moment le plus fort. */
+  peakMs: number;
+}
+
+export type Medium = "sound" | "music" | "image" | "video";
+/** Résultat d'une recherche en ligne. */
+export interface Found {
+  id: string;
+  medium: Medium;
+  title: string;
+  author: string;
+  license: string;
+  credit: string;
+  page: string;
+  durationMs: number;
+  width: number;
+  height: number;
+  tags: string[];
+  thumbnail: string;
+}
+export interface FoundPage {
+  found: Found[];
+  more: boolean;
+  /** Recherches encore permises aujourd'hui, si le site le dit. */
+  left: number | null;
 }
 
 export type Track = "voice" | "music" | "sfx";
@@ -443,7 +483,7 @@ export interface Transfer {
   bytesPerSecond: number;
 }
 
-export type Section = "production" | "week" | "contents" | "tasks" | "routines" | "resources" | "transfers" | "devices" | "guide" | "settings";
+export type Section = "production" | "week" | "contents" | "library" | "tasks" | "routines" | "resources" | "transfers" | "devices" | "guide" | "settings";
 
 export type Quality = "light" | "standard" | "high";
 
@@ -472,6 +512,10 @@ export interface Settings {
   /** Vide : toutes les langues. */
   speechLanguages: string[];
   vocabulary: string;
+  /** Accès gratuits aux bibliothèques en ligne. Vides : non réglés. */
+  openverseId: string;
+  openverseSecret: string;
+  pixabayKey: string;
   /** Dossiers réellement utilisés, en lecture seule. */
   receivedPath: string;
   projectsPath: string;

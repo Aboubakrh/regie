@@ -2,6 +2,7 @@
 mod export;
 mod looks;
 mod picture;
+mod shelf;
 mod sound;
 mod words;
 
@@ -187,6 +188,11 @@ impl Studio {
     /// Copie un fichier dans le coffre. Le même nom remplace la version
     /// précédente partout où elle est utilisée dans le montage.
     pub fn import(&self, content_id: Option<&str>, path: &Path, name: &str) -> Result<Value> {
+        self.bring(content_id, path, name, true)
+    }
+
+    /// `auto` : le fichier peut rejoindre seul le plan ou la piste que son nom désigne.
+    fn bring(&self, content_id: Option<&str>, path: &Path, name: &str, auto: bool) -> Result<Value> {
         let _guard = lock(&self.importing);
         let job = format!("import-{name}-{}", content_id.unwrap_or_default());
         self.jobs.put(Job {
@@ -197,7 +203,7 @@ impl Studio {
             progress: None,
             bytes: None,
         });
-        let result = self.import_file(content_id, path, name, Origin::Import, None);
+        let result = self.import_as(content_id, path, name, Origin::Import, None, auto);
         self.jobs.finish(&job);
         if result.is_ok() {
             (self.notify)(Notice::Records);
@@ -213,6 +219,18 @@ impl Studio {
         name: &str,
         origin: Origin,
         blend: Option<Blend>,
+    ) -> Result<Value> {
+        self.import_as(content_id, path, name, origin, blend, true)
+    }
+
+    fn import_as(
+        &self,
+        content_id: Option<&str>,
+        path: &Path,
+        name: &str,
+        origin: Origin,
+        blend: Option<Blend>,
+        auto: bool,
     ) -> Result<Value> {
         let category = category_of(name);
         let info = if category == Category::File || !self.tools.available() {
@@ -245,7 +263,7 @@ impl Studio {
         if let Some(content_id) = content_id.filter(|_| origin == Origin::Import) {
             if previous.is_some() {
                 self.follow_new_version(content_id, id, &asset)?;
-            } else {
+            } else if auto {
                 self.place(content_id, id, &asset)?;
             }
         }

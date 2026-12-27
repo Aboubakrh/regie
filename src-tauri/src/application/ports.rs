@@ -12,8 +12,10 @@ use crate::domain::{
     entity::{Aspect, Category, Kind},
     error::Result,
     montage::{Montage, Template},
+    online::{Page, Query},
     peer::{Device, Peer},
     record::Record,
+    settings::Settings,
     transcript::Word,
     transfer::{Entry, Transfer},
     transition::Blend,
@@ -284,4 +286,13 @@ pub trait MediaExchange: Send + Sync {
     fn open_partial(&self, hash: &str) -> Result<File>;
     fn received(&self, hash: &str, progress: f64);
     fn complete(&self, hash: &str) -> Result<()>;
+}
+
+/// Bibliothèques gratuites sur Internet.
+pub trait OnlineCatalog: Send + Sync {
+    fn search(&self, query: &Query, access: &Settings) -> Result<Page>;
+    /// Écrit le fichier dans `target`, sans dépasser `limit` octets.
+    fn download(&self, url: &str, limit: u64, target: &Path) -> Result<()>;
+    /// Demande un accès gratuit : identifiant, puis secret.
+    fn register(&self, email: &str) -> Result<(String, String)>;
 }

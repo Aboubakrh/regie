@@ -13,7 +13,7 @@ const blank: Record<Kind, object> = {
   resource: { type: "links", state: "todo", url: "", price: "", notes: "" },
   scene: { contentId: "", position: 0, narration: "", direction: "", state: "todo", assetId: null, inMs: 0, durationMs: 4000, fit: "cover", volume: 0, transition: "none", transitionMs: 500, transitionAsset: null, speed: 1, framing: [], area: WHOLE, grade: PLAIN, effects: [] },
   layer: { contentId: "", assetId: "", card: null, lane: 0, startMs: 0, inMs: 0, durationMs: 4000, x: 0.5, y: 0.5, w: 0.5, h: 0.5, rotation: 0, opacity: 100, mode: "normal", shape: "rect", key: "none", entrance: "fade", exit: "fade", idle: "none", motionMs: 300, volume: 0, repeat: false, grade: PLAIN, effects: [] },
-  asset: { contentId: null, folder: "", category: "file", origin: "import", hash: "", size: 0, durationMs: 0, width: 0, height: 0, hasAudio: false, version: 1, captions: [], blend: null, updatedAt: null },
+  asset: { contentId: null, folder: "", category: "file", origin: "import", hash: "", size: 0, durationMs: 0, width: 0, height: 0, hasAudio: false, version: 1, captions: [], tags: [], credit: "", blend: null, updatedAt: null },
   cue: { contentId: "", assetId: "", track: "voice", lane: 0, startMs: 0, inMs: 0, durationMs: 0, volume: 1, fadeInMs: 0, fadeOutMs: 0, duck: 0, repeat: false, treatment: { noise: 0, warmth: 0, clarity: 0, compression: 0, sibilance: 0, room: 0, pitch: 0, leveled: false, loud: false } },
 };
 let next = 0;
@@ -48,6 +48,8 @@ export function startDemo() {
     asset: [
       ...[1, 2, 3].map((n) => ({ ...make("asset", { title: `plan-0${n}.mp4`, contentId: "demo-0", category: "video", hash: `h${n}`, size: 8_400_000 * n, durationMs: 4000 }), id: `file-${n - 1}` })),
       { ...make("asset", { title: "voix.mp3", contentId: "demo-0", category: "audio", hash: "h4", size: 640_000, durationMs: 29_000, hasAudio: true }), id: "file-3" },
+      make("asset", { title: "logo.png", category: "image", hash: "h1", size: 42_000, tags: ["logo", "client"] }),
+      make("asset", { title: "Jingle.mp3", category: "audio", hash: "h4", size: 90_000, durationMs: 3200, hasAudio: true, tags: ["intro"], folder: "Intros" }),
     ],
     layer: [make("layer", { title: "logo.png", contentId: "demo-0", assetId: "file-1", startMs: 2000 })],
     cue: [make("cue", { title: "voix.mp3", contentId: "demo-0", assetId: "file-3", durationMs: 29_000 })],
@@ -93,7 +95,24 @@ export function startDemo() {
       case "waveform": return Array.from({ length: 725 }, (_, i) => Math.round(120 + 110 * Math.sin(i / 3) * Math.sin(i / 17)));
       case "list_jobs": return [{ id: "w", kind: "writing", contentId: "demo-0", label: "plan-04.mp4", progress: null, bytes: 31_000_000 }];
       case "list_transfers": return transfers;
-      case "settings": return { background: true, notifications: true, receivedDir: null, projectsDir: "/home/demo/Projets", wordsPerMinute: 150, fps: 30, quality: "high", receivedPath: "/home/demo/Téléchargements/Régie", projectsPath: "/home/demo/Projets" };
+      case "settings": return { background: true, notifications: true, receivedDir: null, projectsDir: "/home/demo/Projets", wordsPerMinute: 150, fps: 30, quality: "high", speechLanguages: [], vocabulary: "", openverseId: "", openverseSecret: "", pixabayKey: "", receivedPath: "/home/demo/Téléchargements/Régie", projectsPath: "/home/demo/Projets" };
+      case "sound_effects": return [
+        ["touche", "Une touche", "keyboard"], ["frappe", "Frappe au clavier", "keyboard"], ["frappe-rapide", "Frappe rapide", "keyboard"], ["clic", "Clic de souris", "mouse"], ["pop", "Pop", "interface"], ["pop-grave", "Pop grave", "interface"], ["tac", "Tac de bois", "interface"],
+        ["glisse-doux", "Glissement doux", "whoosh"], ["glisse-rapide", "Glissement rapide", "whoosh"], ["carillon", "Carillon", "bell"], ["succes", "Réussite", "result"], ["erreur", "Erreur", "result"], ["boum", "Boum", "impact"], ["marqueur", "Marqueur", "desk"],
+      ].map(([id, name, family]) => ({ id, name, family, words: "", durationMs: 600, peakMs: 200 }));
+      case "use_effect": case "copy_asset": case "take_online": {
+        const { contentId, id, assetId } = args as unknown as { contentId: string | null; id?: string; assetId?: string };
+        const source = db.asset.find((a) => a.id === assetId) ?? { title: `${id}.wav`, category: "audio", hash: "h4", size: 60_000, durationMs: 600, hasAudio: true, credit: id === "ov-1" ? "« Porte en bois » par Awa, CC BY 4.0, https://exemple.org/1" : "" };
+        const row = make("asset", { ...source, contentId, folder: "" });
+        db.asset.push(row);
+        return row;
+      }
+      case "search_online": {
+        const { query } = args as unknown as { query: { medium: string; text: string; page: number } };
+        if (query.medium === "video") throw "Les vidéos demandent une clé Pixabay gratuite, à coller dans les Paramètres.";
+        return { more: query.page < 2, left: 7, found: [1, 2, 3].map((n) => ({ id: `ov-${n + (query.page - 1) * 3}`, medium: query.medium, title: `${query.text} ${n}`, author: "Awa", license: n === 1 ? "CC BY 4.0" : "CC0", credit: "", page: "https://exemple.org", durationMs: query.medium === "image" ? 0 : 1800 * n, width: 1920, height: 1080, tags: [], thumbnail: "" })) };
+      }
+      case "register_online": throw "Démo : rien n’est envoyé";
       case "voice_spans": return [[0, 9000], [11_000, 20_000]];
       case "import_transitions": return [];
       case "transition_strip": return "";

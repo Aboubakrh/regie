@@ -53,7 +53,8 @@ export function FolderBar({ kind, items, open, onOpen }: BarProps) {
       if (type !== kind) return;
       e.preventDefault();
       e.stopPropagation();
-      void file([id], folder);
+      // Un fichier de la bibliothèque arrive avec sa provenance : « biblio/… ».
+      void file([id.replace("biblio/", "")], folder);
     },
   });
   return (

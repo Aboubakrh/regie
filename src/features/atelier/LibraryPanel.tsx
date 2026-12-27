@@ -1,13 +1,17 @@
-import { useState } from "react";
-import { DownloadSimple, File, FilmStrip, FolderOpen, FolderSimple, ImageSquare, Microphone, Monitor, MusicNotes, Play, Plus, SpeakerHigh, Stack, Trash, VideoCamera, type Icon } from "@phosphor-icons/react";
+import { useState, type ReactNode } from "react";
+import { BookmarkSimple, Copy, DownloadSimple, File, FilmStrip, FolderOpen, FolderSimple, ImageSquare, Microphone, Monitor, MusicNotes, Play, Plus, SpeakerHigh, Sparkle, Stack, Trash, VideoCamera, type Icon } from "@phosphor-icons/react";
 import { gateway } from "../../data/gateway";
 import { useLibrary, type MediaUrls } from "../../data/hooks";
 import { jobLabel } from "../../domain/labels";
 import { clock, fileSize, isPicture } from "../../domain/timeline";
 import type { Asset, Content, Job } from "../../domain/types";
-import { Button, IconButton, Progress } from "../../ui/controls";
+import { Button, IconButton, Progress, Tabs } from "../../ui/controls";
 import { useToast } from "../../ui/feedback";
 import { FolderBar, FolderDialog, inFolder } from "../folders/Folders";
+import { EffectsShelf } from "../shelf/EffectsShelf";
+import { MyShelf } from "../shelf/MyShelf";
+import { OnlineShelf } from "../shelf/OnlineShelf";
+import { useKeep } from "../shelf/useKeep";
 import { useUndoableRemove } from "../useUndoableRemove";
 import { dragData } from "./Timeline";
 import type { Upload } from "./useImport";
@@ -36,19 +40,73 @@ interface Props {
   onOverlay: (asset: Asset) => void;
   onUse: (asset: Asset) => void;
   onView: (asset: Asset) => void;
+  /** Prend un bruitage, un fichier commun ou un résultat en ligne, puis le place. */
+  onTake: (reference: string, overlay: boolean) => Promise<void>;
+  onSuggest: () => void;
 }
 
-export function LibraryPanel({ content, assets, used, jobs, uploads, urls, onImport, onRecord, onCompose, onFilm, onScreen, onOverlay, onUse, onView }: Props) {
+const PLACES = { video: "Vidéo", effects: "Sons", mine: "Biblio", online: "En ligne" };
+type Place = keyof typeof PLACES;
+/** Reste sur la même partie quand on passe d'une page à l'autre. */
+let lastPlace: Place = "video";
+
+export function LibraryPanel(props: Props) {
+  const { urls, onTake, onSuggest } = props;
+  const [place, setPlace] = useState(lastPlace);
+  const use = (reference: string) => onTake(reference, false);
+  const overlay = (reference: string) => onTake(reference, true);
+  const parts: Record<Place, ReactNode> = {
+    video: <VideoFiles {...props} />,
+    effects: (
+      <>
+        <Button icon={Sparkle} onClick={onSuggest}>Proposer des sons</Button>
+        <EffectsShelf urls={urls} onUse={(r) => void use(r)} />
+      </>
+    ),
+    mine: <MyShelf urls={urls} onUse={(r) => void use(r)} onOverlay={(r) => void overlay(r)} />,
+    online: <OnlineShelf urls={urls} onUse={use} onOverlay={overlay} />,
+  };
+  return (
+    <section className="library" aria-label="Fichiers">
+      <Tabs label="Où chercher" value={place} options={PLACES} onChange={(next) => {
+        lastPlace = next;
+        setPlace(next);
+      }} />
+      {parts[place]}
+    </section>
+  );
+}
+
+/** Phrases à recopier dans la légende, pour les fichiers dont l'auteur doit être cité. */
+function Credits({ assets }: { assets: Asset[] }) {
+  const toast = useToast();
+  const lines = [...new Set(assets.map((a) => a.credit).filter(Boolean))];
+  if (lines.length === 0) return null;
+  const copy = () =>
+    navigator.clipboard.writeText(lines.join("\n")).then(
+      () => toast({ text: "Crédits copiés. Colle-les dans la légende." }),
+      () => toast({ text: "Copie impossible", tone: "error" }),
+    );
+  return (
+    <div className="notice">
+      <span>{lines.length === 1 ? "Un auteur doit être cité" : `${lines.length} auteurs doivent être cités`} sous cette vidéo.</span>
+      <Button icon={Copy} onClick={() => void copy()}>Copier les crédits</Button>
+    </div>
+  );
+}
+
+function VideoFiles({ content, assets, used, jobs, uploads, urls, onImport, onRecord, onCompose, onFilm, onScreen, onOverlay, onUse, onView }: Props) {
   const toast = useToast();
   const { data: library } = useLibrary();
   const sources = assets.filter((a) => a.origin === "import").sort((a, b) => a.title.localeCompare(b.title, "fr", { numeric: true }));
   const [open, setOpen] = useState<string | null>(null);
   const [filed, setFiled] = useState<Asset | null>(null);
+  const keep = useKeep();
   const renders = assets.filter((a) => a.origin === "render").sort((a, b) => b.id.localeCompare(a.id));
   const openFolder = (withFiles: boolean) =>
     gateway.openFolder(content.id, withFiles).catch((e) => toast({ text: String(e), tone: "error" }));
   return (
-    <section className="library" aria-label="Fichiers de la vidéo">
+    <>
       <div className="buttons">
         <Button icon={Plus} onClick={onImport}>Importer</Button>
         <Button icon={FolderOpen} onClick={() => void openFolder(false)} title="Tout fichier enregistré dans ce dossier arrive ici tout seul">
@@ -68,10 +126,11 @@ export function LibraryPanel({ content, assets, used, jobs, uploads, urls, onImp
           Glisse ici tes rendus, ta voix, ta musique et tes images. Un fichier nommé « plan-03 » rejoint seul le plan 3.
         </p>
       )}
+      <Credits assets={sources.filter((a) => used.has(a.id))} />
       {sources.length > 1 && <FolderBar kind="asset" items={sources} open={open} onOpen={setOpen} />}
       {filed && <FolderDialog kind="asset" items={sources} moved={[filed]} onClose={() => setFiled(null)} />}
       <ul className="files">
-        {inFolder(sources, open).map((a) => <FileRow key={a.id} asset={a} onFile={() => setFiled(a)} used={used.has(a.id)} urls={urls} onUse={() => onUse(a)} onOverlay={isPicture(a) ? () => onOverlay(a) : undefined} onView={() => onView(a)} />)}
+        {inFolder(sources, open).map((a) => <FileRow key={a.id} asset={a} onKeep={a.category !== "file" ? () => void keep(`biblio/${a.id}`, a.title) : undefined} onFile={() => setFiled(a)} used={used.has(a.id)} urls={urls} onUse={() => onUse(a)} onOverlay={isPicture(a) ? () => onOverlay(a) : undefined} onView={() => onView(a)} />)}
       </ul>
       {renders.length > 0 && (
         <>
@@ -87,7 +146,7 @@ export function LibraryPanel({ content, assets, used, jobs, uploads, urls, onImp
           Copier les fichiers dans le dossier, pour un autre logiciel
         </button>
       )}
-    </section>
+    </>
   );
 }
 
@@ -122,11 +181,12 @@ interface FileRowProps {
   urls: MediaUrls;
   onUse?: () => void;
   onFile?: () => void;
+  onKeep?: () => void;
   onOverlay?: () => void;
   onView: () => void;
 }
 
-function FileRow({ asset, used, urls, onUse, onFile, onOverlay, onView }: FileRowProps) {
+function FileRow({ asset, used, urls, onUse, onFile, onKeep, onOverlay, onView }: FileRowProps) {
   const remove = useUndoableRemove("asset");
   const Glyph = ICONS[asset.category];
   const here = urls.has(asset.hash);
@@ -158,6 +218,7 @@ function FileRow({ asset, used, urls, onUse, onFile, onOverlay, onView }: FileRo
       <span className="file-actions">
       {onUse && asset.category !== "file" && <IconButton label="Placer dans le montage" icon={Plus} onClick={onUse} />}
       {onOverlay && <IconButton label="Poser par-dessus les plans" icon={Stack} onClick={onOverlay} />}
+      {onKeep && <IconButton label="Garder dans ma bibliothèque" icon={BookmarkSimple} onClick={onKeep} />}
       {onFile && <IconButton label="Ranger dans un dossier" icon={FolderSimple} onClick={onFile} />}
       <IconButton label={`Supprimer ${asset.title}`} icon={Trash} onClick={() => remove(asset.id, asset.title)} />
       </span>

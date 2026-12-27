@@ -67,6 +67,8 @@ export function useScriptStats() {
 }
 
 export const useTransfers = () => useQuery({ queryKey: transfersKey, queryFn: gateway.transfers });
+/** Fabriqués et mesurés à la première demande. */
+export const useEffects = () => useQuery({ queryKey: ["effects"], queryFn: gateway.soundEffects });
 export const useLibrary = () => useQuery({ queryKey: libraryKey, queryFn: gateway.library });
 export const useJobs = () => useQuery({ queryKey: jobsKey, queryFn: gateway.jobs }).data ?? NO_JOBS;
 const NO_JOBS: Job[] = [];
@@ -156,7 +158,10 @@ export function useMediaUrls() {
       strip: (name: string | undefined) => (base && name ? `${base}/modele/${name}` : undefined),
       poster: (hash: string | undefined) => (hash && posters.has(hash) ? url("image", hash) : undefined),
       live: (contentId: string, step: number) => (base ? `${base}/direct/${contentId}?${step}` : undefined),
-      upload: (contentId: string, name: string) => `${base}/import/${contentId}?nom=${encodeURIComponent(name)}`,
+      effect: (id: string) => (base ? `${base}/bruit/${id}` : undefined),
+      online: (id: string) => (base ? `${base}/ligne/${id}` : undefined),
+      thumbnail: (id: string) => (base ? `${base}/vignette/${id}` : undefined),
+      upload: (contentId: string | null, name: string) => `${base}/import/${contentId ?? "bibliotheque"}?nom=${encodeURIComponent(name)}`,
     };
   }, [base, library]);
 }

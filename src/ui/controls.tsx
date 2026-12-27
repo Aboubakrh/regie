@@ -226,7 +226,7 @@ export function RangeField({ label, value, min, max, step, format, onSave }: Ran
 }
 
 export function VolumeField(props: Pick<RangeProps, "label" | "value" | "onSave">) {
-  return <RangeField {...props} min={0} max={1} step={0.05} format={(v) => `${Math.round(v * 100)} %`} />;
+  return <RangeField {...props} min={0} max={2} step={0.05} format={(v) => `${Math.round(v * 100)} %`} />;
 }
 
 interface TabsProps<T extends string> {

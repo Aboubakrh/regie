@@ -12,6 +12,8 @@ export class Playback {
   private listeners = new Set<() => void>();
   private frame = 0;
   private last = 0;
+  /** Fin d'un court extrait. */
+  private until = Infinity;
 
   subscribe = (run: () => void) => {
     this.listeners.add(run);
@@ -42,6 +44,12 @@ export class Playback {
     else this.play();
   }
 
+  /** Joue jusqu'à cet instant, pour montrer un passage. */
+  playUntil(time: number) {
+    this.play();
+    this.until = time;
+  }
+
   play() {
     if (this.playing || this.total === 0) return;
     if (this.time >= this.total - 30) this.time = 0;
@@ -54,6 +62,7 @@ export class Playback {
   pause() {
     cancelAnimationFrame(this.frame);
     this.playing = false;
+    this.until = Infinity;
     this.emit();
   }
 
@@ -65,6 +74,7 @@ export class Playback {
       this.time = this.total;
       return this.pause();
     }
+    if (this.time >= this.until) return this.pause();
     this.emit();
     this.frame = requestAnimationFrame(this.tick);
   };

@@ -31,7 +31,8 @@ impl Studio {
     /// Renvoie le script tel qu'il était avant.
     pub(crate) fn extend_script(&self, content_id: &str, text: &str) -> Result<String> {
         let former = self.script(content_id)?;
-        let script = if former.trim().is_empty() { text.to_owned() } else { format!("{}\n\n{text}", former.trim_end()) };
+        let script =
+            if former.trim().is_empty() { text.to_owned() } else { format!("{}\n\n{text}", former.trim_end()) };
         self.workspace.save(Kind::Content, Some(content_id.to_owned()), patch(json!({"script": script})))?;
         (self.notify)(Notice::Records);
         Ok(former)
@@ -40,8 +41,9 @@ impl Studio {
     /// Sous-titres placés dans le temps du montage : ils suivent les coupes et les déplacements.
     pub(super) fn captions(&self, content_id: &str, assets: &HashMap<String, Asset>) -> Result<Vec<Caption>> {
         let mut heard: Vec<(String, u64, u64, u64)> = Vec::new();
+        let content = self.content(content_id)?;
         for (_, cue) in self.cues(content_id)? {
-            if cue.track == Track::Voice && cue.volume > 0.0 {
+            if cue.track == Track::Voice && cue.volume * content.lane_volume(cue.track, cue.lane) > 0.0 {
                 heard.push((cue.asset_id, cue.start_ms, cue.in_ms, cue.duration_ms));
             }
         }
@@ -55,7 +57,9 @@ impl Studio {
         }
         let mut placed: Vec<Caption> = heard
             .iter()
-            .filter_map(|(asset_id, start, from, length)| Some((&assets.get(asset_id)?.captions, start, from, from + length)))
+            .filter_map(|(asset_id, start, from, length)| {
+                Some((&assets.get(asset_id)?.captions, start, from, from + length))
+            })
             .flat_map(|(captions, start, from, end)| {
                 captions.iter().filter(move |c| c.end_ms > *from && c.start_ms < end && !c.text.trim().is_empty()).map(
                     move |c| Caption {

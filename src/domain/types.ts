@@ -10,7 +10,8 @@ interface Entity {
   createdAt: string | null;
 }
 
-export type CaptionStyle = "none" | "plate" | "outline";
+export type CaptionStyle = "none" | "plate" | "dark" | "outline" | "soft";
+export type CaptionEffect = "none" | "fade" | "pop" | "rise" | "words" | "highlight" | "solo";
 export type CaptionPlace = "bottom" | "middle" | "top";
 
 export interface Content extends Entity {
@@ -26,6 +27,16 @@ export interface Content extends Entity {
   aspect: Aspect;
   captionStyle: CaptionStyle;
   captionPlace: CaptionPlace;
+  captionEffect: CaptionEffect;
+  /** En pour cent. */
+  captionSize: number;
+  /** « #RRGGBB », ou vide pour garder la couleur du style. */
+  captionColor: string;
+  captionAccent: string;
+  /** Fondu au noir final. */
+  endingMs: number;
+  /** Pistes ajoutées ou réglées. */
+  lanes: Lane[];
   /** Date locale AAAA-MM-JJ. */
   scheduledFor: string | null;
   publishedAt: string | null;
@@ -69,6 +80,23 @@ export interface Scene extends Entity {
   durationMs: number;
   fit: Fit;
   volume: number;
+  /** Se joue au début du plan. */
+  transition: Transition;
+  transitionMs: number;
+  transitionAsset: string | null;
+}
+
+export type NativeTransition = "fade" | "black" | "white" | "slideleft" | "slideright" | "slideup" | "slidedown" | "wipeleft" | "wiperight" | "wipeup" | "wipedown" | "circleopen" | "circleclose" | "smoothleft" | "smoothright" | "zoom";
+export type Transition = "none" | NativeTransition | "custom";
+/** Façon de poser un modèle importé sur la coupe. */
+export type Blend = "mask" | "reverse" | "alpha" | "black" | "green";
+
+/** Une piste son : `index` parmi celles du même genre. */
+export interface Lane {
+  track: Track;
+  index: number;
+  volume: number;
+  muted: boolean;
 }
 
 export interface Caption {
@@ -90,6 +118,8 @@ export interface Asset extends Entity {
   version: number;
   /** Ce qui est dit dans le fichier, en temps du fichier. */
   captions: Caption[];
+  /** Présent pour un modèle de transition. */
+  blend: Blend | null;
   updatedAt: string | null;
 }
 
@@ -99,6 +129,7 @@ export interface Cue extends Entity {
   contentId: string;
   assetId: string;
   track: Track;
+  lane: number;
   startMs: number;
   inMs: number;
   durationMs: number;
@@ -123,6 +154,8 @@ export interface Treatment {
   room: number;
   pitch: number;
   leveled: boolean;
+  /** Deux fois plus fort, pour entendre ici un volume au-delà de 100 %. */
+  loud: boolean;
 }
 
 /** Début et fin, en millisecondes. */
@@ -240,6 +273,19 @@ export interface Transfer {
 export type Section = "production" | "week" | "contents" | "tasks" | "routines" | "resources" | "transfers" | "devices" | "guide" | "settings";
 
 export type Quality = "light" | "standard" | "high";
+
+export interface Export {
+  /** Petit côté de l'image. */
+  side: number;
+  fps: number;
+  quality: Quality;
+  codec: "h264" | "h265";
+  audioOnly: boolean;
+  subtitles: boolean;
+  name: string;
+  folder: string | null;
+  draft: boolean;
+}
 
 /** Réglages de ce PC gardés par Rust. */
 export interface Settings {

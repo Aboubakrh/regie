@@ -1,4 +1,6 @@
 //! Atelier vidéo : fichiers, plans, sons et assemblage.
+mod export;
+mod looks;
 mod sound;
 mod words;
 
@@ -25,14 +27,13 @@ use super::{
     workspace::Workspace,
 };
 use crate::domain::{
-    entity::{Asset, CaptionStyle, Category, Content, Cue, Kind, Origin, Scene, SceneState, Track},
+    entity::{Asset, Category, Content, Cue, Kind, Origin, Scene, SceneState, Track},
     error::{Error, Result},
     media::{category_of, folder_name, is_voice, scene_number},
-    montage::{Clip, Montage, Source},
     storyboard::{fit_durations, split_script},
+    transition::Blend,
 };
 
-pub const RENDER_FOLDER: &str = "Montages";
 const FILES_FOLDER: &str = "Fichiers";
 
 pub enum Notice {
@@ -66,6 +67,8 @@ pub struct Studio {
     preferences: Arc<Preferences>,
     previews: Sender<Asset>,
     renders: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    /// Dernier fichier exporté de chaque vidéo.
+    exported: Mutex<HashMap<String, PathBuf>>,
     claimed: Mutex<HashSet<String>>,
     /// Un seul import à la fois : deux fichiers de même nom ne se croisent pas.
     importing: Mutex<()>,
@@ -109,6 +112,7 @@ impl Studio {
             preferences,
             previews,
             renders: Mutex::default(),
+            exported: Mutex::default(),
             claimed: Mutex::default(),
             importing: Mutex::default(),
             treating: Mutex::default(),
@@ -135,11 +139,7 @@ impl Studio {
     }
 
     fn content(&self, id: &str) -> Result<Content> {
-        self.all::<Content>(Kind::Content)?
-            .into_iter()
-            .find(|(i, _)| i == id)
-            .map(|(_, c)| c)
-            .ok_or(Error::NotFound)
+        self.all::<Content>(Kind::Content)?.into_iter().find(|(i, _)| i == id).map(|(_, c)| c).ok_or(Error::NotFound)
     }
 
     fn scenes(&self, content_id: &str) -> Result<Vec<Entry<Scene>>> {
@@ -157,8 +157,7 @@ impl Studio {
 
     /// Fichiers encore utiles : ni supprimés, ni liés à un contenu supprimé.
     fn live_assets(&self) -> Result<Vec<Entry<Asset>>> {
-        let contents: HashSet<String> =
-            self.all::<Content>(Kind::Content)?.into_iter().map(|(id, _)| id).collect();
+        let contents: HashSet<String> = self.all::<Content>(Kind::Content)?.into_iter().map(|(id, _)| id).collect();
         let mut assets = self.all::<Asset>(Kind::Asset)?;
         assets.retain(|(_, a)| a.content_id.as_ref().is_none_or(|c| contents.contains(c)));
         Ok(assets)
@@ -192,7 +191,7 @@ impl Studio {
             progress: None,
             bytes: None,
         });
-        let result = self.import_file(content_id, path, name, Origin::Import);
+        let result = self.import_file(content_id, path, name, Origin::Import, None);
         self.jobs.finish(&job);
         if result.is_ok() {
             (self.notify)(Notice::Records);
@@ -201,7 +200,14 @@ impl Studio {
         result
     }
 
-    fn import_file(&self, content_id: Option<&str>, path: &Path, name: &str, origin: Origin) -> Result<Value> {
+    fn import_file(
+        &self,
+        content_id: Option<&str>,
+        path: &Path,
+        name: &str,
+        origin: Origin,
+        blend: Option<Blend>,
+    ) -> Result<Value> {
         let category = category_of(name);
         let info = if category == Category::File || !self.tools.available() {
             Default::default()
@@ -210,7 +216,9 @@ impl Studio {
         };
         let stored = self.vault.store(path)?;
         let assets = self.all::<Asset>(Kind::Asset)?;
-        let same_place = |a: &Asset| a.content_id.as_deref() == content_id && a.origin == origin;
+        let same_place = |a: &Asset| {
+            a.content_id.as_deref() == content_id && a.origin == origin && a.blend.is_some() == blend.is_some()
+        };
         if let Some((id, _)) = assets.iter().find(|(_, a)| same_place(a) && a.hash == stored.hash) {
             return self.find_value(Kind::Asset, id);
         }
@@ -223,7 +231,7 @@ impl Studio {
                 "title": name, "contentId": content_id, "category": category, "origin": origin,
                 "hash": stored.hash, "size": stored.size, "durationMs": info.duration_ms,
                 "width": info.width, "height": info.height, "hasAudio": info.has_audio,
-                "version": version, "updatedAt": Utc::now(), "captions": [],
+                "version": version, "updatedAt": Utc::now(), "captions": [], "blend": blend,
             })),
         )?;
         let id = saved["id"].as_str().unwrap_or_default();
@@ -393,128 +401,7 @@ impl Studio {
         Ok(folder)
     }
 
-    // Assemblage
-
-    pub fn montage(&self, content_id: &str, draft: bool) -> Result<Montage> {
-        let assets: HashMap<String, Asset> = self.all::<Asset>(Kind::Asset)?.into_iter().collect();
-        let local = |asset: &Asset| {
-            self.vault
-                .path(&asset.hash)
-                .ok_or_else(|| Error::Invalid(format!("« {} » n’est pas encore arrivé sur ce PC", asset.title)))
-        };
-        let scenes = self.scenes(content_id)?;
-        if scenes.is_empty() {
-            return Err(Error::Invalid("Ajoute au moins un plan".into()));
-        }
-        let mut clips = Vec::new();
-        for (_, scene) in &scenes {
-            let asset = scene.asset_id.as_ref().and_then(|id| assets.get(id));
-            let source = match asset {
-                Some(a) if a.category == Category::Video => Source::Video(local(a)?),
-                Some(a) if a.category == Category::Image => Source::Image(local(a)?),
-                _ => Source::Missing,
-            };
-            clips.push(Clip {
-                source,
-                in_ms: scene.in_ms,
-                duration_ms: scene.duration_ms.max(100),
-                fit: scene.fit,
-                volume: if asset.is_some_and(|a| a.has_audio) { scene.volume } else { 0.0 },
-            });
-        }
-        let missing = clips.iter().filter(|c| c.source == Source::Missing).count();
-        if missing > 0 && !draft {
-            let plans = if missing == 1 { "1 plan".into() } else { format!("{missing} plans") };
-            return Err(Error::Invalid(format!(
-                "Il reste {plans} sans image. Assemble un brouillon en attendant."
-            )));
-        }
-        let sounds = self.sounds(content_id, &assets, local)?;
-        let settings = self.preferences.get();
-        // Un brouillon doit sortir vite : 30 images par seconde suffisent.
-        let fps = if draft { 30 } else { settings.fps };
-        let content = self.content(content_id)?;
-        let captions =
-            if content.caption_style == CaptionStyle::None { Vec::new() } else { self.captions(content_id, &assets)? };
-        Ok(Montage {
-            aspect: content.aspect,
-            draft,
-            fps,
-            quality: settings.quality,
-            clips,
-            sounds,
-            captions,
-            caption_style: content.caption_style,
-            caption_place: content.caption_place,
-        })
-    }
-
-    /// Lance l'assemblage en arrière-plan.
-    pub fn render(self: &Arc<Self>, content_id: &str, draft: bool) -> Result<()> {
-        if !self.tools.available() {
-            return Err(Error::NoTools);
-        }
-        let title = self.content(content_id)?.title;
-        let montage = self.montage(content_id, draft)?;
-        let cancel = Arc::new(AtomicBool::new(false));
-        {
-            let mut renders = lock(&self.renders);
-            if renders.contains_key(content_id) {
-                return Err(Error::Invalid("Un assemblage est déjà en cours".into()));
-            }
-            renders.insert(content_id.to_owned(), cancel.clone());
-        }
-        let job = render_job(content_id);
-        self.jobs.put(Job {
-            id: job.clone(),
-            kind: JobKind::Render,
-            content_id: Some(content_id.to_owned()),
-            label: title.clone(),
-            progress: Some(0.0),
-            bytes: None,
-        });
-        let (studio, content_id) = (self.clone(), content_id.to_owned());
-        thread::spawn(move || {
-            let result = studio.run_render(&content_id, &montage, &cancel, &job);
-            lock(&studio.renders).remove(&content_id);
-            studio.jobs.finish(&job);
-            match result {
-                Ok(path) => {
-                    (studio.notify)(Notice::Records);
-                    (studio.notify)(Notice::Media);
-                    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                    (studio.notify)(Notice::Message(format!("Vidéo assemblée : {name}")));
-                }
-                Err(Error::Cancelled) => {}
-                Err(e) => (studio.notify)(Notice::Message(format!("Assemblage de « {title} » : {e}"))),
-            }
-        });
-        Ok(())
-    }
-
-    fn run_render(&self, content_id: &str, montage: &Montage, cancel: &AtomicBool, job: &str) -> Result<PathBuf> {
-        let output = self.vault.temporary(&format!("{job}.mp4"));
-        let live = self.live_image(content_id);
-        let rendered =
-            self.tools.render(montage, &output, &live, cancel, &|p| self.jobs.progress(job, p)).and_then(|()| {
-                let folder = self.folder(content_id)?.join(RENDER_FOLDER);
-                fs::create_dir_all(&folder).map_err(failed)?;
-                let suffix = if montage.draft { " brouillon" } else { "" };
-                let known: Vec<String> =
-                    self.all::<Asset>(Kind::Asset)?.into_iter().map(|(_, a)| a.title).collect();
-                let base = folder_name(&self.content(content_id)?.title);
-                let name = (1..)
-                    .map(|n| format!("{base} v{n}{suffix}.mp4"))
-                    .find(|n| !folder.join(n).exists() && !known.contains(n))
-                    .ok_or(Error::NotFound)?;
-                self.import_file(Some(content_id), &output, &name, Origin::Render)?;
-                fs::copy(&output, folder.join(&name)).map_err(failed)?;
-                Ok(folder.join(name))
-            });
-        let _ = fs::remove_file(&output);
-        let _ = fs::remove_file(&live);
-        rendered
-    }
+    // Aperçu de l'assemblage
 
     pub fn cancel_render(&self, content_id: &str) {
         if let Some(cancel) = lock(&self.renders).get(content_id) {
@@ -552,7 +439,8 @@ impl Studio {
         if made {
             (self.notify)(Notice::Media);
         }
-        if asset.category == Category::Video && !target(Preview::Proxy).exists() {
+        // Un modèle de transition a ses propres images d'aperçu.
+        if asset.category == Category::Video && asset.blend.is_none() && !target(Preview::Proxy).exists() {
             let id = format!("apercu-{}", asset.hash);
             self.jobs.put(Job {
                 id: id.clone(),
@@ -562,9 +450,8 @@ impl Studio {
                 progress: Some(0.0),
                 bytes: None,
             });
-            let done = self.tools.proxy(source, asset.duration_ms, &target(Preview::Proxy), &|p| {
-                self.jobs.progress(&id, p)
-            });
+            let done =
+                self.tools.proxy(source, asset.duration_ms, &target(Preview::Proxy), &|p| self.jobs.progress(&id, p));
             self.jobs.finish(&id);
             if done.is_ok() {
                 (self.notify)(Notice::Media);
@@ -584,10 +471,7 @@ impl MediaExchange for Studio {
         let mut claimed = lock(&self.claimed);
         let mut needs = Vec::new();
         for (_, asset) in self.live_assets().unwrap_or_default() {
-            if !asset.hash.is_empty()
-                && self.vault.path(&asset.hash).is_none()
-                && claimed.insert(asset.hash.clone())
-            {
+            if !asset.hash.is_empty() && self.vault.path(&asset.hash).is_none() && claimed.insert(asset.hash.clone()) {
                 needs.push(Need { offset: self.vault.partial_size(&asset.hash), hash: asset.hash });
             }
         }

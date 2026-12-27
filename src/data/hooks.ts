@@ -2,7 +2,8 @@ import { RAW, sameTreatment } from "../domain/voice";
 import { useEffect, useMemo } from "react";
 import { QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { scriptStats } from "../domain/labels";
-import type { Cue, EntityMap, Job, Kind, Patch, Span } from "../domain/types";
+import { laneVolume } from "../domain/timeline";
+import type { Aspect, Asset, Cue, EntityMap, Job, Kind, Lane, Patch, Span, Treatment } from "../domain/types";
 import { gateway } from "./gateway";
 
 export const queryClient = new QueryClient({
@@ -10,7 +11,7 @@ export const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: Infinity, retry: false, networkMode: "always" }, mutations: { networkMode: "always" } },
 });
 
-const recordsKey = (kind: Kind) => ["records", kind] as const;
+export const recordsKey = (kind: Kind) => ["records", kind] as const;
 const syncKey = ["sync"] as const;
 const libraryKey = ["library"] as const;
 const jobsKey = ["jobs"] as const;
@@ -77,8 +78,8 @@ export const useSpeech = () => useQuery({ queryKey: ["speech"], queryFn: gateway
 
 const NO_SPANS: Span[] = [];
 /** Moments où la voix parle, pour baisser la musique. */
-export function useVoiceSpans(contentId: string, cues: Cue[]): Span[] {
-  const voices = cues.filter((c) => c.track === "voice").map((c) => [c.assetId, c.startMs, c.inMs, c.durationMs, c.volume > 0]);
+export function useVoiceSpans(contentId: string, cues: Cue[], lanes: Lane[]): Span[] {
+  const voices = cues.filter((c) => c.track === "voice").map((c) => [c.assetId, c.startMs, c.inMs, c.durationMs, c.volume * laneVolume(lanes, c.track, c.lane) > 0]);
   const { data } = useQuery({
     queryKey: ["waveform", "spans", contentId, voices],
     queryFn: () => gateway.voiceSpans(contentId),
@@ -88,17 +89,26 @@ export function useVoiceSpans(contentId: string, cues: Cue[]): Span[] {
   return voices.length > 0 ? (data ?? NO_SPANS) : NO_SPANS;
 }
 
-/** Nom de la voix traitée. `undefined` pendant sa préparation, `null` sans traitement. */
-export function useTreatedVoice(cue: Cue, hash: string | undefined): string | null | undefined {
-  const wanted = cue.track === "voice" && !sameTreatment(cue.treatment, RAW);
+/** Nom du son traité. `undefined` pendant sa préparation, `null` sans traitement. */
+export function useTreated(treatment: Treatment, hash: string | undefined): string | null | undefined {
+  const wanted = !sameTreatment(treatment, RAW);
   const { data, isError } = useQuery({
-    queryKey: ["treated", hash, cue.treatment],
-    queryFn: () => gateway.treatVoice(hash!, cue.treatment),
+    queryKey: ["treated", hash, treatment],
+    queryFn: () => gateway.treatVoice(hash!, treatment),
     enabled: wanted && hash !== undefined,
     // Rust ne garde que les derniers essais.
     staleTime: 0,
   });
   return wanted && !isError ? data : null;
+}
+
+/** Image des étapes d'un modèle de transition, dessinée à la première demande. */
+export function useStrip(asset: Asset | undefined, aspect: Aspect): string | undefined {
+  return useQuery({
+    queryKey: ["strip", asset?.hash, asset?.blend, aspect],
+    queryFn: () => gateway.transitionStrip(asset!.id, aspect),
+    enabled: asset !== undefined && asset.blend !== null,
+  }).data;
 }
 
 /** Adresses des fichiers servis par ce PC, ou `undefined` si le fichier n'y est pas encore. */
@@ -117,6 +127,7 @@ export function useMediaUrls() {
       film: (hash: string | undefined) => url("film", hash)?.concat(proxies.has(hash!) ? "?leger" : ""),
       file: (hash: string | undefined) => url("fichier", hash),
       voice: (name: string) => (base ? `${base}/voix/${name}` : undefined),
+      strip: (name: string | undefined) => (base && name ? `${base}/modele/${name}` : undefined),
       poster: (hash: string | undefined) => (hash && posters.has(hash) ? url("image", hash) : undefined),
       live: (contentId: string, step: number) => (base ? `${base}/direct/${contentId}?${step}` : undefined),
       upload: (contentId: string, name: string) => `${base}/import/${contentId}?nom=${encodeURIComponent(name)}`,

@@ -126,7 +126,7 @@ function ProductionRow({ production, jobs, urls, onOpen }: RowProps) {
           })}
         </div>
         {render && (
-          <div className="job-line"><span>Assemblage {Math.round((render.progress ?? 0) * 100)} %</span><Progress value={render.progress} label="Assemblage" /></div>
+          <div className="job-line"><span>Export {Math.round((render.progress ?? 0) * 100)} %</span><Progress value={render.progress} label="Export" /></div>
         )}
         {others.map((j) => (
           <div className="job-line" key={j.id}>

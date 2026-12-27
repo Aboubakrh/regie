@@ -1,0 +1,196 @@
+//! Du montage au fichier fini.
+use std::{
+    collections::HashMap,
+    fs,
+    path::{Path, PathBuf},
+    sync::{Arc, atomic::AtomicBool},
+    thread,
+};
+
+use super::{Notice, Studio, failed, lock, render_job};
+use crate::{
+    application::jobs::{Job, JobKind},
+    domain::{
+        entity::{Asset, CaptionStyle, Category, Kind, Origin},
+        error::{Error, Result},
+        export::Export,
+        media::folder_name,
+        montage::{CaptionLook, Clip, Montage, Source},
+        transcript::srt,
+    },
+};
+
+pub const RENDER_FOLDER: &str = "Montages";
+
+impl Studio {
+    pub fn montage(&self, content_id: &str, export: Export) -> Result<Montage> {
+        let content = self.content(content_id)?;
+        let assets: HashMap<String, Asset> = self.all::<Asset>(Kind::Asset)?.into_iter().collect();
+        let local = |asset: &Asset| {
+            self.vault
+                .path(&asset.hash)
+                .ok_or_else(|| Error::Invalid(format!("« {} » n’est pas encore arrivé sur ce PC", asset.title)))
+        };
+        let scenes = self.scenes(content_id)?;
+        if scenes.is_empty() {
+            return Err(Error::Invalid("Ajoute au moins un plan".into()));
+        }
+        let mut clips = Vec::new();
+        for (_, scene) in &scenes {
+            let asset = scene.asset_id.as_ref().and_then(|id| assets.get(id));
+            let source = match asset {
+                Some(a) if a.category == Category::Video => Source::Video(local(a)?),
+                Some(a) if a.category == Category::Image => Source::Image(local(a)?),
+                _ => Source::Missing,
+            };
+            clips.push(Clip {
+                source,
+                in_ms: scene.in_ms,
+                duration_ms: scene.duration_ms.max(100),
+                fit: scene.fit,
+                crossing: if export.audio_only { None } else { self.crossing(scene, &assets)? },
+                volume: if asset.is_some_and(|a| a.has_audio) { scene.volume } else { 0.0 },
+            });
+        }
+        let missing = clips.iter().filter(|c| c.source == Source::Missing).count();
+        if missing > 0 && !export.draft && !export.audio_only {
+            let plans = if missing == 1 { "1 plan".into() } else { format!("{missing} plans") };
+            return Err(Error::Invalid(format!("Il reste {plans} sans image. Assemble un brouillon en attendant.")));
+        }
+        let sounds = self.sounds(content_id, &content, &assets, local)?;
+        let shown = content.caption_style != CaptionStyle::None || export.subtitles;
+        let captions = if shown { self.captions(content_id, &assets)? } else { Vec::new() };
+        if export.subtitles && captions.is_empty() {
+            return Err(Error::Invalid("Crée d’abord des sous-titres, ou décoche le fichier SRT".into()));
+        }
+        Ok(Montage {
+            aspect: content.aspect,
+            export,
+            clips,
+            sounds,
+            captions,
+            look: CaptionLook {
+                style: content.caption_style,
+                place: content.caption_place,
+                effect: content.caption_effect,
+                size: content.caption_size,
+                color: content.caption_color,
+                accent: content.caption_accent,
+            },
+            ending_ms: content.ending_ms,
+        })
+    }
+
+    /// Assemble avec les réglages habituels.
+    pub fn render(self: &Arc<Self>, content_id: &str, draft: bool) -> Result<()> {
+        self.export(content_id, Export::new(&self.preferences.get(), draft))
+    }
+
+    /// Lance l'assemblage en arrière-plan.
+    pub fn export(self: &Arc<Self>, content_id: &str, export: Export) -> Result<()> {
+        export.check()?;
+        if !self.tools.available() {
+            return Err(Error::NoTools);
+        }
+        let title = self.content(content_id)?.title;
+        let montage = self.montage(content_id, export)?;
+        let cancel = Arc::new(AtomicBool::new(false));
+        {
+            let mut renders = lock(&self.renders);
+            if renders.contains_key(content_id) {
+                return Err(Error::Invalid("Un assemblage est déjà en cours".into()));
+            }
+            renders.insert(content_id.to_owned(), cancel.clone());
+        }
+        let job = render_job(content_id);
+        self.jobs.put(Job {
+            id: job.clone(),
+            kind: JobKind::Render,
+            content_id: Some(content_id.to_owned()),
+            label: title.clone(),
+            progress: Some(0.0),
+            bytes: None,
+        });
+        let (studio, content_id) = (self.clone(), content_id.to_owned());
+        thread::spawn(move || {
+            let result = studio.run_render(&content_id, &montage, &cancel, &job);
+            lock(&studio.renders).remove(&content_id);
+            studio.jobs.finish(&job);
+            match result {
+                Ok(path) => {
+                    (studio.notify)(Notice::Records);
+                    (studio.notify)(Notice::Media);
+                    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                    (studio.notify)(Notice::Message(format!("Export terminé : {name}")));
+                }
+                Err(Error::Cancelled) => {}
+                Err(e) => (studio.notify)(Notice::Message(format!("Export de « {title} » : {e}"))),
+            }
+        });
+        Ok(())
+    }
+
+    fn run_render(&self, content_id: &str, montage: &Montage, cancel: &AtomicBool, job: &str) -> Result<PathBuf> {
+        let export = &montage.export;
+        let output = self.vault.temporary(&format!("{job}.{}", export.extension()));
+        let live = self.live_image(content_id);
+        let rendered = self
+            .tools
+            .render(montage, &output, &live, cancel, &|p| self.jobs.progress(job, p))
+            .and_then(|()| self.deliver(content_id, montage, &output));
+        let _ = fs::remove_file(&output);
+        let _ = fs::remove_file(&live);
+        let path = rendered?;
+        lock(&self.exported).insert(content_id.to_owned(), path.clone());
+        Ok(path)
+    }
+
+    /// Range le fichier fini, sans jamais écraser une version précédente.
+    fn deliver(&self, content_id: &str, montage: &Montage, output: &Path) -> Result<PathBuf> {
+        let export = &montage.export;
+        let folder = match &export.folder {
+            Some(folder) => folder.clone(),
+            None => self.folder(content_id)?.join(RENDER_FOLDER),
+        };
+        fs::create_dir_all(&folder).map_err(failed)?;
+        let known: Vec<String> = self.all::<Asset>(Kind::Asset)?.into_iter().map(|(_, a)| a.title).collect();
+        let extension = export.extension();
+        let suffix = if export.draft { " brouillon" } else { "" };
+        let chosen = export.name.trim();
+        let title = self.content(content_id)?.title;
+        let base = folder_name(if chosen.is_empty() { &title } else { chosen });
+        let first = (!chosen.is_empty() && !export.draft).then(|| base.clone());
+        let stem = first
+            .into_iter()
+            .chain((1..).map(|n| format!("{base} v{n}{suffix}")))
+            .find(|n| {
+                let name = format!("{n}.{extension}");
+                !folder.join(&name).exists()
+                    && !(export.subtitles && folder.join(format!("{n}.srt")).exists())
+                    && !known.contains(&name)
+            })
+            .ok_or(Error::NotFound)?;
+        let name = format!("{stem}.{extension}");
+        self.import_file(Some(content_id), output, &name, Origin::Render, None)?;
+        fs::copy(output, folder.join(&name)).map_err(failed)?;
+        if export.subtitles {
+            fs::write(folder.join(format!("{stem}.srt")), srt(&montage.captions)).map_err(failed)?;
+        }
+        Ok(folder.join(name))
+    }
+
+    /// Dernier export de cette session, s'il est toujours là.
+    pub fn last_export(&self, content_id: &str) -> Option<PathBuf> {
+        lock(&self.exported).get(content_id).filter(|p| p.exists()).cloned()
+    }
+
+    /// Enregistre une copie d'un fichier là où l'utilisateur le demande.
+    pub fn save_copy(&self, asset_id: &str, target: &Path) -> Result<()> {
+        let asset: Asset = serde_json::from_value(self.find_value(Kind::Asset, asset_id)?).map_err(failed)?;
+        let source = self
+            .vault
+            .path(&asset.hash)
+            .ok_or_else(|| Error::Invalid("Ce fichier n’est pas encore sur ce PC".into()))?;
+        fs::copy(source, target).map(|_| ()).map_err(failed)
+    }
+}

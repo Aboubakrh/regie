@@ -1,6 +1,6 @@
 # Régie
 
-Studio de production vidéo pour créateur de contenu : script, plans, fichiers, montage et assemblage au même endroit, avec le planning et les tâches. Les données et les vidéos restent sur tes PC et se synchronisent directement entre eux, sans cloud.
+Studio de production vidéo pour créateur de contenu : script, plans, fichiers, montage et export au même endroit, avec le planning et les tâches. Les données et les vidéos restent sur tes PC et se synchronisent directement entre eux, sans cloud.
 
 Le mode d'emploi complet est dans le [guide d'utilisation](docs/GUIDE.md), aussi disponible dans l'application.
 
@@ -12,7 +12,9 @@ Le mode d'emploi complet est dans le [guide d'utilisation](docs/GUIDE.md), aussi
    - Un son dont le nom contient `voix` devient la voix, s'il n'y en a pas encore.
    - Réenregistrer sous le même nom remplace l'ancienne version dans le montage.
 3. Lis le montage à tout moment. Les plans qui manquent affichent leur texte.
-4. « Brouillon » assemble vite, même s'il manque des plans. « Assembler la vidéo » produit le fichier final en H.264, rangé dans `Montages`.
+4. « Exporter » produit une vidéo MP4 (720p à 4K, H.264 ou H.265), le son seul en MP3, ou un brouillon rapide, avec les sous-titres en SRT si tu veux.
+
+L'atelier a 16 transitions, accepte des modèles importés (masques en noir et blanc, vidéos à fond noir, vert ou transparent), anime les sous-titres, et mélange autant de pistes son que tu veux. Chaque changement s'annule avec Ctrl + Z.
 
 Le script se lit aussi en plein écran, comme un livre ou un prompteur, et la voix s'enregistre au micro pendant qu'il défile. La voix peut être traitée sans toucher à l'original, et Régie compose elle-même des musiques libres d'usage (techno, house, afro, trap, lo-fi, ambiance).
 
@@ -20,11 +22,11 @@ Un téléphone Android, en USB ou par Wi-Fi, filme les plans : son image s'affic
 
 On peut dicter le script au lieu de l'écrire, en plusieurs langues, et créer les sous-titres d'une voix. La transcription utilise [Whisper](https://github.com/ggml-org/whisper.cpp) sur le PC, sans envoyer le son ailleurs. Son modèle (574 Mo) se télécharge depuis l'application, une seule fois.
 
-Raccourcis : Espace (lecture), flèches (image par image, une seconde avec Maj), S (couper au curseur), Suppr, Ctrl + N.
+Raccourcis : Espace (lecture), flèches (image par image, une seconde avec Maj), S (couper au curseur), Suppr, Ctrl + Z, Ctrl + Maj + Z, Ctrl + N.
 
 ## Lancer
 
-Régie utilise [ffmpeg](https://ffmpeg.org) pour les miniatures et l'assemblage. Le paquet Linux l'installe, et l'installateur Windows créé par GitHub le contient.
+Régie utilise [ffmpeg](https://ffmpeg.org) pour les miniatures et l'export. Le paquet Linux l'installe, et l'installateur Windows créé par GitHub le contient.
 
 ```bash
 npm install
@@ -53,7 +55,7 @@ Une fois les PC associés, ouvre **Transferts** et choisis des fichiers ou un do
 
 ## En arrière-plan
 
-Fermer la fenêtre n'arrête pas Régie : elle continue à synchroniser, à transférer et à assembler. Elle démarre aussi avec la session, sans fenêtre. L'icône près de l'horloge permet de l'ouvrir ou de la quitter, et relancer l'application rouvre la fenêtre. Le réglage « Rester active en arrière-plan » se trouve dans **Paramètres**. Les deux PC doivent être allumés, session ouverte et hors veille.
+Fermer la fenêtre n'arrête pas Régie : elle continue à synchroniser, à transférer et à exporter. Elle démarre aussi avec la session, sans fenêtre. L'icône près de l'horloge permet de l'ouvrir ou de la quitter, et relancer l'application rouvre la fenêtre. Le réglage « Rester active en arrière-plan » se trouve dans **Paramètres**. Les deux PC doivent être allumés, session ouverte et hors veille.
 
 ## Architecture
 
@@ -74,7 +76,7 @@ src
 
 **Fichiers.** Chaque fichier est rangé une seule fois, sous son empreinte SHA-256. Les textes se synchronisent d'abord, les vidéos ensuite sur une connexion séparée, avec reprise après une coupure et vérification de l'empreinte. Un fichier supprimé reste 30 jours dans une corbeille interne.
 
-**Lecture.** Un petit serveur, limité à `127.0.0.1` et protégé par un jeton, fournit les vidéos à la fenêtre. Une version légère de chaque vidéo rend la lecture fluide ; l'assemblage utilise toujours l'original.
+**Lecture.** Un petit serveur, limité à `127.0.0.1` et protégé par un jeton, fournit les vidéos à la fenêtre. Une version légère de chaque vidéo rend la lecture fluide ; l'export utilise toujours l'original.
 
 ## Tests
 

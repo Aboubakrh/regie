@@ -1,4 +1,4 @@
-import type { Asset, Content, Cue, Scene, Track } from "./types";
+import type { Asset, Content, Cue, Lane, Scene, Track } from "./types";
 
 export interface Placed {
   scene: Scene;
@@ -32,7 +32,7 @@ export function positionBefore(placed: Placed[], before: number): number {
 
 export const isPicture = (asset: Asset | undefined) => asset?.category === "video" || asset?.category === "image";
 
-/** Comme dans l'assemblage : la vidéo attend la fin de la voix. */
+/** Comme dans l'export : la vidéo attend la fin de la voix. */
 export function totalDuration(placed: Placed[], cues: Cue[]): number {
   const voice = cues.filter((c) => c.track === "voice").map((c) => c.startMs + c.durationMs);
   return Math.max(placed.at(-1)?.end ?? 0, ...voice);
@@ -44,6 +44,32 @@ export function guessTrack(name: string, cues: Cue[]): Track {
   if (/musi|music|beat|instru|loop|techno|house|lo-?fi|trap/.test(lower)) return "music";
   if (/sfx|bruit|son|effet|clic|whoosh/.test(lower)) return "sfx";
   return cues.some((c) => c.track === "voice") ? "sfx" : "voice";
+}
+
+export const TRACKS: Track[] = ["voice", "music", "sfx"];
+
+/** Les pistes de l'atelier : au moins une par genre, puis celles qui sont ajoutées ou occupées. */
+export function lanesOf(lanes: Lane[], cues: Cue[]): Lane[] {
+  return TRACKS.flatMap((track) => {
+    const known = lanes.filter((l) => l.track === track);
+    const used = cues.filter((c) => c.track === track).map((c) => c.lane + 1);
+    const count = Math.max(1, ...used, ...known.map((l) => l.index + 1));
+    return Array.from({ length: count }, (_, index) => known.find((l) => l.index === index) ?? { track, index, volume: 1, muted: false });
+  });
+}
+
+/** Même règle que `Content::lane_volume`. */
+export function laneVolume(lanes: Lane[], track: Track, index: number): number {
+  const lane = lanes.find((l) => l.track === track && l.index === index);
+  return lane ? (lane.muted ? 0 : lane.volume) : 1;
+}
+
+/** Première piste libre à cet endroit, pour ne jamais cacher un son sous un autre. */
+export function freeLane(cues: Cue[], track: Track, start: number, end: number): number {
+  const busy = cues.filter((c) => c.track === track && c.startMs < end && start < c.startMs + c.durationMs).map((c) => c.lane);
+  let lane = 0;
+  while (busy.includes(lane)) lane++;
+  return lane;
 }
 
 export interface Production {
@@ -70,7 +96,7 @@ export function productionOf(content: Content, scenes: Scene[], allCues: Cue[], 
     covered: filled.reduce((sum, p) => sum + p.scene.durationMs, 0),
     missing: placed.length - filled.length,
     hasVoice: cues.some((c) => c.track === "voice"),
-    lastRender: assets.filter((a) => a.contentId === content.id && a.origin === "render").sort((a, b) => a.id.localeCompare(b.id)).at(-1),
+    lastRender: assets.filter((a) => a.contentId === content.id && a.origin === "render" && a.category === "video").sort((a, b) => a.id.localeCompare(b.id)).at(-1),
   };
 }
 
@@ -80,7 +106,7 @@ export function nextStep({ placed, missing, hasVoice, lastRender }: Production):
   const plans = missing > 0 && (missing === 1 ? "1 plan" : `${missing} plans`);
   const needs = [plans, !hasVoice && "la voix"].filter(Boolean).join(" et ");
   if (needs) return `Il manque ${needs}`;
-  return lastRender && !lastRender.title.includes("brouillon") ? "Vidéo assemblée" : "Prêt à assembler";
+  return lastRender && !lastRender.title.includes("brouillon") ? "Vidéo exportée" : "Prêt à exporter";
 }
 
 export function clock(ms: number): string {

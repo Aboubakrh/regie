@@ -1,6 +1,6 @@
 import type { Treatment } from "./types";
 
-export const RAW: Treatment = { noise: 0, warmth: 0, clarity: 0, compression: 0, sibilance: 0, room: 0, pitch: 0, leveled: false };
+export const RAW: Treatment = { noise: 0, warmth: 0, clarity: 0, compression: 0, sibilance: 0, room: 0, pitch: 0, leveled: false, loud: false };
 
 export const VOICE_PRESETS: { name: string; hint: string; treatment: Treatment }[] = [
   { name: "Brute", hint: "Ta voix, telle quelle", treatment: RAW },

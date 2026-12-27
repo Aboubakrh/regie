@@ -3,12 +3,12 @@ import { ClosedCaptioning, TextAlignLeft } from "@phosphor-icons/react";
 import { gateway } from "../../data/gateway";
 import { useJobs, useSpeech } from "../../data/hooks";
 import { withText } from "../../domain/captions";
-import { captionPlaceLabel, captionStyleLabel } from "../../domain/labels";
 import { clock } from "../../domain/timeline";
 import type { Asset, Content } from "../../domain/types";
-import { Button, DraftArea, Progress, Select } from "../../ui/controls";
+import { Button, DraftArea, Progress } from "../../ui/controls";
 import { useToast } from "../../ui/feedback";
 import { usePatch } from "../usePatch";
+import { CaptionLook } from "./CaptionLook";
 import { LanguageSelect, useSpokenLanguage } from "./LanguageSelect";
 import { ModelNotice } from "./ModelNotice";
 
@@ -76,15 +76,5 @@ export function CaptionSettings({ content, asset, onSeek }: Props) {
         </>
       )}
     </details>
-  );
-}
-
-function CaptionLook({ content }: { content: Content }) {
-  const patch = usePatch("content");
-  return (
-    <div className="form-pair">
-      <Select label="Sous-titres" value={content.captionStyle} options={captionStyleLabel} onChange={(captionStyle) => patch(content.id, { captionStyle })} />
-      <Select label="Position" value={content.captionPlace} options={captionPlaceLabel} onChange={(captionPlace) => patch(content.id, { captionPlace })} />
-    </div>
   );
 }

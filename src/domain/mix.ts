@@ -1,4 +1,4 @@
-/** Même règle que `domain/mix.rs` : ce qu'on entend ici est ce qui sera assemblé. */
+/** Même règle que `domain/mix.rs` : ce qu'on entend ici est ce qui sera exporté. */
 import type { Cue, Span } from "./types";
 
 const ATTACK = 200;

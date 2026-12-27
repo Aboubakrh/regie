@@ -4,10 +4,7 @@ mod common;
 use std::{
     path::Path,
     process::Command,
-    sync::{
-        Arc,
-        atomic::AtomicBool,
-    },
+    sync::{Arc, atomic::AtomicBool},
 };
 
 use common::{Pc, make, pc, wait_for};
@@ -16,7 +13,7 @@ use regie_lib::{
         ports::{ModelSource, OnProgress, Transcriber},
         speech::Speech,
     },
-    domain::{entity::Kind, error::Result, transcript::Word, voice::Span},
+    domain::{entity::Kind, error::Result, export::Export, transcript::Word, voice::Span},
     infrastructure::whisper::Whisper,
 };
 use serde_json::{Value, json};
@@ -67,7 +64,14 @@ fn first(pc: &Pc, kind: Kind) -> Value {
 }
 
 fn speech(pc: &Pc, transcriber: impl Transcriber + 'static, model: &Path) -> Arc<Speech> {
-    Speech::new(pc.studio.clone(), pc.preferences.clone(), Arc::new(transcriber), Arc::new(NoSource), model.into(), |_| {})
+    Speech::new(
+        pc.studio.clone(),
+        pc.preferences.clone(),
+        Arc::new(transcriber),
+        Arc::new(NoSource),
+        model.into(),
+        |_| {},
+    )
 }
 
 /// Part de pixels clairs dans la bande des sous-titres.
@@ -106,14 +110,23 @@ fn les_sous_titres_suivent_la_voix_jusque_dans_la_video() {
     let content = save(&pc, Kind::Content, None, json!({"title": "Docker", "script": script}));
     let image = make(pc.dir.path(), "fond.png", &["-f", "lavfi", "-i", "color=c=black:s=108x192", "-frames:v", "1"]);
     let image = pc.studio.import(Some(&content), &image, "fond.png").unwrap();
-    save(&pc, Kind::Scene, None, json!({
-        "title": "Plan", "contentId": content, "position": 1, "assetId": image["id"], "durationMs": 6_000,
-    }));
+    save(
+        &pc,
+        Kind::Scene,
+        None,
+        json!({
+            "title": "Plan", "contentId": content, "position": 1, "assetId": image["id"], "durationMs": 6_000,
+        }),
+    );
     let voice = make(pc.dir.path(), "voix.wav", &["-f", "lavfi", "-i", "sine=frequency=200:duration=6"]);
     let voice = pc.studio.import(Some(&content), &voice, "voix.wav").unwrap();
     let voice_id = voice["id"].as_str().unwrap();
 
-    let speech = speech(&pc, Parrot("Un conteneur d'occurrence règle tout. Voilà pourquoi il est utile."), &pc.dir.path().join("voix.wav"));
+    let speech = speech(
+        &pc,
+        Parrot("Un conteneur d'occurrence règle tout. Voilà pourquoi il est utile."),
+        &pc.dir.path().join("voix.wav"),
+    );
     assert_eq!(speech.caption(&content, voice_id, None).unwrap(), 2);
     let asset = pc.workspace.list(Kind::Asset).unwrap().into_iter().find(|a| a["id"] == voice["id"]).unwrap();
     assert_eq!(asset["captions"][0]["text"], "Un conteneur Docker règle tout.");
@@ -128,7 +141,7 @@ fn les_sous_titres_suivent_la_voix_jusque_dans_la_video() {
     save(&pc, Kind::Cue, cue.as_deref(), placed.clone());
     // La même voix posée deux fois ne s'écrit pas deux fois.
     let twice = save(&pc, Kind::Cue, None, placed);
-    let montage = pc.studio.montage(&content, true).unwrap();
+    let montage = pc.studio.montage(&content, Export::new(&Default::default(), true)).unwrap();
     assert_eq!(montage.captions.len(), 1, "{:?}", montage.captions);
     pc.workspace.remove(Kind::Cue, &twice).unwrap();
     pc.studio.render(&content, true).unwrap();

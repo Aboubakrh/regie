@@ -1,6 +1,5 @@
 import { useState, type CSSProperties } from "react";
-import { ArrowLeft, BookOpen, Copy, FilmSlate, FilmStrip, Microphone, Plus, Trash } from "@phosphor-icons/react";
-import { gateway } from "../../data/gateway";
+import { ArrowLeft, BookOpen, Copy, Export, FilmStrip, Microphone, Plus, Trash } from "@phosphor-icons/react";
 import { useJobs, useRecords, useSave, useScriptStats } from "../../data/hooks";
 import { DERIVATIONS, STATUSES, formatLabel, platformLabel, statusLabel, styleLabel } from "../../domain/labels";
 import type { Content, Status } from "../../domain/types";
@@ -9,6 +8,7 @@ import { DateInput } from "../../ui/DateInput";
 import { Empty, LoadError, SkeletonRows, useToast } from "../../ui/feedback";
 import { PanelToggle, Splitter, usePanel } from "../../ui/panels";
 import { Atelier } from "../atelier/Atelier";
+import { ExportDialog } from "../atelier/ExportDialog";
 import { DictationDialog } from "../speech/DictationDialog";
 import { Reader } from "../reader/Reader";
 import { usePatch } from "../usePatch";
@@ -67,7 +67,7 @@ export function ContentEditor({ id, tab, onTab, onOpen, onBack }: Props) {
           <PanelToggle panel={inAtelier ? "inspector" : "details"} />
           <Button icon={BookOpen} title="Lire le script en plein écran, ou l’enregistrer" aria-label="Lire" onClick={() => setReading("read")}><span className="wide-only">Lire</span></Button>
           {!inAtelier && <Button icon={Microphone} title="Parler au lieu d’écrire" onClick={() => setDictating(true)}>Dicter</Button>}
-          {inAtelier ? <RenderButtons contentId={id} /> : <CopyCaption content={content} />}
+          {inAtelier ? <ExportButton content={content} /> : <CopyCaption content={content} />}
           <IconButton
             label="Supprimer"
             icon={Trash}
@@ -114,16 +114,15 @@ export function ContentEditor({ id, tab, onTab, onOpen, onBack }: Props) {
   );
 }
 
-function RenderButtons({ contentId }: { contentId: string }) {
-  const toast = useToast();
+function ExportButton({ content }: { content: Content }) {
+  const [open, setOpen] = useState(false);
   const { data: scenes } = useRecords("scene");
-  const busy = useJobs().some((j) => j.kind === "render" && j.contentId === contentId);
-  const empty = !scenes?.some((s) => s.contentId === contentId);
-  const render = (draft: boolean) => gateway.render(contentId, draft).catch((e) => toast({ text: String(e), tone: "error" }));
+  const busy = useJobs().some((j) => j.kind === "render" && j.contentId === content.id);
+  const empty = !scenes?.some((s) => s.contentId === content.id);
   return (
     <>
-      <Button disabled={busy || empty} title="Rapide, même s’il manque des plans" onClick={() => void render(true)}>Brouillon</Button>
-      <Button variant="primary" icon={FilmSlate} disabled={busy || empty} onClick={() => void render(false)}>Assembler la vidéo</Button>
+      <Button variant="primary" icon={Export} disabled={busy || empty} title={empty ? "Ajoute d’abord un plan" : undefined} onClick={() => setOpen(true)}>{busy ? "Export en cours" : "Exporter"}</Button>
+      {open && <ExportDialog content={content} onClose={() => setOpen(false)} />}
     </>
   );
 }

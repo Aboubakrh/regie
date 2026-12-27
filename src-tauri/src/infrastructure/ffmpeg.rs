@@ -10,20 +10,21 @@ use std::{
 
 use serde_json::Value;
 
-use super::subtitles::{self, Subtitles};
+use super::{
+    graph::{args, render_args, strip_args},
+    subtitles::Subtitles,
+};
 use crate::{
     application::ports::{MediaInfo, MediaTools, OnProgress, WAVE_RATE},
     domain::{
-        entity::{Category, Fit},
+        entity::{Aspect, Category},
         error::{Error, Result},
-        mix::ENVELOPE_RATE,
-        montage::{Montage, Source},
-        settings::Quality,
+        montage::{Look, Montage, Template},
+        transition::{Blend, guess_blend},
         voice::{Span, Treatment},
     },
 };
 
-const BACKGROUND: &str = "0x1B1C1E";
 const SAMPLE_RATE: usize = 8_000;
 
 pub struct Ffmpeg {
@@ -55,7 +56,7 @@ fn failed(e: impl ToString) -> Error {
     Error::File(e.to_string())
 }
 
-fn seconds(ms: u64) -> String {
+pub(super) fn seconds(ms: u64) -> String {
     format!("{}.{:03}", ms / 1_000, ms % 1_000)
 }
 
@@ -138,13 +139,23 @@ impl Ffmpeg {
         Ok(output.stdout.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect())
     }
 
+    /// Le décodeur habituel ignore la transparence des vidéos WebM.
+    fn decoder(&self, source: &Path) -> Option<String> {
+        let output = command(self.ffprobe.as_deref()?)
+            .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name", "-of", "csv=p=0"])
+            .arg(source)
+            .output()
+            .ok()?;
+        match String::from_utf8_lossy(&output.stdout).trim() {
+            "vp9" => Some("libvpx-vp9".into()),
+            "vp8" => Some("libvpx".into()),
+            _ => None,
+        }
+    }
+
     fn quick(&self, args: Vec<String>) -> Result<()> {
         self.run(args, 1, &AtomicBool::new(false), &|_| {})
     }
-}
-
-macro_rules! args {
-    ($($value:expr),* $(,)?) => { vec![$($value.to_string()),*] };
 }
 
 impl MediaTools for Ffmpeg {
@@ -167,8 +178,7 @@ impl MediaTools for Ffmpeg {
             return Err(failed("fichier illisible ou incomplet"));
         }
         let number = |v: &Value| v.as_u64().unwrap_or(0) as u32;
-        let (mut width, mut height) =
-            video.map(|v| (number(&v["width"]), number(&v["height"]))).unwrap_or_default();
+        let (mut width, mut height) = video.map(|v| (number(&v["width"]), number(&v["height"]))).unwrap_or_default();
         // Les vidéos de téléphone sont souvent stockées couchées, avec une rotation.
         let rotation = video
             .and_then(|v| v["side_data_list"].as_array())
@@ -189,8 +199,19 @@ impl MediaTools for Ffmpeg {
     fn poster(&self, source: &Path, at_ms: u64, target: &Path) -> Result<()> {
         atomically(target, |out| {
             self.quick(args![
-                "-ss", seconds(at_ms), "-i", source.display(), "-frames:v", 1, "-vf",
-                "scale='min(480,iw)':-2", "-q:v", 4, "-f", "mjpeg", out.display()
+                "-ss",
+                seconds(at_ms),
+                "-i",
+                source.display(),
+                "-frames:v",
+                1,
+                "-vf",
+                "scale='min(480,iw)':-2",
+                "-q:v",
+                4,
+                "-f",
+                "mjpeg",
+                out.display()
             ])
         })
     }
@@ -198,10 +219,33 @@ impl MediaTools for Ffmpeg {
     fn proxy(&self, source: &Path, duration_ms: u64, target: &Path, progress: OnProgress) -> Result<()> {
         atomically(target, |out| {
             let args = args![
-                "-i", source.display(), "-map", "0:v:0", "-map", "0:a:0?", "-vf",
+                "-i",
+                source.display(),
+                "-map",
+                "0:v:0",
+                "-map",
+                "0:a:0?",
+                "-vf",
                 "scale='if(gt(iw,ih),min(960,iw),min(540,iw))':-2,format=yuv420p",
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", 26, "-g", 15, "-threads", 4,
-                "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", "-f", "mp4", out.display()
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-crf",
+                26,
+                "-g",
+                15,
+                "-threads",
+                4,
+                "-c:a",
+                "aac",
+                "-b:a",
+                "128k",
+                "-movflags",
+                "+faststart",
+                "-f",
+                "mp4",
+                out.display()
             ];
             self.run(args, duration_ms, &AtomicBool::new(false), progress)
         })
@@ -228,13 +272,27 @@ impl MediaTools for Ffmpeg {
         cancel: &AtomicBool,
         progress: OnProgress,
     ) -> Result<()> {
-        let envelopes: Vec<PathBuf> = (0..montage.sounds.len()).map(|n| target.with_extension(format!("volume{n}"))).collect();
-        let written = montage.sounds.iter().zip(&envelopes).filter(|(s, _)| !s.envelope.is_empty()).try_for_each(|(s, path)| {
-            fs::write(path, s.envelope.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>()).map_err(failed)
-        });
+        let envelopes: Vec<PathBuf> =
+            (0..montage.sounds.len()).map(|n| target.with_extension(format!("volume{n}"))).collect();
+        let written =
+            montage.sounds.iter().zip(&envelopes).filter(|(s, _)| !s.envelope.is_empty()).try_for_each(|(s, path)| {
+                fs::write(path, s.envelope.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>()).map_err(failed)
+            });
+        let decoders: Vec<_> = montage
+            .clips
+            .iter()
+            .filter_map(|c| c.crossing.as_ref())
+            .filter_map(|c| if let Look::Template(t) = &c.look { Some(self.decoder(&t.path)) } else { None })
+            .collect();
         let result = written.and_then(|()| {
             let folder = Subtitles::write(montage, &target.with_extension("sous-titres"))?;
-            self.run_in(folder.path(), render_args(montage, target, live, &envelopes), montage.total_ms(), cancel, progress)
+            self.run_in(
+                folder.path(),
+                render_args(montage, target, live, &envelopes, &decoders),
+                montage.total_ms(),
+                cancel,
+                progress,
+            )
         });
         for path in &envelopes {
             let _ = fs::remove_file(path);
@@ -242,11 +300,53 @@ impl MediaTools for Ffmpeg {
         result
     }
 
+    fn inspect(&self, source: &Path, still: bool) -> Result<Blend> {
+        const SIDE: usize = 16;
+        let decoder = self.decoder(source);
+        let output = command(self.ffmpeg.as_deref().ok_or(Error::NoTools)?)
+            .args(["-v", "error", "-nostdin", "-t", "15"])
+            .args(decoder.iter().flat_map(|d| ["-c:v", d]))
+            .arg("-i")
+            .arg(source)
+            .args([
+                "-map",
+                "0:v:0",
+                "-vf",
+                &format!("{}scale={SIDE}:{SIDE},format=rgba", if still { "" } else { "fps=12," }),
+                "-f",
+                "rawvideo",
+                "pipe:1",
+            ])
+            .output()
+            .map_err(failed)?;
+        let frames: Vec<&[u8]> = output.stdout.chunks_exact(SIDE * SIDE * 4).collect();
+        if frames.is_empty() {
+            return Err(failed("modèle illisible"));
+        }
+        Ok(guess_blend(&frames, still))
+    }
+
+    fn strip(&self, template: &Template, aspect: Aspect, target: &Path) -> Result<()> {
+        let decoder = self.decoder(&template.path);
+        atomically(target, |out| self.quick(strip_args(template, decoder.as_deref(), aspect, out)))
+    }
+
     fn treat(&self, source: &Path, treatment: &Treatment, target: &Path) -> Result<()> {
         atomically(target, |out| {
             self.quick(args![
-                "-i", source.display(), "-map", "0:a:0", "-af", voice_filters(treatment),
-                "-ar", 48_000, "-c:a", "pcm_s16le", "-f", "wav", out.display()
+                "-i",
+                source.display(),
+                "-map",
+                "0:a:0",
+                "-af",
+                voice_filters(treatment),
+                "-ar",
+                48_000,
+                "-c:a",
+                "pcm_s16le",
+                "-f",
+                "wav",
+                out.display()
             ])
         })
     }
@@ -259,7 +359,17 @@ impl MediaTools for Ffmpeg {
         }
         graph += &format!(";{}concat=n={}:v=0:a=1[son]", labels("b"), spans.len());
         self.quick(args![
-            "-i", source.display(), "-filter_complex", graph, "-map", "[son]", "-c:a", "pcm_s16le", "-f", "wav", target.display()
+            "-i",
+            source.display(),
+            "-filter_complex",
+            graph,
+            "-map",
+            "[son]",
+            "-c:a",
+            "pcm_s16le",
+            "-f",
+            "wav",
+            target.display()
         ])
     }
 }
@@ -267,7 +377,11 @@ impl MediaTools for Ffmpeg {
 /// Du plus technique au plus esthétique : nettoyer, équilibrer, puis colorer.
 fn voice_filters(t: &Treatment) -> String {
     let part = |amount: u8| f64::from(amount) / 100.0;
-    let mut chain = vec!["aresample=48000".to_owned(), "highpass=f=75".into()];
+    let mut chain = vec!["aresample=48000".to_owned()];
+    // Plus fort, sans rien toucher d'autre : les graves d'une musique restent.
+    if (Treatment { loud: false, ..*t }) != Treatment::default() {
+        chain.push("highpass=f=75".into());
+    }
     if t.noise > 0 {
         chain.push(format!("afftdn=nr={:.1}:nf={:.1}:tn=1", 6.0 + 24.0 * part(t.noise), -50.0 + 15.0 * part(t.noise)));
     }
@@ -287,7 +401,9 @@ fn voice_filters(t: &Treatment) -> String {
         let g = part(t.compression);
         chain.push(format!(
             "acompressor=threshold={:.1}dB:ratio={:.2}:attack=6:release=140:knee=4:makeup={:.1}dB",
-            -14.0 - 12.0 * g, 1.5 + 3.5 * g, 1.0 + 5.0 * g
+            -14.0 - 12.0 * g,
+            1.5 + 3.5 * g,
+            1.0 + 5.0 * g
         ));
     }
     if t.sibilance > 0 {
@@ -300,118 +416,9 @@ fn voice_filters(t: &Treatment) -> String {
     if t.leveled {
         chain.push("loudnorm=I=-16:TP=-1.5:LRA=8,aresample=48000".into());
     }
+    if t.loud {
+        chain.push("volume=2".into());
+    }
     chain.push("alimiter=limit=0.95:level=0".into());
     chain.join(",")
-}
-
-fn render_args(montage: &Montage, target: &Path, live: &Path, envelopes: &[PathBuf]) -> Vec<String> {
-    let (w, h) = montage.size();
-    let fps = montage.fps;
-    let total = montage.total_ms();
-    let mut inputs: Vec<String> = Vec::new();
-    let mut graph: Vec<String> = Vec::new();
-    let mut mixed: Vec<String> = Vec::new();
-    let mut start = 0;
-
-    for (i, (clip, frames)) in montage.clips.iter().zip(montage.frames()).enumerate() {
-        // Une image de marge : la coupe exacte se fait plus bas, à l'image près.
-        let length = seconds(clip.duration_ms + 100);
-        match &clip.source {
-            Source::Video(path) => {
-                inputs.extend(args!["-ss", seconds(clip.in_ms), "-t", length, "-i", path.display()]);
-            }
-            Source::Image(path) => {
-                inputs.extend(args!["-loop", 1, "-framerate", fps, "-t", length, "-i", path.display()]);
-            }
-            Source::Missing => inputs.extend(args![
-                "-f", "lavfi", "-t", length, "-i", format!("color=c={BACKGROUND}:s={w}x{h}:r={fps}")
-            ]),
-        }
-        let frame = match clip.fit {
-            Fit::Cover => format!("scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}"),
-            Fit::Contain => format!(
-                "scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color={BACKGROUND}"
-            ),
-        };
-        // Une source trop courte garde sa dernière image jusqu'à la fin du plan.
-        graph.push(format!(
-            "[{i}:v:0]{frame},setsar=1,fps={fps},format=yuv420p,tpad=stop={frames}:stop_mode=clone,trim=end_frame={frames},setpts=PTS-STARTPTS[v{i}]"
-        ));
-        if clip.volume > 0.0 && matches!(clip.source, Source::Video(_)) {
-            graph.push(sound_filter(i, clip.duration_ms, clip.volume, start, &format!("a{i}")));
-            mixed.push(format!("[a{i}]"));
-        }
-        start += clip.duration_ms;
-    }
-    let offset = montage.clips.len();
-    let mut curves: Vec<&PathBuf> = Vec::new();
-    for (n, sound) in montage.sounds.iter().enumerate() {
-        inputs.extend(args![
-            "-ss", seconds(sound.in_ms), "-t", seconds(sound.duration_ms), "-i", sound.path.display()
-        ]);
-        if sound.envelope.is_empty() {
-            graph.push(sound_filter(offset + n, sound.duration_ms, sound.volume, sound.start_ms, &format!("s{n}")));
-        } else {
-            let curve = offset + montage.sounds.len() + curves.len();
-            curves.push(&envelopes[n]);
-            let length = seconds(sound.duration_ms);
-            // Une fin exacte : une courbe infinie peut bloquer la multiplication.
-            graph.push(format!(
-                "[{curve}:a:0]aresample=48000,pan=stereo|c0=c0|c1=c0,apad=pad_dur=0.1,atrim=duration={length},asetpts=PTS-STARTPTS[c{n}]"
-            ));
-            graph.push(format!(
-                "[{}:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=duration={length},asetpts=PTS-STARTPTS[b{n}]",
-                offset + n
-            ));
-            graph.push(format!("[b{n}][c{n}]amultiply,adelay={}:all=1[s{n}]", sound.start_ms));
-        }
-        mixed.push(format!("[s{n}]"));
-    }
-
-    for path in curves {
-        inputs.extend(args!["-f", "f32le", "-ar", ENVELOPE_RATE, "-ac", 1, "-i", path.display()]);
-    }
-
-    let joined: String = (0..offset).map(|i| format!("[v{i}]")).collect();
-    let written = if montage.captions.is_empty() { String::new() } else { format!(",{}", subtitles::FILTER) };
-    let extra = seconds(total - montage.clips_ms());
-    graph.push(format!(
-        "{joined}concat=n={offset}:v=1:a=0,tpad=stop_mode=clone:stop_duration={extra}{written},split[film][vue]"
-    ));
-    graph.push("[vue]fps=2,scale=360:-2[apercu]".into());
-    let end = seconds(total);
-    if mixed.is_empty() {
-        graph.push(format!("anullsrc=r=48000:cl=stereo:d={end}[son]"));
-    } else {
-        // Un silence de longueur exacte : sans fin, ffmpeg ne s'arrête parfois jamais.
-        graph.push(format!(
-            "{}amix=inputs={}:normalize=0:duration=longest,alimiter=limit=0.95,apad=whole_dur={end},atrim=duration={end}[son]",
-            mixed.concat(),
-            mixed.len()
-        ));
-    }
-
-    let (preset, crf) = match montage.quality {
-        _ if montage.draft => ("veryfast", 28),
-        Quality::Light => ("medium", 26),
-        Quality::Standard => ("medium", 22),
-        Quality::High => ("medium", 18),
-    };
-    let mut all = inputs;
-    all.extend(args![
-        "-filter_complex", graph.join(";"),
-        "-map", "[film]", "-map", "[son]",
-        "-c:v", "libx264", "-preset", preset, "-crf", crf, "-pix_fmt", "yuv420p", "-r", fps,
-        "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-f", "mp4", target.display(),
-        "-map", "[apercu]", "-c:v", "mjpeg", "-q:v", 5, "-pix_fmt", "yuvj420p",
-        "-f", "image2", "-update", 1, "-atomic_writing", 1, live.display(),
-    ]);
-    all
-}
-
-fn sound_filter(input: usize, duration_ms: u64, volume: f64, start_ms: u64, output: &str) -> String {
-    format!(
-        "[{input}:a:0]aresample=48000,aformat=channel_layouts=stereo,atrim=duration={},asetpts=PTS-STARTPTS,volume={volume:.3},adelay={start_ms}:all=1[{output}]",
-        seconds(duration_ms)
-    )
 }

@@ -10,7 +10,7 @@ use crate::{
         wav::WavWriter,
     },
     domain::{
-        entity::{Asset, Cue, Kind, Origin, Track},
+        entity::{Asset, Content, Cue, Kind, Origin, Track},
         error::{Error, Result},
         mix::Gain,
         montage::Sound,
@@ -48,18 +48,24 @@ impl Studio {
     pub fn voice_spans(&self, content_id: &str) -> Result<Vec<Span>> {
         let assets: HashMap<String, Asset> = self.all::<Asset>(Kind::Asset)?.into_iter().collect();
         let cues = self.cues(content_id)?;
-        Ok(self.spans_of(&cues, &assets))
+        Ok(self.spans_of(&self.content(content_id)?, &cues, &assets))
     }
 
-    fn spans_of(&self, cues: &[(String, Cue)], assets: &HashMap<String, Asset>) -> Vec<Span> {
+    fn spans_of(&self, content: &Content, cues: &[(String, Cue)], assets: &HashMap<String, Asset>) -> Vec<Span> {
         let mut spans = Vec::new();
-        for (_, cue) in cues.iter().filter(|(_, c)| c.track == Track::Voice && c.volume > 0.0) {
+        let heard = |c: &Cue| c.track == Track::Voice && c.volume > 0.0 && content.lane_volume(c.track, c.lane) > 0.0;
+        for (_, cue) in cues.iter().filter(|(_, c)| heard(c)) {
             // Une voix absente de ce PC est signalée par l'assemblage, pas ici.
-            let Some(heard) = assets.get(&cue.asset_id).and_then(|a| self.speech_in(&a.hash).ok()) else { continue };
+            let Some(heard) = assets.get(&cue.asset_id).and_then(|a| self.speech_in(&a.hash).ok()) else {
+                continue;
+            };
             let end = cue.in_ms + cue.duration_ms;
-            spans.extend(heard.into_iter().filter(|(a, b)| *b > cue.in_ms && *a < end).map(|(a, b)| {
-                (a.max(cue.in_ms) - cue.in_ms + cue.start_ms, b.min(end) - cue.in_ms + cue.start_ms)
-            }));
+            spans.extend(
+                heard
+                    .into_iter()
+                    .filter(|(a, b)| *b > cue.in_ms && *a < end)
+                    .map(|(a, b)| (a.max(cue.in_ms) - cue.in_ms + cue.start_ms, b.min(end) - cue.in_ms + cue.start_ms)),
+            );
         }
         spans.sort_unstable();
         spans
@@ -69,15 +75,20 @@ impl Studio {
     pub(super) fn sounds(
         &self,
         content_id: &str,
+        content: &Content,
         assets: &HashMap<String, Asset>,
         local: impl Fn(&Asset) -> Result<PathBuf>,
     ) -> Result<Vec<Sound>> {
         let cues = self.cues(content_id)?;
-        let voice = if cues.iter().any(|(_, c)| c.duck > 0.0) { self.spans_of(&cues, assets) } else { Vec::new() };
+        let voice =
+            if cues.iter().any(|(_, c)| c.duck > 0.0) { self.spans_of(content, &cues, assets) } else { Vec::new() };
         let mut sounds = Vec::new();
         for (_, cue) in &cues {
-            let Some(asset) = assets.get(&cue.asset_id) else { continue };
-            if cue.duration_ms == 0 || cue.volume <= 0.0 || !asset.has_audio {
+            let Some(asset) = assets.get(&cue.asset_id) else {
+                continue;
+            };
+            let volume = cue.volume * content.lane_volume(cue.track, cue.lane);
+            if cue.duration_ms == 0 || volume <= 0.0 || !asset.has_audio {
                 continue;
             }
             let mut path = local(asset)?;
@@ -85,7 +96,7 @@ impl Studio {
                 path = self.treated(&asset.hash, &cue.treatment)?;
             }
             let gain = Gain {
-                volume: cue.volume,
+                volume,
                 start_ms: cue.start_ms,
                 duration_ms: cue.duration_ms,
                 fade_in_ms: cue.fade_in_ms,
@@ -103,8 +114,12 @@ impl Studio {
                     start_ms,
                     in_ms: cue.in_ms,
                     duration_ms,
-                    volume: cue.volume,
-                    envelope: if gain.is_constant() { Vec::new() } else { gain.envelope(start_ms, duration_ms, &voice) },
+                    volume,
+                    envelope: if gain.is_constant() {
+                        Vec::new()
+                    } else {
+                        gain.envelope(start_ms, duration_ms, &voice)
+                    },
                     extends: cue.track == Track::Voice,
                 });
             }
@@ -127,9 +142,10 @@ impl Studio {
         let title = format!("{stem}{TIGHT}.wav");
         let temporary = self.vault.temporary(&format!("silences-{}.wav", asset.hash));
         let source = self.vault.path(&asset.hash).ok_or(Error::NotFound)?;
-        let made = self.tools.keep(&source, &kept, &temporary).and_then(|()| {
-            self.import_file(asset.content_id.as_deref(), &temporary, &title, Origin::Import)
-        });
+        let made = self
+            .tools
+            .keep(&source, &kept, &temporary)
+            .and_then(|()| self.import_file(asset.content_id.as_deref(), &temporary, &title, Origin::Import, None));
         let _ = fs::remove_file(&temporary);
         let made = made?;
         let change = json!({"assetId": made["id"], "title": title, "inMs": 0, "durationMs": made["durationMs"]});
@@ -142,9 +158,8 @@ impl Studio {
     /// Premier nom libre : « Voix 3.wav », « Musique techno 2.wav ».
     pub(crate) fn free_name(&self, content_id: &str, base: &str) -> Result<String> {
         let assets = self.all::<Asset>(Kind::Asset)?;
-        let used = |name: &String| {
-            assets.iter().any(|(_, a)| a.content_id.as_deref() == Some(content_id) && a.title == *name)
-        };
+        let used =
+            |name: &String| assets.iter().any(|(_, a)| a.content_id.as_deref() == Some(content_id) && a.title == *name);
         (1..).map(|n| format!("{base} {n}.wav")).find(|n| !used(n)).ok_or(Error::NotFound)
     }
 

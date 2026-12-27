@@ -1,15 +1,16 @@
 //! Adaptateurs concrets : SQLite, fichiers, ffmpeg, réseau local, chiffrement.
+pub mod android;
 pub mod discovery;
 pub mod ffmpeg;
+mod graph;
 pub mod inbox;
 pub mod media_server;
 pub mod microphone;
+pub mod model;
 pub mod secure_channel;
 pub mod sqlite;
-pub mod sync_engine;
-pub mod vault;
-mod transfer_link;
-pub mod model;
-pub mod whisper;
 mod subtitles;
-pub mod android;
+pub mod sync_engine;
+mod transfer_link;
+pub mod vault;
+pub mod whisper;

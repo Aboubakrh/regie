@@ -13,10 +13,10 @@ use tauri_plugin_opener::{open_path, reveal_item_in_dir};
 use super::background;
 use crate::{
     application::{
+        filming::{Filming, FilmingState},
         jobs::Job,
         ports::Input,
         preferences::Preferences,
-        filming::{Filming, FilmingState},
         recording::Recordings,
         speech::{Dictation, Speech, SpeechStatus},
         studio::{Library, Studio},
@@ -24,8 +24,9 @@ use crate::{
         workspace::Workspace,
     },
     domain::{
-        entity::Kind,
+        entity::{Aspect, Kind},
         error::{Error, Result},
+        export::Export,
         music::Recipe,
         peer::Device,
         settings::Settings,
@@ -305,14 +306,44 @@ pub fn render(studio: Atelier, content_id: String, draft: bool) -> Result<()> {
 }
 
 #[tauri::command(async)]
+pub fn export(studio: Atelier, content_id: String, export: Export) -> Result<()> {
+    studio.export(&content_id, export)
+}
+
+/// Montre le dernier export dans l'explorateur de fichiers, ou le dossier de la vidéo.
+#[tauri::command(async)]
+pub fn show_export(studio: Atelier, content_id: String) -> Result<()> {
+    let shown = match studio.last_export(&content_id) {
+        Some(file) => reveal_item_in_dir(file),
+        None => open_path(studio.folder(&content_id)?, None::<&str>),
+    };
+    shown.map_err(|e| Error::File(e.to_string()))
+}
+
+#[tauri::command(async)]
+pub fn save_copy(studio: Atelier, asset_id: String, path: PathBuf) -> Result<()> {
+    studio.save_copy(&asset_id, &path)
+}
+
+/// Renvoie les modèles refusés, avec la raison.
+#[tauri::command(async)]
+pub fn import_transitions(studio: Atelier, paths: Vec<PathBuf>) -> Vec<String> {
+    paths.iter().filter_map(|p| studio.import_transition(p).err().map(|e| e.to_string())).collect()
+}
+
+#[tauri::command(async)]
+pub fn transition_strip(studio: Atelier, asset_id: String, aspect: Aspect) -> Result<String> {
+    studio.transition_strip(&asset_id, aspect)
+}
+
+#[tauri::command(async)]
 pub fn cancel_render(studio: Atelier, content_id: String) {
     studio.cancel_render(&content_id);
 }
 
 #[tauri::command(async)]
 pub fn open_folder(studio: Atelier, content_id: String, with_files: bool) -> Result<()> {
-    let folder =
-        if with_files { studio.copy_to_folder(&content_id)? } else { studio.folder(&content_id)? };
+    let folder = if with_files { studio.copy_to_folder(&content_id)? } else { studio.folder(&content_id)? };
     open_path(folder, None::<&str>).map_err(|e| Error::File(e.to_string()))
 }
 
@@ -412,8 +443,12 @@ fn indexed_fonts() -> Option<BTreeSet<String>> {
     let output = std::process::Command::new("fc-list").args([":", "family"]).output().ok()?;
     let text = String::from_utf8_lossy(&output.stdout);
     // Une ligne liste les traductions d'un même nom, séparées par des virgules.
-    let names: BTreeSet<String> =
-        text.lines().filter_map(|l| l.split(',').next()).map(|n| n.replace('\\', "")).filter(|n| !n.is_empty()).collect();
+    let names: BTreeSet<String> = text
+        .lines()
+        .filter_map(|l| l.split(',').next())
+        .map(|n| n.replace('\\', ""))
+        .filter(|n| !n.is_empty())
+        .collect();
     (output.status.success() && !names.is_empty()).then_some(names)
 }
 

@@ -2,7 +2,7 @@
 
 ## Démarrer
 
-Régie t'accompagne de l'idée à la vidéo publiée : tu écris, tu découpes en plans, tu ranges les fichiers, tu assembles, puis tu publies. Tout reste sur tes PC, sans compte ni cloud.
+Régie t'accompagne de l'idée à la vidéo publiée : tu écris, tu découpes en plans, tu ranges les fichiers, tu montes, tu exportes, puis tu publies. Tout reste sur tes PC, sans compte ni cloud.
 
 1. Clique sur **Nouveau contenu**, ou appuie sur Ctrl + N.
 2. Donne un titre, une plateforme, un format et, si tu veux, une date.
@@ -16,7 +16,7 @@ Tout s'enregistre seul. Après une suppression, un bouton **Annuler** reste affi
 2. Clique sur **Découper le script** : tu obtiens un plan par phrase, avec sa durée estimée.
 3. Ajoute tes fichiers avec **Importer**, ou travaille dans le dossier de la vidéo avec **Dossier**.
 4. Place chaque fichier sur son plan, ajoute la voix et la musique, puis lance la lecture.
-5. **Brouillon** assemble vite, même s'il manque des plans. **Assembler la vidéo** produit le fichier final.
+5. Clique sur **Exporter** pour obtenir le fichier à publier.
 
 ### Le dossier de la vidéo
 
@@ -93,7 +93,38 @@ Clique sur la voix dans la ligne de temps, puis choisis un style : **Voix off**,
 2. Ouvre **Texte et sous-titres**, puis clique sur **Créer les sous-titres**.
 3. Corrige une ligne en cliquant dessus. Vide-la pour la supprimer.
 
-Si tu as lu ton script, Régie reprend son orthographe. Les sous-titres suivent la voix quand tu la coupes ou la déplaces, et ils sont dessinés dans la vidéo assemblée. Tu choisis leur style et leur position.
+Si tu as lu ton script, Régie reprend son orthographe. Les sous-titres suivent la voix quand tu la coupes ou la déplaces, et ils sont dessinés dans la vidéo exportée.
+
+### Donner un style aux sous-titres
+
+Le style s'applique à toute la vidéo : plaque claire ou foncée, contour noir, ombre légère, position, taille et couleur. Choisis aussi un **effet** :
+
+- **Fondu**, **Grossit en arrivant** et **Monte en arrivant** animent la ligne entière.
+- **Mot après mot** écrit la ligne au rythme de la voix.
+- **Mot en couleur** marque le mot en train d'être dit.
+- **Un seul mot** affiche chaque mot en plein, l'un après l'autre.
+
+Le moment de chaque mot est estimé d'après sa longueur : il peut avoir un léger décalage avec la voix.
+
+### Ajouter des fondus et des transitions
+
+1. Passe sur la rangée des plans : un bouton apparaît à chaque coupe. Clique dessus.
+2. Choisis une transition. Elle se joue tout de suite dans l'aperçu.
+3. Règle sa durée. **Mettre entre tous les plans** la pose partout.
+
+La durée de la vidéo ne change pas : la voix reste calée. Sur le premier plan, la transition part du noir. Pour finir en fondu, règle **Fondu au noir à la fin** dans les réglages du montage, visibles quand rien n'est choisi.
+
+### Importer des modèles de transition
+
+Dans les réglages d'une transition, clique sur **Importer un modèle**. Régie accepte :
+
+- les vidéos de transition à fond noir (fuites de lumière, flammes, grain) ;
+- les vidéos à fond vert ou transparent (encre, papier, formes) ;
+- les masques en noir et blanc, en vidéo ou en image. Le nouveau plan apparaît dans les zones blanches.
+
+Régie devine le type. S'il se trompe, change **Type de modèle**. Tes modèles servent dans toutes tes vidéos et arrivent sur tes autres PC.
+
+Les effets internes de CapCut, Premiere ou After Effects (`.mogrt`, `.prproj`, `.aep`) ne s'ouvrent que dans leur logiciel. Cherche plutôt leur version vidéo, et vérifie que tu as le droit de l'utiliser.
 
 ### Ajouter de la musique
 
@@ -104,9 +135,23 @@ Tu as deux possibilités :
 
 La musique se place sous la voix : elle baisse quand tu parles, remonte pendant les pauses et finit en fondu. Clique dessus pour changer tout cela, ou pour la répéter jusqu'à la fin.
 
+### Travailler sur plusieurs pistes
+
+- Le bouton plus, à côté de **Voix**, **Musique** ou **Bruitages**, ajoute une piste. Deux sons posés au même moment se rangent aussi sur deux pistes.
+- Tire un son vers le haut ou le bas pour le changer de piste.
+- Le haut-parleur coupe une piste entière. Clique sur son nom pour régler son volume.
+
+### Monter le son, ou le détacher de la vidéo
+
+Chaque son, chaque plan et chaque piste a son volume, de 0 à 200 %. Au-delà de 100 %, Régie empêche la saturation, mais le bruit de fond monte aussi.
+
+**Détacher le son**, dans les réglages d'un plan, pose le son de la vidéo sur la piste voix. Tu peux alors le couper, le déplacer, le traiter ou le supprimer sans toucher à l'image.
+
 ### Régler le montage
 
-- Glisse un plan pour changer l'ordre, et son bord droit pour changer sa durée.
+- Glisse un plan pour changer l'ordre, et ses bords pour couper le début ou la fin.
+- Un bord s'aimante tout seul aux plans, aux autres sons et au curseur.
+- Ctrl + Z annule, Ctrl + Maj + Z rétablit.
 - Tire les deux bords d'un son pour en couper le début ou la fin.
 - **Couper au curseur** partage en deux le plan ou le son choisi.
 - Clique sur un plan ou un son pour ouvrir ses réglages : cadrage, volume, point de départ.
@@ -116,9 +161,19 @@ La musique se place sous la voix : elle baisse quand tu parles, remonte pendant 
 
 Les boutons en haut de l'écran ferment ou rouvrent les volets de gauche et de droite. Tire le bord d'un volet pour changer sa taille, y compris la ligne de temps et le menu. Un double-clic sur le bord rétablit la taille d'origine.
 
-### Retrouver la vidéo
+### Exporter
 
-La vidéo finale se range dans le sous-dossier `Montages`.
+Clique sur **Exporter**, en haut à droite, puis choisis :
+
+- **Vidéo** : un fichier MP4 à publier. Garde 1080p et H.264 pour les réseaux. H.265 donne un fichier plus léger, refusé par certains vieux appareils.
+- **Son seul** : tout le son du montage, en MP3.
+- **Brouillon** : une petite vidéo rapide pour vérifier, même s'il manque des plans.
+
+Sans autre choix, le fichier va dans le dossier de la vidéo, sous-dossier `Montages`. **Changer** en choisit un autre, et Régie s'en souvient. Un ancien export n'est jamais écrasé.
+
+À la fin, la vidéo s'ouvre dans l'atelier. **Ouvrir le dossier** te montre le fichier, et **Enregistrer sous** en fait une copie où tu veux, par exemple sur une clé USB. **Enregistrer sous** marche aussi pour chaque fichier de la vidéo : ouvre-le d'abord depuis la liste de gauche.
+
+Coche **Ajouter les sous-titres dans un fichier SRT** pour les donner à YouTube.
 
 ## Organiser ton travail
 
@@ -158,7 +213,7 @@ Les fichiers arrivent dans le dossier de réception de l'autre PC, et rien n'est
 
 ## Laisser Régie en arrière-plan
 
-Fermer la fenêtre n'arrête pas Régie : la synchronisation, les transferts et l'assemblage continuent. L'icône près de l'horloge sert à l'ouvrir ou à la quitter. Les PC doivent être allumés, session ouverte et hors veille.
+Fermer la fenêtre n'arrête pas Régie : la synchronisation, les transferts et l'export continuent. L'icône près de l'horloge sert à l'ouvrir ou à la quitter. Les PC doivent être allumés, session ouverte et hors veille.
 
 ## Personnaliser
 
@@ -198,9 +253,9 @@ Essaie un autre câble : beaucoup ne font que charger. Déverrouille le téléph
 
 L'autre PC est éteint, en veille, ou utilise une version plus ancienne. Mets la même version sur tous tes PC.
 
-### L'assemblage est refusé
+### L'export est refusé
 
-Un plan n'a pas encore d'image. Complète-le, ou fais un **Brouillon** en attendant.
+Un plan n'a pas encore d'image, ou un modèle de transition n'est pas encore arrivé de l'autre PC. Complète le montage, ou fais un **Brouillon** en attendant.
 
 ### Protéger tes données
 

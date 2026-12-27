@@ -12,8 +12,8 @@ import type { Upload } from "./useImport";
 
 /** « Mon titre v3 brouillon.mp4 » devient « Version 3, brouillon ». */
 const nameOf = (asset: Asset) => {
-  const version = asset.origin === "render" ? asset.title.match(/ v(\d+)( brouillon)?\.mp4$/) : null;
-  return version ? `Version ${version[1]}${version[2] ? ", brouillon" : ""}` : asset.title;
+  const version = asset.origin === "render" ? asset.title.match(/ v(\d+)( brouillon)?\.(mp4|mp3)$/) : null;
+  return version ? `${version[3] === "mp3" ? "Son" : "Version"} ${version[1]}${version[2] ? ", brouillon" : ""}` : asset.title;
 };
 
 const ICONS: Record<Asset["category"], Icon> = { video: FilmStrip, image: ImageSquare, audio: SpeakerHigh, file: File };
@@ -52,7 +52,7 @@ export function LibraryPanel({ content, assets, used, jobs, uploads, urls, onImp
         <Button icon={MusicNotes} onClick={onCompose}>Musique</Button>
       </div>
       {library && !library.tools && (
-        <p className="notice">ffmpeg manque sur ce PC : pas de miniatures ni d’assemblage. Installe-le, puis relance Régie.</p>
+        <p className="notice">ffmpeg manque sur ce PC : pas de miniatures ni d’export. Installe-le, puis relance Régie.</p>
       )}
       <Activity jobs={jobs.filter((j) => j.kind !== "render")} uploads={uploads} />
       {sources.length === 0 && jobs.length === 0 && uploads.length === 0 && (
@@ -65,7 +65,7 @@ export function LibraryPanel({ content, assets, used, jobs, uploads, urls, onImp
       </ul>
       {renders.length > 0 && (
         <>
-          <h2>Vidéos assemblées</h2>
+          <h2>Exports</h2>
           <ul className="files">
             {renders.map((a) => <FileRow key={a.id} asset={a} used urls={urls} onView={() => onView(a)} />)}
           </ul>

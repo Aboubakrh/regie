@@ -23,6 +23,37 @@ pub struct Caption {
     pub text: String,
 }
 
+impl Caption {
+    /// Moment de chaque mot, estimé d'après sa longueur. `src/domain/captions.ts` suit la même règle.
+    pub fn words(&self) -> Vec<(u64, u64, &str)> {
+        let words: Vec<&str> = self.text.split([' ', '\n']).filter(|w| !w.is_empty()).collect();
+        let weight = |w: &str| w.chars().count() as u64 + 1;
+        let total: u64 = words.iter().map(|w| weight(w)).sum();
+        let length = self.end_ms.saturating_sub(self.start_ms);
+        let mut said = 0;
+        words
+            .into_iter()
+            .map(|word| {
+                let start = self.start_ms + length * said / total;
+                said += weight(word);
+                (start, self.start_ms + length * said / total, word)
+            })
+            .collect()
+    }
+}
+
+/// Fichier SRT, accepté par YouTube et les logiciels de montage.
+pub fn srt(captions: &[Caption]) -> String {
+    let time =
+        |ms: u64| format!("{:02}:{:02}:{:02},{:03}", ms / 3_600_000, ms / 60_000 % 60, ms / 1_000 % 60, ms % 1_000);
+    let mut text = String::new();
+    for (i, c) in captions.iter().enumerate() {
+        let line = c.text.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n");
+        text += &format!("{}\n{} --> {}\n{line}\n\n", i + 1, time(c.start_ms), time(c.end_ms));
+    }
+    text
+}
+
 /// Whisper écoute par fenêtres de trente secondes.
 const WINDOW_MS: u64 = 28_000;
 /// Avec plusieurs langues, une vraie pause peut annoncer un changement.
@@ -38,9 +69,7 @@ pub fn passages(speech: &[Span], several_languages: bool, end: u64) -> Vec<Span>
     let mut passages: Vec<Span> = Vec::new();
     for &(from, to) in speech {
         match passages.last_mut() {
-            Some(last)
-                if to - last.0 <= WINDOW_MS && !(several_languages && from - last.1 >= LANGUAGE_PAUSE_MS) =>
-            {
+            Some(last) if to - last.0 <= WINDOW_MS && !(several_languages && from - last.1 >= LANGUAGE_PAUSE_MS) => {
                 last.1 = to;
             }
             _ => passages.push((from, to)),
@@ -93,7 +122,8 @@ pub fn captions(words: &[Word]) -> Vec<Caption> {
             }),
         }
         open = lines.last().is_some_and(|line| {
-            !ends_sentence(&line.text) && !(line.text.ends_with([',', ';', ':']) && length(line) >= LONGEST_BEFORE_COMMA)
+            !ends_sentence(&line.text)
+                && !(line.text.ends_with([',', ';', ':']) && length(line) >= LONGEST_BEFORE_COMMA)
         });
     }
     // Reste affiché un instant : une ligne qui disparaît trop tôt ne se lit pas.
@@ -155,7 +185,9 @@ pub fn spelled_like(words: Vec<Word>, script: &str) -> Vec<Word> {
     }
     let heard: Vec<String> = words.iter().map(|w| bare(&w.text)).collect();
     let plain: Vec<String> = written.iter().map(|w| bare(w)).collect();
-    let likely = |i: usize, j: usize| if heard[i] == plain[j] { 1.0 } else { likeness(&heard[i], &plain[j]) };
+    let likely = |i: usize, j: usize| {
+        if heard[i] == plain[j] { 1.0 } else { likeness(&heard[i], &plain[j]) }
+    };
     // Meilleur alignement des deux suites de mots.
     let width = m + 1;
     let mut best = vec![0f32; (n + 1) * width];
@@ -206,7 +238,11 @@ mod tests {
     fn words(text: &str, step: u64) -> Vec<Word> {
         text.split(' ')
             .enumerate()
-            .map(|(i, w)| Word { text: format!(" {w}"), start_ms: i as u64 * step, end_ms: i as u64 * step + step - 50 })
+            .map(|(i, w)| Word {
+                text: format!(" {w}"),
+                start_ms: i as u64 * step,
+                end_ms: i as u64 * step + step - 50,
+            })
             .collect()
     }
 
@@ -219,9 +255,15 @@ mod tests {
 
     #[test]
     fn les_sous_titres_restent_courts_et_suivent_les_phrases() {
-        let lines = captions(&words("Ton code est bon. C’est ton ordinateur qui te ment, et il le fait très bien depuis longtemps.", 300));
+        let lines = captions(&words(
+            "Ton code est bon. C’est ton ordinateur qui te ment, et il le fait très bien depuis longtemps.",
+            300,
+        ));
         let texts: Vec<_> = lines.iter().map(|l| l.text.as_str()).collect();
-        assert_eq!(texts, ["Ton code est bon.", "C’est ton ordinateur qui te ment,", "et il le fait très bien depuis longtemps."]);
+        assert_eq!(
+            texts,
+            ["Ton code est bon.", "C’est ton ordinateur qui te ment,", "et il le fait très bien depuis longtemps."]
+        );
         assert!(lines.windows(2).all(|w| w[0].end_ms <= w[1].start_ms));
         assert!(check_captions(&lines).is_ok());
     }
@@ -240,7 +282,10 @@ mod tests {
     fn reprend_l_orthographe_du_script_sans_effacer_l_improvisation() {
         let script = "Un conteneur Docker règle les trois problèmes : c’est tout !";
         let heard = words("Un conteneur d'occurrence règle les trois problèmes. C'est tout.", 300);
-        assert_eq!(text(&spelled_like(heard, script)), "Un conteneur Docker règle les trois problèmes\u{a0}: c’est tout\u{a0}!");
+        assert_eq!(
+            text(&spelled_like(heard, script)),
+            "Un conteneur Docker règle les trois problèmes\u{a0}: c’est tout\u{a0}!"
+        );
         let other = words("Aujourd'hui je parle d'autre chose, sans aucun rapport.", 300);
         assert_eq!(spelled_like(other.clone(), script), other);
     }

@@ -20,6 +20,8 @@ pub struct Treatment {
     pub pitch: i8,
     /// Volume moyen ramené à celui attendu par les plateformes.
     pub leveled: bool,
+    /// Deux fois plus fort : sert à entendre dans l'atelier un volume au-delà de 100 %.
+    pub loud: bool,
 }
 
 impl Treatment {
@@ -37,9 +39,10 @@ impl Treatment {
 
     /// Nom du fichier traité. Le premier chiffre change avec les filtres.
     pub fn key(&self) -> String {
-        let Self { noise, warmth, clarity, compression, sibilance, room, pitch, leveled } = self;
+        let Self { noise, warmth, clarity, compression, sibilance, room, pitch, leveled, loud } = self;
         let (pitch, leveled) = (pitch + 6, u8::from(*leveled));
-        format!("1-{noise}-{warmth}-{clarity}-{compression}-{sibilance}-{room}-{pitch}-{leveled}")
+        let loud = if *loud { "-1" } else { "" };
+        format!("1-{noise}-{warmth}-{clarity}-{compression}-{sibilance}-{room}-{pitch}-{leveled}{loud}")
     }
 }
 

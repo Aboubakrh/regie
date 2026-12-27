@@ -6,6 +6,7 @@ use serde_json::{Map, Value};
 use super::{
     error::{Error, Result},
     transcript::Caption,
+    transition::{Blend, Transition},
     voice::Treatment,
 };
 
@@ -122,11 +123,50 @@ pub struct Content {
     pub aspect: Aspect,
     pub caption_style: CaptionStyle,
     pub caption_place: CaptionPlace,
+    pub caption_effect: CaptionEffect,
+    /// Taille du texte, en pour cent.
+    #[serde(default = "full_size")]
+    pub caption_size: u32,
+    /// Couleurs « #RRGGBB ». Vide : celle du style.
+    pub caption_color: String,
+    pub caption_accent: String,
+    /// Fondu au noir à la fin de la vidéo.
+    pub ending_ms: u64,
+    /// Pistes son ajoutées ou réglées. Les autres gardent leur volume normal.
+    pub lanes: Vec<Lane>,
     pub scheduled_for: Option<NaiveDate>,
     pub published_at: Option<DateTime<Utc>>,
     /// Contenu d'origine quand celui-ci est une déclinaison.
     pub parent_id: Option<String>,
     pub created_at: Option<DateTime<Utc>>,
+}
+
+fn full_size() -> u32 {
+    100
+}
+
+/// Réglage d'une piste son entière.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Lane {
+    pub track: Track,
+    pub index: u32,
+    pub volume: f64,
+    pub muted: bool,
+}
+
+impl Default for Lane {
+    fn default() -> Self {
+        Self { track: Track::Voice, index: 0, volume: 1.0, muted: false }
+    }
+}
+
+impl Content {
+    /// Volume de la piste où se trouve ce son : 0 si elle est coupée.
+    pub fn lane_volume(&self, track: Track, index: u32) -> f64 {
+        let lane = self.lanes.iter().find(|l| l.track == track && l.index == index);
+        lane.map_or(1.0, |l| if l.muted { 0.0 } else { l.volume.clamp(0.0, 2.0) })
+    }
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -232,6 +272,29 @@ pub enum CaptionStyle {
     Plate,
     /// Texte blanc cerné de noir.
     Outline,
+    /// Texte clair sur une plaque foncée.
+    Dark,
+    /// Texte blanc avec une ombre légère.
+    Soft,
+}
+
+/// Animation des sous-titres.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CaptionEffect {
+    #[default]
+    None,
+    Fade,
+    /// Grandit en arrivant.
+    Pop,
+    /// Monte en arrivant.
+    Rise,
+    /// Les mots s'ajoutent un par un.
+    Words,
+    /// Le mot dit change de couleur.
+    Highlight,
+    /// Un seul mot à la fois.
+    Solo,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -268,8 +331,13 @@ pub struct Scene {
     pub in_ms: u64,
     pub duration_ms: u64,
     pub fit: Fit,
-    /// Volume du son d'origine du plan, de 0 à 1.
+    /// Volume du son d'origine du plan, de 0 à 2.
     pub volume: f64,
+    /// Passage depuis le plan précédent.
+    pub transition: Transition,
+    pub transition_ms: u64,
+    /// Modèle importé, quand la transition en est un.
+    pub transition_asset: Option<String>,
     pub created_at: Option<DateTime<Utc>>,
 }
 
@@ -287,6 +355,9 @@ impl Default for Scene {
             duration_ms: 4_000,
             fit: Fit::Cover,
             volume: 0.0,
+            transition: Transition::None,
+            transition_ms: 500,
+            transition_asset: None,
             created_at: None,
         }
     }
@@ -329,6 +400,8 @@ pub struct Asset {
     pub version: u32,
     /// Ce qui est dit dans ce fichier, ligne par ligne.
     pub captions: Vec<Caption>,
+    /// Présent pour un modèle de transition importé.
+    pub blend: Option<Blend>,
     pub updated_at: Option<DateTime<Utc>>,
     pub created_at: Option<DateTime<Utc>>,
 }
@@ -349,6 +422,8 @@ pub struct Cue {
     pub content_id: String,
     pub asset_id: String,
     pub track: Track,
+    /// Rang parmi les pistes du même genre.
+    pub lane: u32,
     pub start_ms: u64,
     pub in_ms: u64,
     pub duration_ms: u64,
@@ -371,6 +446,7 @@ impl Default for Cue {
             content_id: String::new(),
             asset_id: String::new(),
             track: Track::Voice,
+            lane: 0,
             start_ms: 0,
             in_ms: 0,
             duration_ms: 0,

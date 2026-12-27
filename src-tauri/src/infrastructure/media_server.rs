@@ -68,7 +68,9 @@ impl Context {
         let url = request.url().to_owned();
         let (path, query) = url.split_once('?').unwrap_or((&url, ""));
         let parts: Vec<&str> = path.trim_start_matches('/').split('/').collect();
-        let [token, kind, id] = parts[..] else { return status(request, 404, "") };
+        let [token, kind, id] = parts[..] else {
+            return status(request, 404, "");
+        };
         if token != self.token {
             return status(request, 403, "");
         }
@@ -93,6 +95,10 @@ impl Context {
             "voix" => {
                 let (hash, key) = id.split_once('.')?;
                 Some((self.vault.treated(hash, key), "audio/wav"))
+            }
+            "modele" => {
+                let (hash, key) = id.split_once('.')?;
+                Some((self.vault.strip(hash, key), "image/png"))
             }
             "image" => Some((self.vault.preview(id, Preview::Poster), "image/jpeg")),
             "direct" => Some((self.studio.live_image(id), "image/jpeg")),
@@ -132,7 +138,9 @@ impl Context {
 }
 
 fn send_file(request: Request, path: &Path, mime: &str) -> io::Result<()> {
-    let Ok(mut file) = File::open(path) else { return status(request, 404, "") };
+    let Ok(mut file) = File::open(path) else {
+        return status(request, 404, "");
+    };
     let size = file.metadata()?.len();
     let asked = request.headers().iter().find(|h| h.field.equiv("Range")).map(|h| h.value.to_string());
     let range = asked.as_deref().and_then(|r| parse_range(r, size));
@@ -143,6 +151,8 @@ fn send_file(request: Request, path: &Path, mime: &str) -> io::Result<()> {
         header("Content-Type", mime),
         header("Accept-Ranges", "bytes"),
         header("Cache-Control", "no-cache"),
+        // Un masque CSS exige cette autorisation. L'adresse contient déjà un jeton secret.
+        header("Access-Control-Allow-Origin", "*"),
     ];
     if range.is_some() {
         headers.push(header("Content-Range", &format!("bytes {start}-{end}/{size}")));

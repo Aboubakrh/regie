@@ -8,13 +8,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::domain::{
     clock::Clock,
-    entity::{Category, Kind},
+    entity::{Aspect, Category, Kind},
     error::Result,
-    montage::Montage,
+    montage::{Montage, Template},
     peer::{Device, Peer},
     record::Record,
-    transfer::{Entry, Transfer},
     transcript::Word,
+    transfer::{Entry, Transfer},
+    transition::Blend,
     voice::{Span, Treatment},
 };
 
@@ -91,6 +92,8 @@ pub trait MediaVault: Send + Sync {
     fn preview(&self, hash: &str, preview: Preview) -> PathBuf;
     /// Voix traitée, nommée d'après ses réglages.
     fn treated(&self, hash: &str, key: &str) -> PathBuf;
+    /// Images d'un modèle de transition, pour le jouer dans l'atelier.
+    fn strip(&self, hash: &str, key: &str) -> PathBuf;
     /// Ne garde que les derniers essais de réglage d'un fichier.
     fn trim_treated(&self, hash: &str);
 }
@@ -131,6 +134,10 @@ pub trait MediaTools: Send + Sync {
     fn treat(&self, source: &Path, treatment: &Treatment, target: &Path) -> Result<()>;
     /// Ne garde que ces passages, mis bout à bout.
     fn keep(&self, source: &Path, spans: &[Span], target: &Path) -> Result<()>;
+    /// Devine comment poser un modèle de transition.
+    fn inspect(&self, source: &Path, still: bool) -> Result<Blend>;
+    /// Dessine les vingt-quatre étapes d'un modèle dans une seule image : six par ligne.
+    fn strip(&self, template: &Template, aspect: Aspect, target: &Path) -> Result<()>;
     /// `live` reçoit l'image en cours d'assemblage.
     fn render(
         &self,
@@ -172,7 +179,9 @@ pub enum PhoneLink {
     Forbidden,
     NoTool,
     /// Déjà relié par Wi-Fi, mais introuvable sur le réseau.
-    Away { name: String },
+    Away {
+        name: String,
+    },
     #[serde(rename_all = "camelCase")]
     Ready {
         /// Adresse de la liaison en cours : elle change entre le câble et le Wi-Fi.

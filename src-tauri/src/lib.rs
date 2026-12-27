@@ -6,10 +6,10 @@ mod interface;
 use std::{path::PathBuf, sync::Arc, thread, time::Duration};
 
 use application::{
+    filming::Filming,
     jobs::Jobs,
     ports::{MediaTools, MediaVault, Store},
     preferences::Preferences,
-    filming::Filming,
     recording::Recordings,
     speech::Speech,
     studio::{Notice, Studio},
@@ -18,10 +18,10 @@ use application::{
 };
 use domain::error::Error;
 use infrastructure::{
+    android::Android,
     ffmpeg::Ffmpeg,
     inbox::Inbox,
     media_server::MediaServer,
-    android::Android,
     microphone::FfmpegMicrophone,
     model::{self, WhisperModel},
     sqlite::SqliteStore,
@@ -29,9 +29,7 @@ use infrastructure::{
     vault::FileVault,
     whisper::Whisper,
 };
-use interface::{
-    background, commands,
-};
+use interface::{background, commands};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 
 const ROUTINE_PERIOD: Duration = Duration::from_secs(15 * 60);
@@ -88,6 +86,11 @@ pub fn run() {
             commands::finish_voice,
             commands::discard_voice,
             commands::render,
+            commands::export,
+            commands::show_export,
+            commands::save_copy,
+            commands::import_transitions,
+            commands::transition_strip,
             commands::cancel_render,
             commands::open_folder,
             commands::list_transfers,
@@ -153,8 +156,7 @@ fn compose(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         None => app.path().app_data_dir()?,
     };
     std::fs::create_dir_all(&dir)?;
-    let preferences =
-        Arc::new(Preferences::open(dir.join("reglages.json"), received_dir(app)?, projects_dir(app)?));
+    let preferences = Arc::new(Preferences::open(dir.join("reglages.json"), received_dir(app)?, projects_dir(app)?));
     background::first_start(app, &preferences, &dir.join("arriere-plan"));
     app.manage(preferences.clone());
     let store: Arc<dyn Store> = Arc::new(SqliteStore::open(&dir.join("regie.db"), &computer_name())?);

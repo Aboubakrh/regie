@@ -1,4 +1,4 @@
-import type { CaptionPlace, CaptionStyle, Aspect, Content, Fit, Format, Job, Platform, Resource, SceneState, Section, Status, Style, Track } from "./types";
+import type { Blend, CaptionEffect, CaptionPlace, CaptionStyle, Quality, Transition, Aspect, Content, Fit, Format, Job, Platform, Resource, SceneState, Section, Status, Style, Track } from "./types";
 
 export const STATUSES: Status[] = ["idea", "script", "production", "ready", "published"];
 export const statusLabel: Record<Status, string> = {
@@ -37,7 +37,44 @@ export const resourceStateLabel: Record<Resource["state"], string> = {
 export const aspectLabel: Record<Aspect, string> = { portrait: "Vertical 9:16", square: "Carré 1:1", landscape: "Horizontal 16:9" };
 export const aspectRatio: Record<Aspect, number> = { portrait: 9 / 16, square: 1, landscape: 16 / 9 };
 export const sceneStateLabel: Record<SceneState, string> = { todo: "À faire", doing: "En cours", done: "Fait" };
-export const captionStyleLabel: Record<CaptionStyle, string> = { none: "Masqués", plate: "Sur une plaque", outline: "Blancs cernés" };
+export const captionStyleLabel: Record<CaptionStyle, string> = { none: "Masqués", plate: "Plaque claire", dark: "Plaque foncée", outline: "Contour noir", soft: "Ombre légère" };
+export const captionEffectLabel: Record<CaptionEffect, string> = {
+  none: "Aucun",
+  fade: "Fondu",
+  pop: "Grossit en arrivant",
+  rise: "Monte en arrivant",
+  words: "Mot après mot",
+  highlight: "Mot en couleur",
+  solo: "Un seul mot",
+};
+export const transitionLabel: Record<Transition, string> = {
+  none: "Coupe franche",
+  fade: "Fondu",
+  black: "Par le noir",
+  white: "Par le blanc",
+  smoothleft: "Voile à gauche",
+  smoothright: "Voile à droite",
+  slideleft: "Pousse à gauche",
+  slideright: "Pousse à droite",
+  slideup: "Pousse en haut",
+  slidedown: "Pousse en bas",
+  wipeleft: "Volet à gauche",
+  wiperight: "Volet à droite",
+  wipeup: "Volet en haut",
+  wipedown: "Volet en bas",
+  circleopen: "Cercle qui s’ouvre",
+  circleclose: "Cercle qui se ferme",
+  zoom: "Zoom",
+  custom: "Modèle importé",
+};
+export const blendLabel: Record<Blend, string> = {
+  mask: "Noir et blanc",
+  reverse: "Noir et blanc inversé",
+  alpha: "Fond transparent",
+  black: "Fond noir (lumière)",
+  green: "Fond vert",
+};
+export const qualityLabel: Record<Quality, string> = { light: "Légère", standard: "Normale", high: "Élevée" };
 export const captionPlaceLabel: Record<CaptionPlace, string> = { bottom: "En bas", middle: "Au milieu", top: "En haut" };
 export const fitLabel: Record<Fit, string> = { cover: "Remplir le cadre", contain: "Image entière" };
 export const trackLabel: Record<Track, string> = { voice: "Voix", music: "Musique", sfx: "Bruitages" };
@@ -45,7 +82,7 @@ export const jobLabel: Record<Job["kind"], string> = {
   writing: "En cours d’écriture",
   import: "Import",
   preview: "Préparation de l’aperçu",
-  render: "Assemblage",
+  render: "Export",
   receive: "Réception de l’autre PC",
   model: "Téléchargement",
   transcribe: "Transcription",

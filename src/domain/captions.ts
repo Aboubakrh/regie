@@ -1,18 +1,42 @@
-/** Même règle que `studio/words.rs` : les sous-titres suivent les coupes et les déplacements. */
-import type { Placed } from "./timeline";
-import type { Asset, Caption, Cue } from "./types";
+/** Mêmes règles que `studio/words.rs` et `Caption::words` : l'aperçu montre ce qui sera exporté. */
+import { laneVolume, type Placed } from "./timeline";
+import type { Asset, Caption, Cue, Lane } from "./types";
 
-export function captionAt(placed: Placed[], cues: Cue[], assets: Asset[], time: number): string {
-  const said = (asset: Asset | undefined | null, at: number) =>
-    asset?.captions.find((c) => c.startMs <= at && at < c.endMs)?.text.trim() || "";
-  for (const cue of cues) {
-    const at = time - cue.startMs;
-    if (cue.track !== "voice" || cue.volume === 0 || at < 0 || at >= cue.durationMs) continue;
-    const text = said(assets.find((a) => a.id === cue.assetId), at + cue.inMs);
-    if (text) return text;
-  }
-  const scene = placed.find((p) => p.start <= time && time < p.end);
-  return scene && scene.scene.volume > 0 ? said(scene.asset, time - scene.start + scene.scene.inMs) : "";
+/** Sous-titres dans le temps du montage : ils suivent les coupes et les déplacements. */
+export function placeCaptions(placed: Placed[], cues: Cue[], assets: Asset[], lanes: Lane[]): Caption[] {
+  const heard = [
+    ...cues
+      .filter((c) => c.track === "voice" && c.volume * laneVolume(lanes, c.track, c.lane) > 0)
+      .map((c) => ({ asset: assets.find((a) => a.id === c.assetId), start: c.startMs, from: c.inMs, length: c.durationMs })),
+    ...placed.filter((p) => p.scene.volume > 0).map((p) => ({ asset: p.asset, start: p.start, from: p.scene.inMs, length: p.scene.durationMs })),
+  ];
+  const all = heard
+    .flatMap(({ asset, start, from, length }) =>
+      (asset?.captions ?? [])
+        .filter((c) => c.endMs > from && c.startMs < from + length && c.text.trim())
+        .map((c) => ({ startMs: Math.max(c.startMs, from) - from + start, endMs: Math.min(c.endMs, from + length) - from + start, text: c.text })),
+    )
+    .sort((a, b) => a.startMs - b.startMs);
+  let end = 0;
+  return all.flatMap((c) => {
+    const line = { ...c, startMs: Math.max(c.startMs, end) };
+    end = Math.max(end, c.endMs);
+    return line.startMs < line.endMs ? [line] : [];
+  });
+}
+
+/** Moment de chaque mot, estimé d'après sa longueur. */
+export function wordsOf(caption: Caption): Caption[] {
+  const words = caption.text.split(/[ \n]+/).filter(Boolean);
+  const weight = (word: string) => [...word].length + 1;
+  const total = words.reduce((sum, w) => sum + weight(w), 0);
+  const at = (said: number) => caption.startMs + Math.floor(((caption.endMs - caption.startMs) * said) / total);
+  let said = 0;
+  return words.map((text) => {
+    const startMs = at(said);
+    said += weight(text);
+    return { text, startMs, endMs: at(said) };
+  });
 }
 
 /** Une ligne vidée disparaît. */

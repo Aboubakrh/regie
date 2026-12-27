@@ -1,6 +1,7 @@
 import { useRemove } from "../data/hooks";
 import type { Kind } from "../domain/types";
 import { useToast } from "../ui/feedback";
+import { history } from "./history";
 
 /**
  * Supprime tout de suite et propose d'annuler, plutôt que de demander confirmation.
@@ -12,6 +13,7 @@ export function useUndoableRemove(kind: Kind) {
   const toast = useToast();
   const fail = (e: unknown) => toast({ text: String(e), tone: "error" });
   return (id: string, title: string) => {
+    history.add({ undo: () => restore.mutateAsync(id), redo: () => remove.mutateAsync(id) });
     const undo = () => void restore.mutateAsync(id).catch(fail);
     remove
       .mutateAsync(id)

@@ -178,8 +178,16 @@ impl MediaVault for FileVault {
         self.root.join("apercus").join(format!("{name}.wav"))
     }
 
+    fn strip(&self, hash: &str, key: &str) -> PathBuf {
+        let safe = is_hash(hash) && !key.is_empty() && key.bytes().all(|b| b.is_ascii_lowercase() || b == b'-');
+        let name = if safe { format!("{hash}.{key}") } else { "invalide".into() };
+        self.root.join("apercus").join(format!("{name}.png"))
+    }
+
     fn trim_treated(&self, hash: &str) {
-        let Ok(entries) = fs::read_dir(self.root.join("apercus")) else { return };
+        let Ok(entries) = fs::read_dir(self.root.join("apercus")) else {
+            return;
+        };
         let mut made: Vec<_> = entries
             .flatten()
             .filter(|e| e.file_name().to_str().is_some_and(|n| n.starts_with(hash) && n.ends_with(".wav")))

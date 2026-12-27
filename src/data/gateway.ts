@@ -2,9 +2,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import { getVersion } from "@tauri-apps/api/app";
-import type { Asset, Device, Dictation, EntityMap, FilmingState, Job, Kind, Library, Patch, Recipe, Settings, Span, SpeechStatus, SyncStatus, Transfer, Treatment, VoiceLevel } from "../domain/types";
+import type { Aspect, Asset, Device, Dictation, EntityMap, Export, FilmingState, Job, Kind, Library, Patch, Recipe, Settings, Span, SpeechStatus, SyncStatus, Transfer, Treatment, VoiceLevel } from "../domain/types";
 
 export const gateway = {
   list: <K extends Kind>(kind: K) => invoke<EntityMap[K][]>("list_records", { kind }),
@@ -64,6 +64,16 @@ export const gateway = {
   cancelTranscription: () => invoke<void>("cancel_transcription"),
   onSpeechChanged: (run: () => void) => listen("speech-changed", run),
 
+  /** Images et vidéos des modèles de transition. */
+  chooseTransitions: () =>
+    open({ multiple: true, title: "Importer des modèles de transition", filters: [{ name: "Vidéo ou image", extensions: ["mp4", "mov", "webm", "mkv", "m4v", "png", "jpg", "jpeg", "webp"] }] }),
+  importTransitions: (paths: string[]) => invoke<string[]>("import_transitions", { paths }),
+  transitionStrip: (assetId: string, aspect: Aspect) => invoke<string>("transition_strip", { assetId, aspect }),
+
+  export: (contentId: string, options: Export) => invoke<void>("export", { contentId, export: options }),
+  showExport: (contentId: string) => invoke<void>("show_export", { contentId }),
+  chooseCopy: (name: string) => save({ title: "Enregistrer sous", defaultPath: name }),
+  saveCopy: (assetId: string, path: string) => invoke<void>("save_copy", { assetId, path }),
   render: (contentId: string, draft: boolean) => invoke<void>("render", { contentId, draft }),
   cancelRender: (contentId: string) => invoke<void>("cancel_render", { contentId }),
   openFolder: (contentId: string, withFiles: boolean) => invoke<void>("open_folder", { contentId, withFiles }),

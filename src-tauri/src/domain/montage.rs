@@ -2,9 +2,10 @@
 use std::path::PathBuf;
 
 use super::{
-    entity::{Aspect, CaptionPlace, CaptionStyle, Fit},
-    settings::Quality,
+    entity::{Aspect, CaptionEffect, CaptionPlace, CaptionStyle, Fit},
+    export::Export,
     transcript::Caption,
+    transition::{Blend, Transition},
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -15,6 +16,37 @@ pub enum Source {
     Missing,
 }
 
+/// Modèle de transition importé.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Template {
+    pub path: PathBuf,
+    pub blend: Blend,
+    /// 0 pour une image fixe.
+    pub duration_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Look {
+    Native(Transition),
+    Template(Template),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Crossing {
+    pub look: Look,
+    pub duration_ms: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct CaptionLook {
+    pub style: CaptionStyle,
+    pub place: CaptionPlace,
+    pub effect: CaptionEffect,
+    pub size: u32,
+    pub color: String,
+    pub accent: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct Clip {
     pub source: Source,
@@ -23,6 +55,8 @@ pub struct Clip {
     pub fit: Fit,
     /// 0 si le plan est muet ou n'a pas de piste son.
     pub volume: f64,
+    /// Se joue au début du plan, sur la fin prolongée du précédent.
+    pub crossing: Option<Crossing>,
 }
 
 #[derive(Debug, Clone)]
@@ -41,25 +75,26 @@ pub struct Sound {
 #[derive(Debug, Clone)]
 pub struct Montage {
     pub aspect: Aspect,
-    pub draft: bool,
-    pub fps: u64,
-    pub quality: Quality,
+    pub export: Export,
     pub clips: Vec<Clip>,
     pub sounds: Vec<Sound>,
     /// Sous-titres placés dans le temps de la vidéo.
     pub captions: Vec<Caption>,
-    pub caption_style: CaptionStyle,
-    pub caption_place: CaptionPlace,
+    pub look: CaptionLook,
+    /// Fondu au noir final.
+    pub ending_ms: u64,
 }
 
 impl Montage {
     pub fn size(&self) -> (u32, u32) {
-        let (w, h) = match self.aspect {
-            Aspect::Portrait => (1080, 1920),
-            Aspect::Square => (1080, 1080),
-            Aspect::Landscape => (1920, 1080),
-        };
-        if self.draft { (w / 2, h / 2) } else { (w, h) }
+        let side = self.export.side;
+        // H.264 n'accepte que des dimensions paires.
+        let long = (side * 16 / 9).next_multiple_of(2);
+        match self.aspect {
+            Aspect::Portrait => (side, long),
+            Aspect::Square => (side, side),
+            Aspect::Landscape => (long, side),
+        }
     }
 
     /// Images de chaque plan. L'arrondi porte sur les positions, pas sur les
@@ -69,11 +104,25 @@ impl Montage {
         self.clips
             .iter()
             .map(|c| {
-                let start = to_frames(elapsed, self.fps);
+                let start = to_frames(elapsed, self.fps());
                 elapsed += c.duration_ms;
-                (to_frames(elapsed, self.fps) - start).max(1)
+                (to_frames(elapsed, self.fps()) - start).max(1)
             })
             .collect()
+    }
+
+    /// Images de chaque transition : jamais plus longue que son plan.
+    pub fn crossings(&self) -> Vec<u64> {
+        let length = |c: &Crossing| to_frames(c.duration_ms, self.fps()).max(1);
+        self.clips
+            .iter()
+            .zip(self.frames())
+            .map(|(clip, frames)| clip.crossing.as_ref().map_or(0, |c| length(c).min(frames)))
+            .collect()
+    }
+
+    pub fn fps(&self) -> u64 {
+        self.export.fps
     }
 
     pub fn clips_ms(&self) -> u64 {
@@ -93,12 +142,36 @@ fn to_frames(ms: u64, fps: u64) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::settings::Settings;
 
     #[test]
     fn les_arrondis_ne_s_accumulent_pas() {
-        let clip = Clip { source: Source::Missing, in_ms: 0, duration_ms: 1_015, fit: Fit::Cover, volume: 0.0 };
-        let montage =
-            Montage { aspect: Aspect::Portrait, draft: false, fps: 30, quality: Quality::High, clips: vec![clip; 60], sounds: vec![], captions: vec![], caption_style: CaptionStyle::None, caption_place: CaptionPlace::Bottom };
+        let clip = Clip {
+            source: Source::Missing,
+            in_ms: 0,
+            duration_ms: 1_015,
+            fit: Fit::Cover,
+            volume: 0.0,
+            crossing: None,
+        };
+        let look = CaptionLook {
+            style: CaptionStyle::None,
+            place: CaptionPlace::Bottom,
+            effect: CaptionEffect::None,
+            size: 100,
+            color: String::new(),
+            accent: String::new(),
+        };
+        let montage = Montage {
+            aspect: Aspect::Portrait,
+            export: Export::new(&Settings::default(), false),
+            clips: vec![clip; 60],
+            sounds: vec![],
+            captions: vec![],
+            look,
+            ending_ms: 0,
+        };
+        assert_eq!(montage.size(), (1080, 1920));
         assert_eq!(montage.frames().iter().sum::<u64>(), to_frames(60 * 1_015, 30));
     }
 }

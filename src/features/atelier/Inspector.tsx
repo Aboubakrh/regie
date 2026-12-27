@@ -1,13 +1,15 @@
-import { ArrowsHorizontal, CopySimple, FilmStrip, Plus, Trash, X } from "@phosphor-icons/react";
+import { ArrowsHorizontal, CopySimple, FilmStrip, Plus, Scissors, Trash, X } from "@phosphor-icons/react";
 import { gateway } from "../../data/gateway";
 import { aspectLabel, fitLabel, sceneStateLabel, trackLabel } from "../../domain/labels";
-import { clock, nextStep, productionOf, type Placed } from "../../domain/timeline";
-import type { Asset, Content, Cue, Patch, SceneState } from "../../domain/types";
+import { clock, freeLane, nextStep, productionOf, type Placed } from "../../domain/timeline";
+import type { Asset, Content, Cue, Lane, Patch, SceneState } from "../../domain/types";
 import { Button, DraftArea, IconButton, RangeField, SecondsField, Select, Tabs, VolumeField } from "../../ui/controls";
 import { useToast } from "../../ui/feedback";
+import { CaptionLook } from "../speech/CaptionLook";
 import { CaptionSettings } from "../speech/CaptionSettings";
 import { usePatch } from "../usePatch";
 import { usePlaybackValue, type Playback } from "./playback";
+import { TransitionSettings } from "./TransitionSettings";
 import { VoiceSettings } from "./VoiceSettings";
 
 const SHORTEST_SOUND = 300;
@@ -16,11 +18,19 @@ interface Props {
   content: Content;
   scene: Placed | undefined;
   cue: Cue | undefined;
+  lane: Lane | undefined;
+  models: Asset[];
+  /** Change à chaque clic sur une coupe de la ligne de temps. */
+  asked: object | null;
   placed: Placed[];
   cues: Cue[];
   assets: Asset[];
   total: number;
   playback: Playback;
+  /** Pose le son du plan sur une piste, à part de l'image. */
+  onDetach: () => void;
+  onEverywhere: () => void;
+  onLane: (lane: Lane, change: Partial<Lane> | null) => void;
   onAddAfter: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
@@ -28,15 +38,15 @@ interface Props {
 }
 
 export function Inspector(props: Props) {
-  const { scene, cue } = props;
+  const { scene, cue, lane } = props;
   return (
     <aside className="inspector" aria-label="Réglages">
-      {scene ? <SceneSettings key={scene.scene.id} {...props} scene={scene} /> : cue ? <CueSettings key={cue.id} {...props} cue={cue} /> : <Overview {...props} />}
+      {scene ? <SceneSettings key={scene.scene.id} {...props} scene={scene} /> : cue ? <CueSettings key={cue.id} {...props} cue={cue} /> : lane ? <LaneSettings key={`${lane.track}:${lane.index}`} {...props} lane={lane} /> : <Overview {...props} />}
     </aside>
   );
 }
 
-function SceneSettings({ content, playback, scene: placed, onAddAfter, onDuplicate, onDelete, onClose }: Props & { scene: Placed }) {
+function SceneSettings({ content, playback, scene: placed, models, asked, onDetach, onEverywhere, onAddAfter, onDuplicate, onDelete, onClose }: Props & { scene: Placed }) {
   const patch = usePatch("scene");
   const { scene, asset, number } = placed;
   const set = (change: Patch<"scene">) => patch(scene.id, change);
@@ -68,7 +78,7 @@ function SceneSettings({ content, playback, scene: placed, onAddAfter, onDuplica
       </div>
       {asset?.category === "video" && scene.inMs + scene.durationMs > asset.durationMs + 50 && (
         <p className="notice">
-          Le fichier s’arrête avant la fin du plan : sa dernière image reste affichée.{" "}
+          Le fichier s’arrête avant la fin du plan : sa dernière image reste affichée.{" "}
           <button type="button" className="link" onClick={() => set({ durationMs: Math.max(300, asset.durationMs - scene.inMs) })}>
             Ajuster la durée
           </button>
@@ -76,6 +86,19 @@ function SceneSettings({ content, playback, scene: placed, onAddAfter, onDuplica
       )}
       {asset && <Select label="Cadrage" value={scene.fit} options={fitLabel} onChange={(fit) => set({ fit })} />}
       {asset?.hasAudio && <VolumeField label="Son du plan" value={scene.volume} onSave={(volume) => set({ volume })} />}
+      {asset?.hasAudio && <Button icon={Scissors} title="Le son devient un morceau à part, à couper, déplacer ou traiter" onClick={onDetach}>Détacher le son</Button>}
+      <TransitionSettings
+        placed={placed}
+        models={models}
+        asked={asked}
+        aspect={content.aspect}
+        onEverywhere={onEverywhere}
+        onPreview={() => {
+          playback.pause();
+          playback.seek(Math.max(0, placed.start - 500));
+          playback.playUntil(placed.start + scene.transitionMs + 400);
+        }}
+      />
       {asset?.hasAudio && scene.volume > 0 && <CaptionSettings content={content} asset={asset} onSeek={(at) => playback.seek(placed.start + at - scene.inMs)} />}
       <div className="buttons">
         <Button icon={Plus} onClick={onAddAfter}>Plan après</Button>
@@ -125,11 +148,31 @@ function CueSettings({ content, cue, cues, assets, total, playback, onDelete, on
         max={Math.max(0, file - SHORTEST_SOUND)}
         onSave={(inMs) => set({ inMs, ...(cue.repeat ? {} : { durationMs: Math.min(cue.durationMs, file - inMs) }) })}
       />
-      <Select label="Piste" value={cue.track} options={trackLabel} onChange={(track) => set({ track })} />
+      <Select label="Piste" value={cue.track} options={trackLabel} onChange={(track) => set({ track, lane: freeLane(cues.filter((c) => c.id !== cue.id), track, cue.startMs, cue.startMs + cue.durationMs) })} />
       <div className="buttons">
         <Button onClick={() => set({ startMs: Math.round(playback.time) })}>Placer au curseur</Button>
         <Button icon={Trash} variant="danger" onClick={onDelete}>Supprimer</Button>
       </div>
+    </>
+  );
+}
+
+function LaneSettings({ lane, content, cues, onLane, onClose }: Props & { lane: Lane }) {
+  const used = cues.filter((c) => c.track === lane.track && c.lane === lane.index).length;
+  const last = !content.lanes.some((l) => l.track === lane.track && l.index > lane.index) && !cues.some((c) => c.track === lane.track && c.lane > lane.index);
+  return (
+    <>
+      <header>
+        <h2>Piste {trackLabel[lane.track]} {lane.index + 1}</h2>
+        <IconButton label="Fermer" icon={X} onClick={onClose} />
+      </header>
+      <VolumeField label="Volume de la piste" value={lane.volume} onSave={(volume) => onLane(lane, { volume })} />
+      <label className="check">
+        <input type="checkbox" checked={lane.muted} onChange={(e) => onLane(lane, { muted: e.target.checked })} />
+        Couper le son de la piste
+      </label>
+      <p className="muted">{used === 0 ? "Aucun son sur cette piste. Glisse un fichier dessus pour en poser un." : `${used} son${used > 1 ? "s" : ""} sur cette piste. Tire un son vers le haut ou le bas pour le changer de piste.`}</p>
+      {lane.index > 0 && used === 0 && last && <Button icon={Trash} variant="danger" onClick={() => onLane(lane, null)}>Retirer la piste</Button>}
     </>
   );
 }
@@ -147,6 +190,8 @@ function Overview({ content, placed, cues, assets, playback }: Props) {
     <>
       <header><h2>Montage</h2></header>
       <Select label="Format de l’image" value={content.aspect} options={aspectLabel} onChange={(aspect) => patch(content.id, { aspect })} />
+      <SecondsField label="Fondu au noir à la fin (s)" value={content.endingMs} max={5_000} onSave={(endingMs) => void patch(content.id, { endingMs })} />
+      {assets.some((a) => a.captions.length > 0) && <CaptionLook content={content} />}
       {placed.length > 0 && (
         <p>
           {clock(production.covered)} d’images prêtes sur {clock(production.total)}.

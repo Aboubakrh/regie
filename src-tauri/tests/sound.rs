@@ -41,7 +41,11 @@ fn list(pc: &Pc, kind: Kind) -> Vec<Value> {
 /// Niveau moyen, en décibels, autour d'une fréquence et entre deux instants.
 fn level(path: &Path, from: f64, to: f64, freq: u32) -> f64 {
     let filter = format!("atrim={from}:{to},bandpass=f={freq}:w=60,volumedetect");
-    let out = Command::new("ffmpeg").args(["-hide_banner", "-i"]).arg(path).args(["-vn", "-af", &filter, "-f", "null", "-"]).output();
+    let out = Command::new("ffmpeg")
+        .args(["-hide_banner", "-i"])
+        .arg(path)
+        .args(["-vn", "-af", &filter, "-f", "null", "-"])
+        .output();
     let log = String::from_utf8_lossy(&out.unwrap().stderr).into_owned();
     let mean = log.split("mean_volume: ").nth(1).unwrap_or_else(|| panic!("{log}"));
     mean.split_whitespace().next().unwrap().parse().unwrap()
@@ -61,10 +65,15 @@ fn la_musique_baisse_sous_la_voix_se_repete_et_finit_en_fondu() {
     pc.studio.import(Some(&content), &phrases(&pc), "voix.wav").unwrap();
     let tune = make(pc.dir.path(), "musique.wav", &["-f", "lavfi", "-i", "sine=frequency=1500:duration=4"]);
     let music = pc.studio.import(Some(&content), &tune, "musique.wav").unwrap();
-    save(&pc, Kind::Cue, None, json!({
-        "title": "musique", "contentId": content, "assetId": music["id"], "track": "music",
-        "durationMs": 9_000, "volume": 0.8, "duck": 0.75, "repeat": true, "fadeOutMs": 2_000,
-    }));
+    save(
+        &pc,
+        Kind::Cue,
+        None,
+        json!({
+            "title": "musique", "contentId": content, "assetId": music["id"], "track": "music",
+            "durationMs": 9_000, "volume": 0.8, "duck": 0.75, "repeat": true, "fadeOutMs": 2_000,
+        }),
+    );
     assert_eq!(pc.studio.voice_spans(&content).unwrap(), vec![(0, 1_000), (3_000, 4_000)]);
 
     pc.studio.render(&content, true).unwrap();
@@ -90,7 +99,17 @@ fn le_traitement_nettoie_la_voix_sans_la_decaler() {
     let asset = pc.studio.import(Some(&content), &file, "voix.wav").unwrap();
     let hash = text(&asset, "hash");
     let source = pc.vault.path(&hash).unwrap();
-    let full = Treatment { noise: 60, warmth: 40, clarity: 40, compression: 50, sibilance: 30, room: 0, pitch: 2, leveled: true };
+    let full = Treatment {
+        noise: 60,
+        warmth: 40,
+        clarity: 40,
+        compression: 50,
+        sibilance: 30,
+        room: 0,
+        pitch: 2,
+        leveled: true,
+        loud: false,
+    };
     let treated = pc.studio.treated(&hash, &full).unwrap();
     assert_ne!(treated, source);
     assert_eq!(pc.studio.treated(&hash, &Treatment::default()).unwrap(), source, "sans réglage, l'original");

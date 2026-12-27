@@ -139,13 +139,24 @@ export class Painter {
   private table: WebGLTexture;
   private loaded: ArrayBuffer | null = null;
   private targets = new Map<string, Target>();
+  private glance: WebGLFramebuffer;
+  private point = new Uint8Array(4);
 
-  constructor(private canvas: HTMLCanvasElement) {
-    const gl = canvas.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false });
+  /** Le dessin se fait à l'écart. */
+  private canvas = document.createElement("canvas");
+  private screen: CanvasRenderingContext2D;
+
+  /** `shown` ne reçoit que des images finies : WebKit affiche parfois un canevas WebGL avant la fin de son dessin. */
+  constructor(private shown: HTMLCanvasElement) {
+    const screen = shown.getContext("2d");
+    if (!screen) throw new Error("Canevas absent");
+    this.screen = screen;
+    const gl = this.canvas.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false });
     if (!gl) throw new Error("WebGL2 absent");
     this.gl = gl;
     gl.bindVertexArray(gl.createVertexArray());
     this.programs = { frame: this.compile(FRAME), blur: this.compile(BLUR), finish: this.compile(FINISH) };
+    this.glance = gl.createFramebuffer();
     this.image = this.texture();
     // Une capture d'écran réduite reste lisible : la carte prépare des versions plus petites.
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
@@ -255,14 +266,17 @@ export class Painter {
     this.into(target, frame);
   }
 
-  draw(media: HTMLVideoElement | HTMLImageElement, scene: Scene) {
+  /** Faux si la vidéo n'a pas encore donné son image : l'ancienne reste affichée. */
+  draw(media: HTMLVideoElement | HTMLImageElement, scene: Scene): boolean {
     const gl = this.gl;
-    const { width: w, height: h } = this.canvas;
+    const { width: w, height: h } = this.shown;
+    if (this.canvas.width !== w || this.canvas.height !== h) Object.assign(this.canvas, { width: w, height: h });
     const { doses: d, view } = scene;
     const unit = Math.min(w, h) / 1080;
     gl.disable(gl.BLEND);
     this.bind(0, this.image);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, media);
+    if (media instanceof HTMLVideoElement && this.isEmpty()) return false;
     gl.generateMipmap(gl.TEXTURE_2D);
     if (scene.around === "blur") {
       const [sw, sh] = [Math.max(16, w >> 2), Math.max(16, h >> 2)];
@@ -304,6 +318,20 @@ export class Painter {
     const values = { unit, t: scene.time, withTable: scene.table ? 1 : 0, seed: Math.floor(scene.time * 30) % 997, glow, sharpen, rgb, glitch, flicker, vignette, grain, scan, flash, bars };
     for (const [name, value] of Object.entries(values)) gl.uniform1f(finish.at(name), value);
     this.into(null, finish);
+    // Sans cet envoi immédiat, WebKit garde chaque image en mémoire : plus de 300 Mo par seconde.
+    gl.flush();
+    this.screen.globalCompositeOperation = "copy";
+    this.screen.drawImage(this.canvas, 0, 0);
+    return true;
+  }
+
+  /** WebKit donne parfois une image vide pendant la lecture. Un point transparent la trahit. */
+  private isEmpty(): boolean {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.glance);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.image, 0);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.point);
+    return this.point[3] === 0;
   }
 
   /** Rend la mémoire tout de suite : le moteur web n'accepte que quelques dessins à la fois. */

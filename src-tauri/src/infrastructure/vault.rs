@@ -76,6 +76,16 @@ impl FileVault {
     }
 }
 
+/// Range un fichier vérifié sous son empreinte. Windows refuse de remplacer un
+/// fichier qu'un autre programme lit : s'il est déjà là, son contenu est le même.
+fn settle(from: &Path, to: &Path) -> Result<()> {
+    let Err(refused) = fs::rename(from, to) else { return Ok(()) };
+    let size = |path: &Path| fs::metadata(path).map(|m| m.len()).ok();
+    let same = size(to).is_some() && size(to) == size(from);
+    let _ = fs::remove_file(from);
+    if same { Ok(()) } else { Err(failed(refused)) }
+}
+
 impl MediaVault for FileVault {
     fn store(&self, source: &Path) -> Result<Stored> {
         let temporary = self.temporary(&Uuid::now_v7().to_string());
@@ -84,7 +94,7 @@ impl MediaVault for FileVault {
         drop(copy);
         match stored {
             Ok(stored) => {
-                fs::rename(&temporary, self.file(&stored.hash)).map_err(failed)?;
+                settle(&temporary, &self.file(&stored.hash))?;
                 Ok(stored)
             }
             Err(e) => {
@@ -159,7 +169,7 @@ impl MediaVault for FileVault {
             let _ = fs::remove_file(&partial);
             return Err(Error::File("fichier reçu abîmé, il sera redemandé".into()));
         }
-        fs::rename(partial, self.file(hash)).map_err(failed)
+        settle(&partial, &self.file(hash))
     }
 
     fn preview(&self, hash: &str, preview: Preview) -> PathBuf {
@@ -196,6 +206,47 @@ impl MediaVault for FileVault {
         made.sort_unstable_by(|a, b| b.cmp(a));
         for (_, path) in made.into_iter().skip(TREATED_KEPT) {
             let _ = fs::remove_file(path);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Empêche de remplacer le fichier, comme un lecteur vidéo ouvert sous Windows.
+    #[cfg(windows)]
+    fn hold(path: &Path) -> File {
+        use std::os::windows::fs::OpenOptionsExt;
+        OpenOptions::new().read(true).share_mode(1).open(path).unwrap()
+    }
+
+    #[cfg(unix)]
+    fn hold(path: &Path) -> File {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path.parent().unwrap(), fs::Permissions::from_mode(0o555)).unwrap();
+        File::open(path).unwrap()
+    }
+
+    #[test]
+    fn un_fichier_deja_range_et_en_cours_de_lecture_ne_bloque_pas() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = FileVault::open(dir.path().join("medias")).unwrap();
+        let source = dir.path().join("son.mp3");
+        fs::write(&source, "le même son").unwrap();
+        let first = vault.store(&source).unwrap();
+        let reader = hold(&vault.path(&first.hash).unwrap());
+        assert_eq!(vault.store(&source).map(|s| s.hash).unwrap(), first.hash);
+        fs::write(&source, "un autre son").unwrap();
+        if cfg!(unix) {
+            assert!(vault.store(&source).is_err());
+        }
+        assert_eq!(fs::read_dir(dir.path().join("medias/temporaire")).unwrap().count(), 0);
+        drop(reader);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(dir.path().join("medias/fichiers"), fs::Permissions::from_mode(0o755)).unwrap();
         }
     }
 }

@@ -36,8 +36,29 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 
 const ROUTINE_PERIOD: Duration = Duration::from_secs(15 * 60);
 
+/// Le décodeur NVIDIA de WebKit perd de la mémoire à chaque image et réveille la carte pour rien :
+/// les versions légères du montage se lisent sans peine avec le processeur. Leurs images passent alors
+/// par la mémoire ordinaire, sinon WebKit donne une image noire aux dessins WebGL.
+#[cfg(target_os = "linux")]
+fn choose_decoders() {
+    const RANKS: &str = "GST_PLUGIN_FEATURE_RANK";
+    const SHARED: &str = "WEBKIT_GST_DMABUF_SINK_DISABLED";
+    let off = ["h264", "h265", "av1", "vp8", "vp9", "jpeg", "mpeg2video", "mpeg4video", "mpegvideo"].map(|c| format!("nv{c}dec:0")).join(",");
+    // Les réglages de l'utilisateur, placés après, restent prioritaires.
+    let ranks = std::env::var(RANKS).map_or(off.clone(), |own| format!("{off},{own}"));
+    // SAFETY: appelé en premier, avant tout autre fil d'exécution.
+    unsafe {
+        std::env::set_var(RANKS, ranks);
+        if std::env::var_os(SHARED).is_none() {
+            std::env::set_var(SHARED, "1");
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    choose_decoders();
     let mut builder = tauri::Builder::default();
     // Deux instances de test ont chacune leur dossier de données.
     if std::env::var_os("REGIE_DATA_DIR").is_none() {

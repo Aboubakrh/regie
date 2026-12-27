@@ -113,6 +113,7 @@ export function useFollow(
     const media = ref.current;
     if (!media || !enabled) return;
     media.playbackRate = speed;
+    let jumped = -Infinity;
     const follow = () => {
       const at = wanted.current(playback.time);
       if (media.playbackRate !== speed) media.playbackRate = speed;
@@ -123,7 +124,12 @@ export function useFollow(
       const seconds = Math.min(at / 1000, Math.max(0, (media.duration || 0) - 0.04));
       const drift = Math.abs(media.currentTime - seconds);
       // En lecture, un petit écart est inaudible ; un saut, lui, s'entend.
-      if (drift > (playing ? 0.25 * Math.max(1, speed) : 0.02) && !media.seeking) media.currentTime = seconds;
+      // Recaler coûte cher : un PC en retard n'y arriverait jamais s'il recommençait sans cesse.
+      const patient = playing && drift < 1.5 * Math.max(1, speed) && performance.now() - jumped < 2000;
+      if (drift > (playing ? 0.25 * Math.max(1, speed) : 0.02) && !media.seeking && !patient) {
+        jumped = performance.now();
+        media.currentTime = seconds;
+      }
       const finished = at / 1000 >= (media.duration || 0) - 0.04;
       if (playing && media.paused && !finished) void media.play().catch(() => {});
       if ((!playing || finished) && !media.paused) media.pause();

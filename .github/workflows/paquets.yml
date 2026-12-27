@@ -31,7 +31,7 @@ jobs:
           "$outils/adb.exe" version
       - run: npm ci
       - run: npm run build
-      - run: cargo test --manifest-path src-tauri/Cargo.toml
+      - run: cargo test --no-fail-fast --manifest-path src-tauri/Cargo.toml
       - run: npx tauri build --bundles nsis --config src-tauri/outils-inclus.json
       - uses: actions/upload-artifact@v4
         with:

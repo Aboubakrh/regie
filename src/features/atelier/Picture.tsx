@@ -87,7 +87,9 @@ export function Picture({ asset, urls, playback, look, fit, framing = [], key_ =
     const element = media.current;
     if (!element || size.w === 0) return;
     const natural = (): Size => ({ w: element.videoWidth || element.naturalWidth || asset.width, h: element.videoHeight || element.naturalHeight || asset.height });
+    let retry = 0;
     const paint = () => {
+      window.clearTimeout(retry);
       const source = natural();
       if (!source.w || !source.h) return;
       const at = since(playback.time);
@@ -99,7 +101,12 @@ export function Picture({ asset, urls, playback, look, fit, framing = [], key_ =
       }
       if (film ? element.readyState < 2 : !element.complete) return;
       try {
-        painter.current.draw(element, { view, around: layered ? "none" : fit === "blur" ? "blur" : "plain", doses, table: table ?? null, key: key_, time: Math.max(0, at) / 1000 });
+        const done = painter.current.draw(element, { view, around: layered ? "none" : fit === "blur" ? "blur" : "plain", doses, table: table ?? null, key: key_, time: Math.max(0, at) / 1000 });
+        if (!done) {
+          // En lecture, l'image suivante arrive toute seule.
+          if (!playback.playing) retry = window.setTimeout(paint, 60);
+          return;
+        }
       } catch (e) {
         console.warn(e);
         return setFailed(true);
@@ -108,10 +115,18 @@ export function Picture({ asset, urls, playback, look, fit, framing = [], key_ =
     };
     repaint.current = paint;
     paint();
-    const stop = playback.subscribe(paint);
+    // Pendant la lecture, 30 dessins par seconde suffisent.
+    let last = performance.now();
+    const stop = playback.subscribe(() => {
+      const now = performance.now();
+      if (painter.current && playback.playing && now - last < 28) return;
+      last = now;
+      paint();
+    });
     const events = ["load", "loadeddata", "seeked"];
     events.forEach((name) => element.addEventListener(name, paint));
     return () => {
+      window.clearTimeout(retry);
       stop();
       events.forEach((name) => element.removeEventListener(name, paint));
     };

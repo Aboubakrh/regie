@@ -5,3 +5,5 @@ pub mod jobs;
 pub mod studio;
 pub mod transfers;
 pub mod preferences;
+pub mod recording;
+pub mod wav;

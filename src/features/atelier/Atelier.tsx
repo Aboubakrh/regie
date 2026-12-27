@@ -1,21 +1,28 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { FilmStrip, Plus, Scissors } from "@phosphor-icons/react";
 import { gateway } from "../../data/gateway";
-import { useJobs, useMediaUrls, useRecords, useSave } from "../../data/hooks";
+import { useJobs, useMediaUrls, useRecords, useRemove, useSave, useVoiceSpans } from "../../data/hooks";
 import { guessTrack, isPicture, placeScenes, positionBefore, totalDuration } from "../../domain/timeline";
 import type { Asset, Content, Cue, Patch, Scene, Track } from "../../domain/types";
 import { Button } from "../../ui/controls";
+import { Splitter, usePanel } from "../../ui/panels";
 import { Empty, LoadError, Skeleton, useToast } from "../../ui/feedback";
 import { usePatch } from "../usePatch";
 import { useUndoableRemove } from "../useUndoableRemove";
 import { Inspector } from "./Inspector";
 import { LibraryPanel } from "./LibraryPanel";
+import { MusicDialog } from "./MusicDialog";
 import { usePlayback } from "./playback";
 import { FileViewer, RenderStage, Stage } from "./Stage";
 import { Timeline, type Selection } from "./Timeline";
 import { useImport } from "./useImport";
 
-export function Atelier({ content }: { content: Content }) {
+interface Props {
+  content: Content;
+  onRecord: () => void;
+}
+
+export function Atelier({ content, onRecord }: Props) {
   const scenes = useRecords("scene");
   const cueRecords = useRecords("cue");
   const assetRecords = useRecords("asset");
@@ -32,7 +39,7 @@ export function Atelier({ content }: { content: Content }) {
       </div>
     );
   }
-  return <Workshop content={content} data={{ scenes: scenes.data, cues: cueRecords.data, assets: assetRecords.data }} />;
+  return <Workshop content={content} onRecord={onRecord} data={{ scenes: scenes.data, cues: cueRecords.data, assets: assetRecords.data }} />;
 }
 
 interface Data {
@@ -48,16 +55,19 @@ function montageOf(content: Content, data: Data) {
   return { placed, cues, assets, total: totalDuration(placed, cues) };
 }
 
-function Workshop({ content, data }: { content: Content; data: Data }) {
+function Workshop({ content, data, onRecord }: Props & { data: Data }) {
   const { placed, cues, assets, total } = montageOf(content, data);
   const urls = useMediaUrls();
   const jobs = useJobs().filter((j) => j.contentId === content.id);
   const playback = usePlayback(total);
   const toast = useToast();
   const [selection, setSelection] = useState<Selection>(null);
+  const [composing, setComposing] = useState(false);
   const [viewing, setViewing] = useState<string | null>(null);
   const [renderHidden, setRenderHidden] = useState(false);
   const importer = useImport(content.id, urls);
+  const voice = useVoiceSpans(content.id, cues);
+  const [library, inspector, timeline] = [usePanel("library"), usePanel("inspector"), usePanel("timeline")];
 
   const saveScene = useSave("scene");
   const saveCue = useSave("cue");
@@ -65,6 +75,7 @@ function Workshop({ content, data }: { content: Content; data: Data }) {
   const patchCue = usePatch("cue");
   const removeScene = useUndoableRemove("scene");
   const removeCue = useUndoableRemove("cue");
+  const soundCues = useRemove("cue");
 
   const report = (e: unknown) => toast({ text: String(e), tone: "error" });
   const scene = selection?.type === "scene" ? placed.find((p) => p.scene.id === selection.id) : undefined;
@@ -108,25 +119,60 @@ function Workshop({ content, data }: { content: Content; data: Data }) {
     if (!isPicture(asset)) return toast({ text: "Un plan attend une vidéo ou une image. Pose les sons sur les pistes du bas.", tone: "error" });
     patchScene(sceneId, pictureOf(asset, target.scene.narration !== ""));
   };
-  const addCue = (assetId: string, track: Track, startMs: number) => {
-    const asset = assets.find((a) => a.id === assetId);
-    if (!asset?.hasAudio) return toast({ text: "Ce fichier n’a pas de son", tone: "error" });
-    void saveCue
+  const addCue = (assetId: string, track: Track, startMs: number, made?: Asset) => {
+    // Une musique tout juste composée n'est pas encore dans la liste.
+    const asset = made ?? assets.find((a) => a.id === assetId);
+    if (!asset?.hasAudio) return void toast({ text: "Ce fichier n’a pas de son", tone: "error" });
+    return saveCue
       .mutateAsync({
         id: null,
-        patch: { title: asset.title, contentId: content.id, assetId, track, startMs, durationMs: asset.durationMs, volume: track === "music" ? 0.25 : 1 },
+        patch: { title: asset.title, contentId: content.id, assetId, track, startMs, durationMs: asset.durationMs, ...(track === "music" ? underVoice(asset, startMs, total) : {}) },
       })
-      .then((created) => setSelection({ type: "cue", id: created.id }), report);
+      .then((created) => {
+        setSelection({ type: "cue", id: created.id });
+        return created.id;
+      }, report);
+  };
+  /** Deux musiques ensemble ne s'écoutent pas : la nouvelle prend la place de l'ancienne. */
+  const addMusic = async (asset: Asset) => {
+    const former = cues.filter((c) => c.track === "music");
+    const added = await addCue(asset.id, "music", 0, asset);
+    if (!added || former.length === 0) return;
+    const swap = (out: string[], back: string[]) =>
+      void Promise.all([...out.map((id) => soundCues.remove.mutateAsync(id)), ...back.map((id) => soundCues.restore.mutateAsync(id))]).catch(report);
+    const old = former.map((c) => c.id);
+    swap(old, []);
+    toast({ text: "La musique précédente a été remplacée", action: { label: "Annuler", run: () => swap([added], old) } });
   };
   /** Le bouton « Utiliser » choisit la place la plus naturelle. */
   const use = (asset: Asset) => {
     if (asset.category === "audio") {
       const track = guessTrack(asset.title, cues);
-      return addCue(asset.id, track, track === "sfx" ? Math.round(playback.time) : 0);
+      return void addCue(asset.id, track, track === "sfx" ? Math.round(playback.time) : 0);
     }
     const target = scene ?? placed.find((p) => !p.asset);
     if (target) assign(target.scene.id, asset.id);
     else void addScene(placed.length, pictureOf(asset, false));
+  };
+  /** Le morceau de droite devient un nouvel élément, réglé comme l'original. */
+  const split = () => {
+    const time = Math.round(playback.time);
+    if (scene) {
+      const at = time - scene.start;
+      if (at < 300 || scene.end - time < 300) return toast({ text: "Place d’abord le curseur à l’intérieur du plan choisi" });
+      const { id: _id, createdAt: _date, position: _position, ...copy } = scene.scene;
+      patchScene(scene.scene.id, { durationMs: at });
+      void addScene(scene.number, { ...copy, narration: "", inMs: copy.inMs + (scene.asset?.category === "video" ? at : 0), durationMs: copy.durationMs - at });
+    } else if (cue) {
+      const at = time - cue.startMs;
+      if (at < 300 || cue.durationMs - at < 300) return toast({ text: "Place d’abord le curseur à l’intérieur du son choisi" });
+      if (cue.repeat) return toast({ text: "Un son répété ne se coupe pas. Décoche « Répéter » d’abord." });
+      const { id: _id, createdAt: _date, ...copy } = cue;
+      patchCue(cue.id, { durationMs: at, fadeOutMs: 0 });
+      void saveCue
+        .mutateAsync({ id: null, patch: { ...copy, startMs: time, inMs: cue.inMs + at, durationMs: cue.durationMs - at, fadeInMs: 0 } })
+        .then((created) => setSelection({ type: "cue", id: created.id }), report);
+    }
   };
   const deleteSelection = () => {
     if (scene) removeScene(scene.scene.id, `Plan ${scene.number}`);
@@ -137,12 +183,14 @@ function Workshop({ content, data }: { content: Content; data: Data }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
-      if (target.closest("input, textarea, select, dialog, video, audio")) return;
+      if (target.closest("input, textarea, select, dialog, video, audio, [role=separator]")) return;
       if (e.key === " ") {
         // Sur un bouton, Espace garde son rôle, sauf dans la ligne de temps.
         if (target.closest("button") && !target.closest(".timeline")) return;
         e.preventDefault();
         playback.toggle();
+      } else if (e.key.toLowerCase() === "s" && !e.ctrlKey && !e.metaKey) {
+        split();
       } else if (e.key === "Delete" || e.key === "Backspace") {
         if (selection) deleteSelection();
       } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -155,21 +203,43 @@ function Workshop({ content, data }: { content: Content; data: Data }) {
   });
 
   return (
-    <div className={`atelier ${importer.over ? "receiving" : ""}`} {...importer.dropZone}>
-      <LibraryPanel
+    <div
+      className={`atelier ${importer.over ? "receiving" : ""}`}
+      style={{ "--library": `${library.open ? library.size : 0}px`, "--inspector": `${inspector.open ? inspector.size : 0}px`, "--timeline": `${timeline.size}px` } as CSSProperties}
+      {...importer.dropZone}
+    >
+      {composing && (
+        <MusicDialog
+          contentId={content.id}
+          total={total}
+          urls={urls}
+          onUse={(asset) => void addMusic(asset)}
+          onClose={() => setComposing(false)}
+        />
+      )}
+      {library.open && <LibraryPanel
         content={content}
         assets={assets}
         used={new Set([...placed.map((p) => p.scene.assetId), ...cues.map((c) => c.assetId)])}
         jobs={jobs}
         uploads={importer.uploads}
         urls={urls}
+        onRecord={() => {
+          playback.pause();
+          onRecord();
+        }}
+        onCompose={() => {
+          playback.pause();
+          setComposing(true);
+        }}
         onImport={() => void importer.choose()}
         onUse={use}
         onView={(asset) => {
           playback.pause();
           setViewing(asset.id);
         }}
-      />
+      />}
+      {library.open && <Splitter panel="library" />}
       {render && !renderHidden ? (
         <RenderStage job={render} aspect={content.aspect} urls={urls} onHide={() => setRenderHidden(true)} />
       ) : viewed ? (
@@ -177,15 +247,17 @@ function Workshop({ content, data }: { content: Content; data: Data }) {
       ) : placed.length === 0 ? (
         <NoScenes content={content} onAdd={() => void addScene(0)} />
       ) : (
-        <Stage aspect={content.aspect} placed={placed} cues={cues} assets={assets} urls={urls} playback={playback} />
+        <Stage aspect={content.aspect} placed={placed} cues={cues} assets={assets} voice={voice} urls={urls} playback={playback} />
       )}
-      <Inspector
+      {inspector.open && <Splitter panel="inspector" />}
+      {inspector.open && <Inspector
         content={content}
         scene={scene}
         cue={cue}
         placed={placed}
         cues={cues}
         assets={assets}
+        total={total}
         playback={playback}
         onAddAfter={() => scene && void addScene(scene.number)}
         onDuplicate={() => {
@@ -195,7 +267,8 @@ function Workshop({ content, data }: { content: Content; data: Data }) {
         }}
         onDelete={deleteSelection}
         onClose={() => setSelection(null)}
-      />
+      />}
+      <Splitter panel="timeline" />
       <Timeline
         placed={placed}
         cues={cues}
@@ -220,10 +293,19 @@ function Workshop({ content, data }: { content: Content; data: Data }) {
           if (asset && isPicture(asset)) void addScene(placed.length, pictureOf(asset, false));
         }}
         onAddCue={addCue}
-        onMoveCue={(id, startMs) => patchCue(id, { startMs })}
+        onChangeCue={patchCue}
+        onSplit={split}
+        voice={voice}
       />
     </div>
   );
+}
+
+/** Une musique accompagne : discrète, sous la voix, jusqu'à la fin de la vidéo. */
+function underVoice(asset: Asset, startMs: number, total: number): Patch<"cue"> {
+  const left = total - startMs;
+  const durationMs = left > 1000 ? left : asset.durationMs;
+  return { volume: 0.35, duck: 0.6, fadeInMs: 0, fadeOutMs: 1500, durationMs, repeat: durationMs > asset.durationMs };
 }
 
 function NoScenes({ content, onAdd }: { content: Content; onAdd: () => void }) {

@@ -1,7 +1,7 @@
 use std::{
     fs::File,
     path::{Path, PathBuf},
-    sync::atomic::AtomicBool,
+    sync::{Arc, atomic::AtomicBool},
 };
 
 use serde::{Deserialize, Serialize};
@@ -14,6 +14,7 @@ use crate::domain::{
     peer::{Device, Peer},
     record::Record,
     transfer::{Entry, Transfer},
+    voice::{Span, Treatment},
 };
 
 /// Modifications à transmettre et position atteinte dans le journal.
@@ -87,6 +88,10 @@ pub trait MediaVault: Send + Sync {
     fn accept_partial(&self, hash: &str) -> Result<()>;
 
     fn preview(&self, hash: &str, preview: Preview) -> PathBuf;
+    /// Voix traitée, nommée d'après ses réglages.
+    fn treated(&self, hash: &str, key: &str) -> PathBuf;
+    /// Ne garde que les derniers essais de réglage d'un fichier.
+    fn trim_treated(&self, hash: &str);
 }
 
 pub struct Stored {
@@ -120,6 +125,9 @@ pub trait MediaTools: Send + Sync {
     fn proxy(&self, source: &Path, duration_ms: u64, target: &Path, progress: OnProgress) -> Result<()>;
     /// Niveaux sonores de 0 à 255, `WAVE_RATE` par seconde.
     fn waveform(&self, source: &Path, target: &Path) -> Result<()>;
+    fn treat(&self, source: &Path, treatment: &Treatment, target: &Path) -> Result<()>;
+    /// Ne garde que ces passages, mis bout à bout.
+    fn keep(&self, source: &Path, spans: &[Span], target: &Path) -> Result<()>;
     /// `live` reçoit l'image en cours d'assemblage.
     fn render(
         &self,
@@ -132,6 +140,22 @@ pub trait MediaTools: Send + Sync {
 }
 
 pub const WAVE_RATE: usize = 25;
+pub const MIC_RATE: u32 = 48_000;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Input {
+    pub id: String,
+    pub name: String,
+}
+
+pub type OnSamples<'a> = &'a mut dyn FnMut(&[i16]) -> Result<()>;
+
+pub trait Microphone: Send + Sync {
+    /// Le micro par défaut vient en premier.
+    fn inputs(&self) -> Result<Vec<Input>>;
+    /// Transmet le son en mono jusqu'à ce que `stop` passe à vrai.
+    fn listen(&self, input: &str, stop: &Arc<AtomicBool>, heard: OnSamples) -> Result<()>;
+}
 
 /// Fichier attendu, et octets déjà reçus.
 #[derive(Debug, Clone, Serialize, Deserialize)]

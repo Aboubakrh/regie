@@ -16,6 +16,7 @@ use crate::{
 };
 
 const TRASH_LIFETIME: Duration = Duration::from_secs(30 * 24 * 3600);
+const TREATED_KEPT: usize = 4;
 const BUFFER: usize = 1024 * 1024;
 
 pub struct FileVault {
@@ -169,5 +170,24 @@ impl MediaVault for FileVault {
         };
         let name = if is_hash(hash) { hash } else { "invalide" };
         self.root.join("apercus").join(format!("{name}.{ext}"))
+    }
+
+    fn treated(&self, hash: &str, key: &str) -> PathBuf {
+        let safe = is_hash(hash) && !key.is_empty() && key.bytes().all(|b| b.is_ascii_digit() || b == b'-');
+        let name = if safe { format!("{hash}.{key}") } else { "invalide".into() };
+        self.root.join("apercus").join(format!("{name}.wav"))
+    }
+
+    fn trim_treated(&self, hash: &str) {
+        let Ok(entries) = fs::read_dir(self.root.join("apercus")) else { return };
+        let mut made: Vec<_> = entries
+            .flatten()
+            .filter(|e| e.file_name().to_str().is_some_and(|n| n.starts_with(hash) && n.ends_with(".wav")))
+            .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+            .collect();
+        made.sort_unstable_by(|a, b| b.cmp(a));
+        for (_, path) in made.into_iter().skip(TREATED_KEPT) {
+            let _ = fs::remove_file(path);
+        }
     }
 }

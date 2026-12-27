@@ -1,4 +1,5 @@
-import { ArrowLeft, Copy, FilmSlate, FilmStrip, Plus, Trash } from "@phosphor-icons/react";
+import { useState, type CSSProperties } from "react";
+import { ArrowLeft, BookOpen, Copy, FilmSlate, FilmStrip, Plus, Trash } from "@phosphor-icons/react";
 import { gateway } from "../../data/gateway";
 import { useJobs, useRecords, useSave, useScriptStats } from "../../data/hooks";
 import { DERIVATIONS, STATUSES, formatLabel, platformLabel, statusLabel, styleLabel } from "../../domain/labels";
@@ -6,7 +7,9 @@ import type { Content, Status } from "../../domain/types";
 import { Button, DraftArea, IconButton, Select, Tabs } from "../../ui/controls";
 import { DateInput } from "../../ui/DateInput";
 import { Empty, LoadError, SkeletonRows, useToast } from "../../ui/feedback";
+import { PanelToggle, Splitter, usePanel } from "../../ui/panels";
 import { Atelier } from "../atelier/Atelier";
+import { Reader } from "../reader/Reader";
 import { usePatch } from "../usePatch";
 import { useUndoableRemove } from "../useUndoableRemove";
 
@@ -24,6 +27,8 @@ interface Props {
 export function ContentEditor({ id, tab, onTab, onOpen, onBack }: Props) {
   const { data, isError, error, refetch } = useRecords("content");
   const scriptStats = useScriptStats();
+  const [reading, setReading] = useState<"read" | "record" | null>(null);
+  const details = usePanel("details");
   const patch = usePatch("content");
   const remove = useUndoableRemove("content");
   const content = data?.find((c) => c.id === id);
@@ -56,6 +61,9 @@ export function ContentEditor({ id, tab, onTab, onOpen, onBack }: Props) {
         <h1>{content.title}</h1>
         {isVideo && <Tabs label="Partie du contenu" value={tab} options={TABS} onChange={onTab} />}
         <div className="end">
+          {inAtelier && <PanelToggle panel="library" />}
+          <PanelToggle panel={inAtelier ? "inspector" : "details"} />
+          <Button icon={BookOpen} title="Lire le script en plein écran, ou l’enregistrer" aria-label="Lire" onClick={() => setReading("read")}><span className="wide-only">Lire</span></Button>
           {inAtelier ? <RenderButtons contentId={id} /> : <CopyCaption content={content} />}
           <IconButton
             label="Supprimer"
@@ -67,8 +75,8 @@ export function ContentEditor({ id, tab, onTab, onOpen, onBack }: Props) {
           />
         </div>
       </header>
-      {inAtelier ? <Atelier content={content} /> : (
-      <div className="editor">
+      {inAtelier ? <Atelier content={content} onRecord={() => setReading("record")} /> : (
+      <div className="editor" style={{ "--details": `${details.open ? details.size : 0}px` } as CSSProperties}>
         <div className="editor-main">
           <DraftArea label="Titre" singleLine value={content.title} onSave={setTitle} />
           <DraftArea label="Accroche" singleLine value={content.hook} placeholder="La première phrase, celle qui arrête le pouce" onSave={(hook) => set({ hook })} />
@@ -86,16 +94,18 @@ export function ContentEditor({ id, tab, onTab, onOpen, onBack }: Props) {
           <DraftArea label="Hashtags" singleLine value={content.hashtags} placeholder="#programmation #dev" onSave={(hashtags) => set({ hashtags })} />
           <DraftArea label="Notes" value={content.notes} style={{ minHeight: 60 }} onSave={(notes) => set({ notes })} />
         </div>
-        <aside className="editor-side">
+        {details.open && <Splitter panel="details" />}
+        {details.open && <aside className="editor-side">
           <Stages value={content.status} onChange={(status) => set({ status })} />
           <DateInput label="Date prévue" value={content.scheduledFor} onChange={(scheduledFor) => set({ scheduledFor })} />
           <Select label="Plateforme" value={content.platform} options={platformLabel} onChange={(platform) => set({ platform })} />
           <Select label="Format" value={content.format} options={formatLabel} onChange={(format) => set({ format })} />
           <Select label="Style visuel" value={content.style} options={styleLabel} onChange={(style) => set({ style })} />
           <Versions content={content} all={data!} onOpen={onOpen} />
-        </aside>
+        </aside>}
       </div>
       )}
+      {reading && <Reader content={content} recording={reading === "record"} onClose={() => setReading(null)} />}
     </>
   );
 }

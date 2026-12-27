@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { getVersion } from "@tauri-apps/api/app";
-import type { Device, EntityMap, Job, Kind, Library, Patch, Settings, SyncStatus, Transfer } from "../domain/types";
+import type { Asset, Device, EntityMap, Job, Kind, Library, Patch, Recipe, Settings, Span, SyncStatus, Transfer, Treatment, VoiceLevel } from "../domain/types";
 
 export const gateway = {
   list: <K extends Kind>(kind: K) => invoke<EntityMap[K][]>("list_records", { kind }),
@@ -22,6 +22,22 @@ export const gateway = {
   importFiles: (contentId: string, paths: string[]) => invoke<string[]>("import_files", { contentId, paths }),
   splitScript: (contentId: string) => invoke<number>("split_script", { contentId }),
   fitToVoice: (contentId: string) => invoke<void>("fit_to_voice", { contentId }),
+  voiceSpans: (contentId: string) => invoke<Span[]>("voice_spans", { contentId }),
+  /** Fabrique la voix traitée si besoin, et renvoie son nom auprès du lecteur. */
+  treatVoice: (hash: string, treatment: Treatment) => invoke<string>("treat_voice", { hash, treatment }),
+  /** Renvoie la durée gagnée. */
+  cutSilences: (cueId: string) => invoke<number>("cut_silences", { cueId }),
+  composeMusic: (contentId: string, recipe: Recipe) => invoke<Asset>("compose_music", { contentId, recipe }),
+
+  microphones: () => invoke<Device[]>("list_microphones"),
+  openMicrophone: (contentId: string, input: string) => invoke<void>("open_microphone", { contentId, input }),
+  closeMicrophone: () => invoke<void>("close_microphone"),
+  recordVoice: () => invoke<void>("record_voice"),
+  pauseVoice: () => invoke<void>("pause_voice"),
+  finishVoice: () => invoke<Asset | null>("finish_voice"),
+  discardVoice: () => invoke<void>("discard_voice"),
+  onVoiceLevel: (run: (level: VoiceLevel) => void) => listen<VoiceLevel>("voice-level", (e) => run(e.payload)),
+
   render: (contentId: string, draft: boolean) => invoke<void>("render", { contentId, draft }),
   cancelRender: (contentId: string) => invoke<void>("cancel_render", { contentId }),
   openFolder: (contentId: string, withFiles: boolean) => invoke<void>("open_folder", { contentId, withFiles }),

@@ -3,6 +3,7 @@ pub mod discovery;
 pub mod ffmpeg;
 pub mod inbox;
 pub mod media_server;
+pub mod microphone;
 pub mod secure_channel;
 pub mod sqlite;
 pub mod sync_engine;

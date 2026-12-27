@@ -20,6 +20,7 @@ import { relativeTime } from "../domain/dates";
 import type { Section, SyncStatus } from "../domain/types";
 import { jobLabel, sectionLabel } from "../domain/labels";
 import { Progress } from "../ui/controls";
+import { PanelToggle } from "../ui/panels";
 import { setPreferences, usePreferences, type Theme } from "../ui/preferences";
 
 const ITEMS: [Section, Icon][] = [
@@ -52,7 +53,7 @@ function syncSummary(status: SyncStatus | undefined): string {
   return last ? `Hors ligne, à jour ${relativeTime(last)}` : "Autre PC injoignable";
 }
 
-export function Sidebar({ section, onChange }: { section: Section; onChange: (s: Section) => void }) {
+export function Sidebar({ section, onChange, narrow }: { section: Section; onChange: (s: Section) => void; narrow: boolean }) {
   const { theme } = usePreferences();
   const { data } = useSyncStatus();
   const jobs = useJobs();
@@ -62,7 +63,10 @@ export function Sidebar({ section, onChange }: { section: Section; onChange: (s:
   const current = THEMES[theme];
   return (
     <nav className="sidebar" aria-label="Navigation principale">
-      <div className="brand">Régie</div>
+      <div className="brand">
+        <span className="nav-label">Régie</span>
+        {!narrow && <PanelToggle panel="menu" />}
+      </div>
       <div className="nav">
         {ITEMS.map(([id, Glyph]) => (
           <button

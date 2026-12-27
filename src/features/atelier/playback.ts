@@ -5,6 +5,8 @@ export class Playback {
   time = 0;
   playing = false;
   total = 0;
+  /** Fait entendre la voix sans son traitement, pour comparer. */
+  original = false;
   /** Faux pendant qu'une vidéo se charge : l'horloge l'attend. */
   isReady: () => boolean = () => true;
   private listeners = new Set<() => void>();
@@ -18,6 +20,11 @@ export class Playback {
 
   private emit() {
     this.listeners.forEach((run) => run());
+  }
+
+  compare(original: boolean) {
+    this.original = original;
+    this.emit();
   }
 
   seek(time: number) {

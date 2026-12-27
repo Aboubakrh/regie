@@ -14,12 +14,21 @@ use super::background;
 use crate::{
     application::{
         jobs::Job,
+        ports::Input,
         preferences::Preferences,
+        recording::Recordings,
         studio::{Library, Studio},
         transfers::{TransferView, Transfers},
         workspace::Workspace,
     },
-    domain::{entity::Kind, error::{Error, Result}, peer::Device, settings::Settings},
+    domain::{
+        entity::Kind,
+        error::{Error, Result},
+        music::Recipe,
+        peer::Device,
+        settings::Settings,
+        voice::{Span, Treatment},
+    },
     infrastructure::{
         media_server::MediaServer,
         sync_engine::{SyncEngine, SyncStatus},
@@ -28,6 +37,7 @@ use crate::{
 
 type Engine<'a> = State<'a, Arc<SyncEngine>>;
 type Atelier<'a> = State<'a, Arc<Studio>>;
+type Voice<'a> = State<'a, Arc<Recordings>>;
 type Courier<'a> = State<'a, Arc<Transfers>>;
 
 #[tauri::command(async)]
@@ -138,6 +148,63 @@ pub fn split_script(studio: Atelier, content_id: String) -> Result<usize> {
 #[tauri::command(async)]
 pub fn fit_to_voice(studio: Atelier, content_id: String) -> Result<()> {
     studio.fit_to_voice(&content_id)
+}
+
+#[tauri::command(async)]
+pub fn voice_spans(studio: Atelier, content_id: String) -> Result<Vec<Span>> {
+    studio.voice_spans(&content_id)
+}
+
+/// Prépare la voix traitée et renvoie son adresse auprès du lecteur.
+#[tauri::command(async)]
+pub fn treat_voice(studio: Atelier, hash: String, treatment: Treatment) -> Result<String> {
+    studio.treated(&hash, &treatment)?;
+    Ok(format!("{hash}.{}", treatment.key()))
+}
+
+#[tauri::command(async)]
+pub fn cut_silences(studio: Atelier, cue_id: String) -> Result<u64> {
+    studio.cut_silences(&cue_id)
+}
+
+#[tauri::command(async)]
+pub fn compose_music(studio: Atelier, content_id: String, recipe: Recipe) -> Result<Value> {
+    studio.compose(&content_id, &recipe)
+}
+
+#[tauri::command(async)]
+pub fn list_microphones(recordings: Voice) -> Result<Vec<Input>> {
+    recordings.inputs()
+}
+
+#[tauri::command(async)]
+pub fn open_microphone(recordings: Voice, content_id: String, input: String) -> Result<()> {
+    recordings.open(&content_id, &input)
+}
+
+#[tauri::command(async)]
+pub fn close_microphone(recordings: Voice) -> Result<()> {
+    recordings.close()
+}
+
+#[tauri::command(async)]
+pub fn record_voice(recordings: Voice) -> Result<()> {
+    recordings.record()
+}
+
+#[tauri::command(async)]
+pub fn pause_voice(recordings: Voice) {
+    recordings.pause();
+}
+
+#[tauri::command(async)]
+pub fn finish_voice(recordings: Voice) -> Result<Option<Value>> {
+    recordings.finish()
+}
+
+#[tauri::command(async)]
+pub fn discard_voice(recordings: Voice) {
+    recordings.discard();
 }
 
 #[tauri::command(async)]

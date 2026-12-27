@@ -90,6 +90,10 @@ impl Context {
                 if proxy.exists() { Some((proxy, "video/mp4")) } else { self.original(id) }
             }
             "fichier" => self.original(id),
+            "voix" => {
+                let (hash, key) = id.split_once('.')?;
+                Some((self.vault.treated(hash, key), "audio/wav"))
+            }
             "image" => Some((self.vault.preview(id, Preview::Poster), "image/jpeg")),
             "direct" => Some((self.studio.live_image(id), "image/jpeg")),
             _ => None,

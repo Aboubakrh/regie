@@ -198,7 +198,18 @@ export function SecondsField({ label, value, min = 0, max = 600_000, onSave }: N
   );
 }
 
-export function VolumeField({ label, value, onSave }: { label: string; value: number; onSave: (value: number) => void }) {
+interface RangeProps {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  format: (value: number) => string;
+  onSave: (value: number) => void;
+}
+
+/** Curseur enregistré au relâchement, pour ne pas écrire à chaque pixel. */
+export function RangeField({ label, value, min, max, step, format, onSave }: RangeProps) {
   const id = useId();
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
@@ -207,11 +218,15 @@ export function VolumeField({ label, value, onSave }: { label: string; value: nu
     <div className="field">
       <div className="field-head">
         <label htmlFor={id}>{label}</label>
-        <span className="muted">{Math.round(draft * 100)} %</span>
+        <span className="muted">{format(draft)}</span>
       </div>
-      <input id={id} type="range" min={0} max={1} step={0.05} value={draft} onChange={(e) => setDraft(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit} />
+      <input id={id} type="range" min={min} max={max} step={step} value={draft} onChange={(e) => setDraft(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit} />
     </div>
   );
+}
+
+export function VolumeField(props: Pick<RangeProps, "label" | "value" | "onSave">) {
+  return <RangeField {...props} min={0} max={1} step={0.05} format={(v) => `${Math.round(v * 100)} %`} />;
 }
 
 interface TabsProps<T extends string> {

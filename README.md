@@ -14,7 +14,9 @@ Le mode d'emploi complet est dans le [guide d'utilisation](docs/GUIDE.md), aussi
 3. Lis le montage à tout moment. Les plans qui manquent affichent leur texte.
 4. « Brouillon » assemble vite, même s'il manque des plans. « Assembler la vidéo » produit le fichier final en H.264, rangé dans `Montages`.
 
-Raccourcis : Espace (lecture), flèches (image par image, une seconde avec Maj), Suppr, Ctrl + N.
+Le script se lit aussi en plein écran, comme un livre ou un prompteur, et la voix s'enregistre au micro pendant qu'il défile. La voix peut être traitée sans toucher à l'original, et Régie compose elle-même des musiques libres d'usage (techno, house, afro, trap, lo-fi, ambiance).
+
+Raccourcis : Espace (lecture), flèches (image par image, une seconde avec Maj), S (couper au curseur), Suppr, Ctrl + N.
 
 ## Lancer
 

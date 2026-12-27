@@ -9,6 +9,7 @@ use application::{
     jobs::Jobs,
     ports::{MediaTools, MediaVault, Store},
     preferences::Preferences,
+    recording::Recordings,
     studio::{Notice, Studio},
     transfers::{self, Transfers},
     workspace::Workspace,
@@ -17,6 +18,7 @@ use infrastructure::{
     ffmpeg::Ffmpeg,
     inbox::Inbox,
     media_server::MediaServer,
+    microphone::FfmpegMicrophone,
     sqlite::SqliteStore,
     sync_engine::{Event, SyncEngine},
     vault::FileVault,
@@ -24,7 +26,7 @@ use infrastructure::{
 use interface::{
     background, commands,
 };
-use tauri::{AppHandle, Emitter, Manager, RunEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 
 const ROUTINE_PERIOD: Duration = Duration::from_secs(15 * 60);
 
@@ -68,6 +70,17 @@ pub fn run() {
             commands::import_files,
             commands::split_script,
             commands::fit_to_voice,
+            commands::voice_spans,
+            commands::treat_voice,
+            commands::cut_silences,
+            commands::compose_music,
+            commands::list_microphones,
+            commands::open_microphone,
+            commands::close_microphone,
+            commands::record_voice,
+            commands::pause_voice,
+            commands::finish_voice,
+            commands::discard_voice,
             commands::render,
             commands::cancel_render,
             commands::open_folder,
@@ -86,6 +99,10 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("impossible de démarrer l'application")
         .run(|app, event| {
+            // Le micro ne reste jamais ouvert derrière une fenêtre fermée.
+            if let RunEvent::WindowEvent { event: WindowEvent::Destroyed, .. } | RunEvent::Exit = event {
+                let _ = app.state::<Arc<Recordings>>().close();
+            }
             // Sans code, c'est la dernière fenêtre qui se ferme, pas « Quitter ».
             if let RunEvent::ExitRequested { code: None, api, .. } = event
                 && app.state::<Arc<Preferences>>().get().background
@@ -146,7 +163,11 @@ fn compose(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             };
         })?;
     app.manage(studio.clone());
-    app.manage(MediaServer::start(vault, studio.clone())?);
+    app.manage(MediaServer::start(vault.clone(), studio.clone())?);
+    let handle = app.clone();
+    app.manage(Recordings::new(Arc::new(FfmpegMicrophone), vault, studio.clone(), move |level| {
+        let _ = handle.emit("voice-level", level);
+    }));
     Inbox::start(store.clone(), studio.clone());
 
     let handle = app.clone();

@@ -26,11 +26,49 @@ Tout ce que tu enregistres dans ce dossier avec un autre logiciel arrive dans l'
 - Un son dont le nom contient `voix` devient la voix.
 - Le même nom de fichier remplace l'ancienne version dans le montage.
 
+### Lire le script
+
+**Lire** ouvre le script en plein écran. En mode **Livre**, tourne les pages avec les flèches du clavier. En mode **Prompteur**, le texte monte tout seul à ta vitesse de parole. Les boutons moins et plus changent la taille du texte.
+
+### Enregistrer ta voix
+
+1. Clique sur **Ma voix** dans l'atelier, ou sur **Enregistrer ma voix** pendant la lecture.
+2. Choisis ton micro et parle un peu : la jauge doit bouger.
+3. Clique sur **Commencer**. Après le décompte, le texte défile pendant que tu parles.
+4. **Terminer** te laisse réécouter, refaire ou garder la prise.
+
+La première prise se place toute seule dans le montage. Si tu fermes la fenêtre pendant un enregistrement, la prise est gardée dans les fichiers.
+
+### Traiter la voix
+
+Clique sur la voix dans la ligne de temps, puis choisis un style : **Voix off**, **Radio**, **Chaleureuse** ou **Lieu bruyant**. **Réglages fins** donne accès au bruit de fond, à la chaleur, à la clarté, à la régularité, aux sifflantes, à l'écho et à la hauteur.
+
+- Ton enregistrement d'origine n'est jamais modifié : **Brute** le retrouve.
+- **Écouter l'original** permet de comparer pendant la lecture.
+- **Retirer les silences** resserre les pauses trop longues. Tu peux annuler.
+
+### Ajouter de la musique
+
+Tu as deux possibilités :
+
+- **Musique** compose un morceau original sur ton PC : techno, house, afro, trap, lo-fi ou ambiance. Choisis le tempo, l'énergie et la durée, écoute, demande une autre version si besoin.
+- **Importer** ajoute un morceau que tu possèdes déjà. Vérifie que tu as le droit de l'utiliser dans tes vidéos.
+
+La musique se place sous la voix : elle baisse quand tu parles, remonte pendant les pauses et finit en fondu. Clique dessus pour changer tout cela, ou pour la répéter jusqu'à la fin.
+
 ### Régler le montage
 
 - Glisse un plan pour changer l'ordre, et son bord droit pour changer sa durée.
+- Tire les deux bords d'un son pour en couper le début ou la fin.
+- **Couper au curseur** partage en deux le plan ou le son choisi.
 - Clique sur un plan ou un son pour ouvrir ses réglages : cadrage, volume, point de départ.
 - **Caler les plans sur la voix** ajuste toutes les durées pour finir en même temps que la voix.
+
+### Gagner de la place
+
+Les boutons en haut de l'écran ferment ou rouvrent les volets de gauche et de droite. Tire le bord d'un volet pour changer sa taille, y compris la ligne de temps et le menu. Un double-clic sur le bord rétablit la taille d'origine.
+
+### Retrouver la vidéo
 
 La vidéo finale se range dans le sous-dossier `Montages`.
 
@@ -91,6 +129,7 @@ Ces réglages sont propres à chaque PC.
 - **Ctrl + +**, **Ctrl + −**, **Ctrl + 0** : taille du texte
 - **Espace** : lire ou mettre en pause, dans l'atelier
 - **Flèches** : avancer d'une image, ou d'une seconde avec Maj
+- **S** : couper au curseur
 - **Suppr** : retirer le plan ou le son sélectionné
 
 ## Résoudre un problème
@@ -98,6 +137,10 @@ Ces réglages sont propres à chaque PC.
 ### L'autre PC n'apparaît pas
 
 Vérifie que Régie est ouverte sur les deux PC et qu'ils sont sur le même réseau, pas sur un Wi-Fi invité. Sous Windows, autorise Régie sur les réseaux privés. Sinon, utilise **Saisir une adresse**.
+
+### Le micro ne réagit pas
+
+Vérifie qu'il est branché et choisi dans la liste. Sous Windows, ouvre les paramètres de confidentialité du microphone et autorise les applications de bureau.
 
 ### Un transfert reste en attente
 

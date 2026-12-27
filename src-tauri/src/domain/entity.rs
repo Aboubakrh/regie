@@ -3,7 +3,10 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
 
-use super::error::{Error, Result};
+use super::{
+    error::{Error, Result},
+    voice::Treatment,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -325,6 +328,14 @@ pub struct Cue {
     pub in_ms: u64,
     pub duration_ms: u64,
     pub volume: f64,
+    pub fade_in_ms: u64,
+    pub fade_out_ms: u64,
+    /// Part du volume retirée quand la voix parle, de 0 à 1.
+    pub duck: f64,
+    /// Recommence jusqu'à remplir la durée.
+    pub repeat: bool,
+    /// Ne concerne que la piste voix.
+    pub treatment: Treatment,
     pub created_at: Option<DateTime<Utc>>,
 }
 
@@ -339,6 +350,11 @@ impl Default for Cue {
             in_ms: 0,
             duration_ms: 0,
             volume: 1.0,
+            fade_in_ms: 0,
+            fade_out_ms: 0,
+            duck: 0.0,
+            repeat: false,
+            treatment: Treatment::default(),
             created_at: None,
         }
     }

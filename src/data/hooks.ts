@@ -1,7 +1,8 @@
+import { RAW, sameTreatment } from "../domain/voice";
 import { useEffect, useMemo } from "react";
 import { QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { scriptStats } from "../domain/labels";
-import type { EntityMap, Job, Kind, Patch } from "../domain/types";
+import type { Cue, EntityMap, Job, Kind, Patch, Span } from "../domain/types";
 import { gateway } from "./gateway";
 
 export const queryClient = new QueryClient({
@@ -72,6 +73,32 @@ export function useWaveform(hash: string | undefined) {
   return useQuery({ queryKey: ["waveform", hash], queryFn: () => gateway.waveform(hash!), enabled: hash !== undefined }).data;
 }
 
+const NO_SPANS: Span[] = [];
+/** Moments où la voix parle, pour baisser la musique. */
+export function useVoiceSpans(contentId: string, cues: Cue[]): Span[] {
+  const voices = cues.filter((c) => c.track === "voice").map((c) => [c.assetId, c.startMs, c.inMs, c.durationMs, c.volume > 0]);
+  const { data } = useQuery({
+    queryKey: ["waveform", "spans", contentId, voices],
+    queryFn: () => gateway.voiceSpans(contentId),
+    placeholderData: (former) => former,
+    enabled: voices.length > 0,
+  });
+  return voices.length > 0 ? (data ?? NO_SPANS) : NO_SPANS;
+}
+
+/** Nom de la voix traitée. `undefined` pendant sa préparation, `null` sans traitement. */
+export function useTreatedVoice(cue: Cue, hash: string | undefined): string | null | undefined {
+  const wanted = cue.track === "voice" && !sameTreatment(cue.treatment, RAW);
+  const { data, isError } = useQuery({
+    queryKey: ["treated", hash, cue.treatment],
+    queryFn: () => gateway.treatVoice(hash!, cue.treatment),
+    enabled: wanted && hash !== undefined,
+    // Rust ne garde que les derniers essais.
+    staleTime: 0,
+  });
+  return wanted && !isError ? data : null;
+}
+
 /** Adresses des fichiers servis par ce PC, ou `undefined` si le fichier n'y est pas encore. */
 export function useMediaUrls() {
   const base = useQuery({ queryKey: ["media-url"], queryFn: gateway.mediaUrl }).data;
@@ -87,6 +114,7 @@ export function useMediaUrls() {
       /** L'adresse change quand la version légère est prête, pour que le lecteur la prenne. */
       film: (hash: string | undefined) => url("film", hash)?.concat(proxies.has(hash!) ? "?leger" : ""),
       file: (hash: string | undefined) => url("fichier", hash),
+      voice: (name: string) => (base ? `${base}/voix/${name}` : undefined),
       poster: (hash: string | undefined) => (hash && posters.has(hash) ? url("image", hash) : undefined),
       live: (contentId: string, step: number) => (base ? `${base}/direct/${contentId}?${step}` : undefined),
       upload: (contentId: string, name: string) => `${base}/import/${contentId}?nom=${encodeURIComponent(name)}`,

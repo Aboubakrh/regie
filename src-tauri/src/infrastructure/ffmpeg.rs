@@ -15,8 +15,10 @@ use crate::{
     domain::{
         entity::{Category, Fit},
         error::{Error, Result},
+        mix::ENVELOPE_RATE,
         montage::{Montage, Source},
         settings::Quality,
+        voice::{Span, Treatment},
     },
 };
 
@@ -29,14 +31,14 @@ pub struct Ffmpeg {
 }
 
 /// Cherche à côté de l'application (Windows), puis dans le PATH.
-fn locate(name: &str) -> Option<PathBuf> {
+pub(super) fn locate(name: &str) -> Option<PathBuf> {
     let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let beside = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_owned));
     let path = std::env::var_os("PATH").unwrap_or_default();
     beside.into_iter().chain(std::env::split_paths(&path)).map(|dir| dir.join(&file)).find(|f| f.is_file())
 }
 
-fn command(program: &Path) -> Command {
+pub(super) fn command(program: &Path) -> Command {
     #[allow(unused_mut)]
     let mut command = Command::new(program);
     #[cfg(windows)]
@@ -204,11 +206,82 @@ impl MediaTools for Ffmpeg {
         cancel: &AtomicBool,
         progress: OnProgress,
     ) -> Result<()> {
-        self.run(render_args(montage, target, live), montage.total_ms(), cancel, progress)
+        let envelopes: Vec<PathBuf> = (0..montage.sounds.len()).map(|n| target.with_extension(format!("volume{n}"))).collect();
+        let written = montage.sounds.iter().zip(&envelopes).filter(|(s, _)| !s.envelope.is_empty()).try_for_each(|(s, path)| {
+            fs::write(path, s.envelope.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>()).map_err(failed)
+        });
+        let result = written.and_then(|()| {
+            self.run(render_args(montage, target, live, &envelopes), montage.total_ms(), cancel, progress)
+        });
+        for path in &envelopes {
+            let _ = fs::remove_file(path);
+        }
+        result
+    }
+
+    fn treat(&self, source: &Path, treatment: &Treatment, target: &Path) -> Result<()> {
+        atomically(target, |out| {
+            self.quick(args![
+                "-i", source.display(), "-map", "0:a:0", "-af", voice_filters(treatment),
+                "-ar", 48_000, "-c:a", "pcm_s16le", "-f", "wav", out.display()
+            ])
+        })
+    }
+
+    fn keep(&self, source: &Path, spans: &[Span], target: &Path) -> Result<()> {
+        let labels = |name: &str| (0..spans.len()).map(|i| format!("[{name}{i}]")).collect::<String>();
+        let mut graph = format!("[0:a:0]asplit={}{}", spans.len(), labels("a"));
+        for (i, (start, end)) in spans.iter().enumerate() {
+            graph += &format!(";[a{i}]atrim={}:{},asetpts=PTS-STARTPTS[b{i}]", seconds(*start), seconds(*end));
+        }
+        graph += &format!(";{}concat=n={}:v=0:a=1[son]", labels("b"), spans.len());
+        self.quick(args![
+            "-i", source.display(), "-filter_complex", graph, "-map", "[son]", "-c:a", "pcm_s16le", "-f", "wav", target.display()
+        ])
     }
 }
 
-fn render_args(montage: &Montage, target: &Path, live: &Path) -> Vec<String> {
+/// Du plus technique au plus esthétique : nettoyer, équilibrer, puis colorer.
+fn voice_filters(t: &Treatment) -> String {
+    let part = |amount: u8| f64::from(amount) / 100.0;
+    let mut chain = vec!["aresample=48000".to_owned(), "highpass=f=75".into()];
+    if t.noise > 0 {
+        chain.push(format!("afftdn=nr={:.1}:nf={:.1}:tn=1", 6.0 + 24.0 * part(t.noise), -50.0 + 15.0 * part(t.noise)));
+    }
+    if t.pitch != 0 {
+        let ratio = 2f64.powf(f64::from(t.pitch) / 12.0);
+        chain.push(format!("asetrate={:.0},aresample=48000,atempo={:.6}", 48_000.0 * ratio, 1.0 / ratio));
+    }
+    if t.warmth > 0 {
+        chain.push(format!("equalizer=f=170:t=q:w=0.9:g={:.1}", 6.0 * part(t.warmth)));
+    }
+    if t.clarity > 0 {
+        let g = part(t.clarity);
+        chain.push(format!("equalizer=f=380:t=q:w=1:g={:.1}", -3.0 * g));
+        chain.push(format!("equalizer=f=3800:t=q:w=0.9:g={:.1},treble=f=9000:g={:.1}", 5.0 * g, 3.0 * g));
+    }
+    if t.compression > 0 {
+        let g = part(t.compression);
+        chain.push(format!(
+            "acompressor=threshold={:.1}dB:ratio={:.2}:attack=6:release=140:knee=4:makeup={:.1}dB",
+            -14.0 - 12.0 * g, 1.5 + 3.5 * g, 1.0 + 5.0 * g
+        ));
+    }
+    if t.sibilance > 0 {
+        chain.push(format!("deesser=i={:.2}:m=0.5:f=0.5", part(t.sibilance)));
+    }
+    if t.room > 0 {
+        let g = part(t.room) * 0.45;
+        chain.push(format!("aecho=0.9:0.9:29|47|83:{:.3}|{:.3}|{:.3}", g, g * 0.7, g * 0.45));
+    }
+    if t.leveled {
+        chain.push("loudnorm=I=-16:TP=-1.5:LRA=8,aresample=48000".into());
+    }
+    chain.push("alimiter=limit=0.95:level=0".into());
+    chain.join(",")
+}
+
+fn render_args(montage: &Montage, target: &Path, live: &Path, envelopes: &[PathBuf]) -> Vec<String> {
     let (w, h) = montage.size();
     let fps = montage.fps;
     let total = montage.total_ms();
@@ -248,12 +321,32 @@ fn render_args(montage: &Montage, target: &Path, live: &Path) -> Vec<String> {
         start += clip.duration_ms;
     }
     let offset = montage.clips.len();
+    let mut curves: Vec<&PathBuf> = Vec::new();
     for (n, sound) in montage.sounds.iter().enumerate() {
         inputs.extend(args![
             "-ss", seconds(sound.in_ms), "-t", seconds(sound.duration_ms), "-i", sound.path.display()
         ]);
-        graph.push(sound_filter(offset + n, sound.duration_ms, sound.volume, sound.start_ms, &format!("s{n}")));
+        if sound.envelope.is_empty() {
+            graph.push(sound_filter(offset + n, sound.duration_ms, sound.volume, sound.start_ms, &format!("s{n}")));
+        } else {
+            let curve = offset + montage.sounds.len() + curves.len();
+            curves.push(&envelopes[n]);
+            let length = seconds(sound.duration_ms);
+            // Une fin exacte : une courbe infinie peut bloquer la multiplication.
+            graph.push(format!(
+                "[{curve}:a:0]aresample=48000,pan=stereo|c0=c0|c1=c0,apad=pad_dur=0.1,atrim=duration={length},asetpts=PTS-STARTPTS[c{n}]"
+            ));
+            graph.push(format!(
+                "[{}:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=duration={length},asetpts=PTS-STARTPTS[b{n}]",
+                offset + n
+            ));
+            graph.push(format!("[b{n}][c{n}]amultiply,adelay={}:all=1[s{n}]", sound.start_ms));
+        }
         mixed.push(format!("[s{n}]"));
+    }
+
+    for path in curves {
+        inputs.extend(args!["-f", "f32le", "-ar", ENVELOPE_RATE, "-ac", 1, "-i", path.display()]);
     }
 
     let joined: String = (0..offset).map(|i| format!("[v{i}]")).collect();

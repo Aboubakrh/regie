@@ -90,6 +90,45 @@ export interface Cue extends Entity {
   inMs: number;
   durationMs: number;
   volume: number;
+  fadeInMs: number;
+  fadeOutMs: number;
+  /** Part du volume retirée quand la voix parle, de 0 à 1. */
+  duck: number;
+  /** Recommence jusqu'à remplir la durée. */
+  repeat: boolean;
+  /** Ne concerne que la piste voix. */
+  treatment: Treatment;
+}
+
+/** Réglages de 0 à 100, hauteur en demi-tons. */
+export interface Treatment {
+  noise: number;
+  warmth: number;
+  clarity: number;
+  compression: number;
+  sibilance: number;
+  room: number;
+  pitch: number;
+  leveled: boolean;
+}
+
+/** Début et fin, en millisecondes. */
+export type Span = [number, number];
+
+export type Genre = "techno" | "house" | "afro" | "trap" | "lofi" | "ambient";
+export interface Recipe {
+  genre: Genre;
+  bpm: number;
+  seconds: number;
+  energy: number;
+  seed: number;
+}
+
+export interface VoiceLevel {
+  level: number;
+  recordedMs: number;
+  recording: boolean;
+  error: string | null;
 }
 
 export interface EntityMap {

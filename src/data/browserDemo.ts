@@ -12,7 +12,7 @@ const blank: Record<Kind, object> = {
   resource: { type: "links", state: "todo", url: "", price: "", notes: "" },
   scene: { contentId: "", position: 0, narration: "", direction: "", state: "todo", assetId: null, inMs: 0, durationMs: 4000, fit: "cover", volume: 0 },
   asset: { contentId: null, category: "file", origin: "import", hash: "", size: 0, durationMs: 0, width: 0, height: 0, hasAudio: false, version: 1, updatedAt: null },
-  cue: { contentId: "", assetId: "", track: "voice", startMs: 0, inMs: 0, durationMs: 0, volume: 1 },
+  cue: { contentId: "", assetId: "", track: "voice", startMs: 0, inMs: 0, durationMs: 0, volume: 1, fadeInMs: 0, fadeOutMs: 0, duck: 0, repeat: false, treatment: { noise: 0, warmth: 0, clarity: 0, compression: 0, sibilance: 0, room: 0, pitch: 0, leveled: false } },
 };
 let next = 0;
 const make = (kind: Kind, values: object): Row => ({ ...blank[kind], ...values, id: `demo-${next++}`, createdAt: null }) as Row;
@@ -91,6 +91,9 @@ export function startDemo() {
       case "list_jobs": return [{ id: "w", kind: "writing", contentId: "demo-0", label: "plan-04.mp4", progress: null, bytes: 31_000_000 }];
       case "list_transfers": return transfers;
       case "settings": return { background: true, notifications: true, receivedDir: null, projectsDir: "/home/demo/Projets", wordsPerMinute: 150, fps: 30, quality: "high", receivedPath: "/home/demo/Téléchargements/Régie", projectsPath: "/home/demo/Projets" };
+      case "voice_spans": return [[0, 9000], [11_000, 20_000]];
+      case "treat_voice": return "h4";
+      case "list_microphones": return [{ id: "m", name: "Micro interne" }];
       case "list_fonts": return ["Cantarell", "DejaVu Serif", "Georgia", "Noto Sans"];
       case "plugin:app|version": return "démo";
       case "sync_status": return status;

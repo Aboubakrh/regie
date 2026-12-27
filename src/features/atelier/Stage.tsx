@@ -1,9 +1,10 @@
 import { useEffect, useRef, type CSSProperties } from "react";
 import { Pause, Play, SkipBack, X } from "@phosphor-icons/react";
-import type { MediaUrls } from "../../data/hooks";
+import { useTreatedVoice, type MediaUrls } from "../../data/hooks";
 import { aspectRatio, sceneStateLabel } from "../../domain/labels";
 import { clock, type Placed } from "../../domain/timeline";
-import type { Aspect, Asset, Cue, Job } from "../../domain/types";
+import { gainAt, positionIn } from "../../domain/mix";
+import type { Aspect, Asset, Cue, Job, Span } from "../../domain/types";
 import { Button, IconButton, Progress } from "../../ui/controls";
 import { gateway } from "../../data/gateway";
 import { usePlaybackValue, type Playback } from "./playback";
@@ -13,12 +14,14 @@ interface Props {
   placed: Placed[];
   cues: Cue[];
   assets: Asset[];
+  /** Moments où quelqu'un parle. */
+  voice: Span[];
   urls: MediaUrls;
   playback: Playback;
 }
 
 /** Le montage tel qu'il est maintenant : plans prêts en vidéo, les autres en texte. */
-export function Stage({ aspect, placed, cues, assets, urls, playback }: Props) {
+export function Stage({ aspect, placed, cues, assets, voice, urls, playback }: Props) {
   const current = usePlaybackValue(playback, (p) => indexAt(placed, p.time));
   const playing = usePlaybackValue(playback, (p) => p.playing);
   return (
@@ -30,8 +33,8 @@ export function Stage({ aspect, placed, cues, assets, urls, playback }: Props) {
         ))}
       </Frame>
       {cues.map((cue) => {
-        const url = urls.file(assets.find((a) => a.id === cue.assetId)?.hash);
-        return url && <Sound key={cue.id} cue={cue} url={url} playing={playing} playback={playback} />;
+        const asset = assets.find((a) => a.id === cue.assetId);
+        return asset && urls.has(asset.hash) && <Sound key={cue.id} cue={cue} asset={asset} urls={urls} voice={voice} playing={playing} playback={playback} />;
       })}
       <Transport playback={playback} playing={playing} />
     </div>
@@ -155,16 +158,28 @@ function Film({ url, poster, style, volume, start, inMs, active, playing, playba
   return <video ref={ref} src={url} poster={poster} style={style} muted={volume === 0} preload="auto" playsInline />;
 }
 
-function Sound({ cue, url, playing, playback }: { cue: Cue; url: string; playing: boolean; playback: Playback }) {
+interface SoundProps {
+  cue: Cue;
+  asset: Asset;
+  urls: MediaUrls;
+  voice: Span[];
+  playing: boolean;
+  playback: Playback;
+}
+
+function Sound({ cue, asset, urls, voice, playing, playback }: SoundProps) {
   const ref = useRef<HTMLAudioElement>(null);
-  const inside = (time: number) => {
-    const at = time - cue.startMs;
-    return at >= 0 && at < cue.durationMs ? cue.inMs + at : null;
-  };
-  useFollow(ref, playback, inside, playing);
+  const treated = useTreatedVoice(cue, asset.hash);
+  const original = usePlaybackValue(playback, (p) => p.original);
+  const url = treated && !original ? urls.voice(treated) : urls.file(asset.hash);
+  useFollow(ref, playback, (time) => positionIn(cue, asset.durationMs, time), playing);
   useEffect(() => {
-    if (ref.current) ref.current.volume = cue.volume;
-  }, [cue.volume]);
+    const adjust = () => {
+      if (ref.current) ref.current.volume = Math.min(1, gainAt(cue, playback.time, voice));
+    };
+    adjust();
+    return playback.subscribe(adjust);
+  }, [cue, voice, playback]);
   return <audio ref={ref} src={url} preload="auto" />;
 }
 

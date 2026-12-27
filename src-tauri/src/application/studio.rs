@@ -1,4 +1,6 @@
 //! Atelier vidéo : fichiers, plans, sons et assemblage.
+mod sound;
+
 use std::{
     collections::{HashMap, HashSet},
     fs::{self, File},
@@ -25,7 +27,7 @@ use crate::domain::{
     entity::{Asset, Category, Content, Cue, Kind, Origin, Scene, SceneState, Track},
     error::{Error, Result},
     media::{category_of, folder_name, is_voice, scene_number},
-    montage::{Clip, Montage, Sound, Source},
+    montage::{Clip, Montage, Source},
     storyboard::{fit_durations, split_script},
 };
 
@@ -66,6 +68,8 @@ pub struct Studio {
     claimed: Mutex<HashSet<String>>,
     /// Un seul import à la fois : deux fichiers de même nom ne se croisent pas.
     importing: Mutex<()>,
+    /// Deux lectures du même réglage n'en fabriquent qu'un fichier.
+    treating: Mutex<()>,
     notify: Box<dyn Fn(Notice) + Send + Sync>,
 }
 
@@ -106,6 +110,7 @@ impl Studio {
             renders: Mutex::default(),
             claimed: Mutex::default(),
             importing: Mutex::default(),
+            treating: Mutex::default(),
             notify: Box::new(notify),
         });
         let assets = studio.live_assets()?;
@@ -396,20 +401,7 @@ impl Studio {
                 "Il reste {plans} sans image. Assemble un brouillon en attendant."
             )));
         }
-        let mut sounds = Vec::new();
-        for (_, cue) in self.cues(content_id)? {
-            let Some(asset) = assets.get(&cue.asset_id) else { continue };
-            if cue.duration_ms > 0 && cue.volume > 0.0 && asset.has_audio {
-                sounds.push(Sound {
-                    path: local(asset)?,
-                    start_ms: cue.start_ms,
-                    in_ms: cue.in_ms,
-                    duration_ms: cue.duration_ms,
-                    volume: cue.volume,
-                    extends: cue.track == Track::Voice,
-                });
-            }
-        }
+        let sounds = self.sounds(content_id, &assets, local)?;
         let settings = self.preferences.get();
         // Un brouillon doit sortir vite : 30 images par seconde suffisent.
         let fps = if draft { 30 } else { settings.fps };

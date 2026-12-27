@@ -1,4 +1,4 @@
-import { DownloadSimple, File, FilmStrip, FolderOpen, ImageSquare, Play, Plus, SpeakerHigh, Trash, type Icon } from "@phosphor-icons/react";
+import { DownloadSimple, File, FilmStrip, FolderOpen, ImageSquare, Microphone, MusicNotes, Play, Plus, SpeakerHigh, Trash, type Icon } from "@phosphor-icons/react";
 import { gateway } from "../../data/gateway";
 import { useLibrary, type MediaUrls } from "../../data/hooks";
 import { jobLabel } from "../../domain/labels";
@@ -26,11 +26,13 @@ interface Props {
   uploads: Upload[];
   urls: MediaUrls;
   onImport: () => void;
+  onRecord: () => void;
+  onCompose: () => void;
   onUse: (asset: Asset) => void;
   onView: (asset: Asset) => void;
 }
 
-export function LibraryPanel({ content, assets, used, jobs, uploads, urls, onImport, onUse, onView }: Props) {
+export function LibraryPanel({ content, assets, used, jobs, uploads, urls, onImport, onRecord, onCompose, onUse, onView }: Props) {
   const toast = useToast();
   const { data: library } = useLibrary();
   const sources = assets.filter((a) => a.origin === "import").sort((a, b) => a.title.localeCompare(b.title, "fr", { numeric: true }));
@@ -44,6 +46,8 @@ export function LibraryPanel({ content, assets, used, jobs, uploads, urls, onImp
         <Button icon={FolderOpen} onClick={() => void openFolder(false)} title="Tout fichier enregistré dans ce dossier arrive ici tout seul">
           Dossier
         </Button>
+        <Button icon={Microphone} onClick={onRecord}>Ma voix</Button>
+        <Button icon={MusicNotes} onClick={onCompose}>Musique</Button>
       </div>
       {library && !library.tools && (
         <p className="notice">ffmpeg manque sur ce PC : pas de miniatures ni d’assemblage. Installe-le, puis relance Régie.</p>

@@ -31,6 +31,8 @@ pub struct Sound {
     pub in_ms: u64,
     pub duration_ms: u64,
     pub volume: f64,
+    /// Volume qui varie, `mix::ENVELOPE_RATE` valeurs par seconde. Vide s'il est constant.
+    pub envelope: Vec<f32>,
     /// La vidéo attend la fin de la voix ; la musique, elle, est coupée.
     pub extends: bool,
 }

@@ -3,10 +3,13 @@ import { gateway } from "../../data/gateway";
 import { aspectLabel, fitLabel, sceneStateLabel, trackLabel } from "../../domain/labels";
 import { clock, nextStep, productionOf, type Placed } from "../../domain/timeline";
 import type { Asset, Content, Cue, Patch, SceneState } from "../../domain/types";
-import { Button, DraftArea, IconButton, SecondsField, Select, Tabs, VolumeField } from "../../ui/controls";
+import { Button, DraftArea, IconButton, RangeField, SecondsField, Select, Tabs, VolumeField } from "../../ui/controls";
 import { useToast } from "../../ui/feedback";
 import { usePatch } from "../usePatch";
 import { usePlaybackValue, type Playback } from "./playback";
+import { VoiceSettings } from "./VoiceSettings";
+
+const SHORTEST_SOUND = 300;
 
 interface Props {
   content: Content;
@@ -15,6 +18,7 @@ interface Props {
   placed: Placed[];
   cues: Cue[];
   assets: Asset[];
+  total: number;
   playback: Playback;
   onAddAfter: () => void;
   onDuplicate: () => void;
@@ -80,22 +84,43 @@ function SceneSettings({ scene: placed, onAddAfter, onDuplicate, onDelete, onClo
   );
 }
 
-function CueSettings({ cue, playback, onDelete, onClose }: Props & { cue: Cue }) {
+function CueSettings({ cue, cues, assets, total, playback, onDelete, onClose }: Props & { cue: Cue }) {
   const patch = usePatch("cue");
   const set = (change: Patch<"cue">) => patch(cue.id, change);
+  const file = assets.find((a) => a.id === cue.assetId)?.durationMs ?? cue.durationMs;
+  const fill = (repeat: boolean) =>
+    set({ repeat, durationMs: repeat ? Math.max(SHORTEST_SOUND, total - cue.startMs) : Math.min(cue.durationMs, Math.max(SHORTEST_SOUND, file - cue.inMs)) });
   return (
     <>
       <header>
-        <h2 className="ellipsis">{cue.title}</h2>
+        <h2 className="ellipsis" title={cue.title}>{cue.title}</h2>
         <IconButton label="Fermer" icon={X} onClick={onClose} />
       </header>
-      <Select label="Piste" value={cue.track} options={trackLabel} onChange={(track) => set({ track })} />
       <VolumeField label="Volume" value={cue.volume} onSave={(volume) => set({ volume })} />
+      {cue.track === "voice" ? (
+        <VoiceSettings cue={cue} voices={cues.filter((c) => c.track === "voice")} playback={playback} patch={patch} />
+      ) : (
+        <>
+          <RangeField label="Baisse sous la voix" value={cue.duck} min={0} max={1} step={0.05} format={(v) => (v === 0 ? "non" : `${Math.round(v * 100)} %`)} onSave={(duck) => set({ duck })} />
+          <label className="check">
+            <input type="checkbox" checked={cue.repeat} onChange={(e) => fill(e.target.checked)} />
+            Répéter jusqu’à la fin de la vidéo
+          </label>
+        </>
+      )}
       <div className="form-pair">
+        <SecondsField label="Fondu début (s)" value={cue.fadeInMs} max={cue.durationMs} onSave={(fadeInMs) => set({ fadeInMs })} />
+        <SecondsField label="Fondu fin (s)" value={cue.fadeOutMs} max={cue.durationMs} onSave={(fadeOutMs) => set({ fadeOutMs })} />
         <SecondsField label="Début (s)" value={cue.startMs} onSave={(startMs) => set({ startMs })} />
-        <SecondsField label="Durée (s)" value={cue.durationMs} min={100} onSave={(durationMs) => set({ durationMs })} />
+        <SecondsField label="Durée (s)" value={cue.durationMs} min={SHORTEST_SOUND} max={cue.repeat ? undefined : Math.max(SHORTEST_SOUND, file - cue.inMs)} onSave={(durationMs) => set({ durationMs })} />
       </div>
-      <SecondsField label="Commence dans le fichier à (s)" value={cue.inMs} onSave={(inMs) => set({ inMs })} />
+      <SecondsField
+        label="Commence dans le fichier à (s)"
+        value={cue.inMs}
+        max={Math.max(0, file - SHORTEST_SOUND)}
+        onSave={(inMs) => set({ inMs, ...(cue.repeat ? {} : { durationMs: Math.min(cue.durationMs, file - inMs) }) })}
+      />
+      <Select label="Piste" value={cue.track} options={trackLabel} onChange={(track) => set({ track })} />
       <div className="buttons">
         <Button onClick={() => set({ startMs: Math.round(playback.time) })}>Placer au curseur</Button>
         <Button icon={Trash} variant="danger" onClick={onDelete}>Supprimer</Button>

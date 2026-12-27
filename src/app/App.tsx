@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { useLiveUpdates } from "../data/hooks";
 import { ContentEditor, type EditorTab } from "../features/content/ContentEditor";
 import { ContentsView } from "../features/content/ContentsView";
@@ -13,12 +13,17 @@ import { TasksView } from "../features/tasks/TasksView";
 import { TransfersView } from "../features/transfers/TransfersView";
 import { WeekView } from "../features/week/WeekView";
 import { useToast } from "../ui/feedback";
+import { Splitter, useMedia, usePanel } from "../ui/panels";
 import { startPage } from "../ui/preferences";
 import type { Section } from "../domain/types";
 import { Sidebar } from "./Sidebar";
 
 export function App() {
   const toast = useToast();
+  const menu = usePanel("menu");
+  // Petite fenêtre ou grand texte : le menu se réduit à ses icônes.
+  const narrow = useMedia("(max-width: 940px)");
+  const compact = narrow || !menu.open;
   useLiveUpdates(useCallback((text) => toast({ text }), [toast]));
   const [section, setSection] = useState<Section>(startPage);
   const [contentId, setContentId] = useState<string | null>(null);
@@ -49,8 +54,9 @@ export function App() {
   const create = (date = "") => setNewContent(date);
 
   return (
-    <div className="shell">
-      <Sidebar section={section} onChange={go} />
+    <div className={`shell ${compact ? "compact" : ""}`} style={{ "--menu": `${menu.size}px` } as CSSProperties}>
+      <Sidebar section={section} onChange={go} narrow={narrow} />
+      {!compact && <Splitter panel="menu" />}
       <main className="view">
         {contentId ? (
           <ContentEditor key={contentId} id={contentId} tab={tab} onTab={setTab} onOpen={openText} onBack={() => setContentId(null)} />

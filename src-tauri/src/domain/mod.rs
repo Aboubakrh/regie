@@ -10,3 +10,6 @@ pub mod montage;
 pub mod storyboard;
 pub mod transfer;
 pub mod settings;
+pub mod voice;
+pub mod mix;
+pub mod music;

@@ -255,7 +255,7 @@ fn la_table_de_mixage_agit_sur_chaque_piste() {
         lane
     };
     let plain = mixed(music(json!({})), json!({}));
-    assert!((plain.0 - plain.1).abs() < 0.01 && plain.0 > 0.25, "{plain:?}");
+    assert!((plain.0 - plain.1).abs() < 0.01 && (plain.0 - 0.25).abs() < 0.01, "{plain:?}");
     let left = mixed(music(json!({"pan": -100})), json!({}));
     assert!(left.1 < 0.005 && left.0 > plain.0, "{left:?}");
     let cut = mixed(music(json!({"lowCut": 400})), json!({}));

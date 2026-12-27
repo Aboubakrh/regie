@@ -374,6 +374,10 @@ Un plan n'a pas encore d'image. Il peut être si court qu'on ne le voit pas : la
 
 Sinon, un modèle de transition n'est pas encore arrivé de l'autre PC. Complète le montage, ou fais un **Brouillon** en attendant.
 
+### L'export dit qu'une vidéo est illisible
+
+Le message donne le numéro du plan. Le fichier est abîmé à cet endroit : remplace-le, ou choisis un autre passage de la même vidéo.
+
 ### Protéger tes données
 
 Copie de temps en temps le dossier de données de Régie, application quittée. Sous Linux : `~/.local/share/com.aboubakrh.regie`. Sous Windows : `%APPDATA%\com.aboubakrh.regie`. Ce dossier n'est pas chiffré : protège ta session par un mot de passe.

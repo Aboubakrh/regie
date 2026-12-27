@@ -1,5 +1,6 @@
 //! Lecture, aperçus et assemblage des vidéos avec ffmpeg.
 use std::{
+    collections::HashMap,
     fs,
     io::{BufRead, BufReader, Read},
     path::{Path, PathBuf},
@@ -22,7 +23,7 @@ use crate::{
         console::{Loudness, correction},
         entity::{Aspect, Category},
         error::{Error, Result},
-        montage::{Look, Montage, Template},
+        montage::{Look, Montage, Source, Template},
         picture::Shape,
         transition::{Blend, guess_blend},
         voice::{Span, Treatment},
@@ -81,6 +82,28 @@ fn atomically(target: &Path, write: impl FnOnce(&Path) -> Result<()>) -> Result<
     result
 }
 
+fn is_matroska(path: &Path) -> bool {
+    let mut head = [0; 4];
+    fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok() && head == [0x1A, 0x45, 0xDF, 0xA3]
+}
+
+/// Dit quel plan pose problème. Les plans sont les premiers fichiers donnés à ffmpeg.
+fn unreadable(error: Error, clips: usize) -> Error {
+    let Error::File(text) = &error else { return error };
+    let number =
+        text.split_once("[vist#").and_then(|(_, t)| t.split_once(':')).and_then(|(n, _)| n.parse::<usize>().ok());
+    match number {
+        Some(n) if n < clips => failed(format!(
+            "la vidéo du plan {} est illisible à cet endroit. Remplace-la, ou choisis un autre passage.",
+            n + 1
+        )),
+        Some(_) => {
+            failed("la vidéo d’un calque est illisible à cet endroit. Remplace-la, ou choisis un autre passage.")
+        }
+        None => error,
+    }
+}
+
 impl Ffmpeg {
     pub fn detect() -> Self {
         Self { ffmpeg: locate("ffmpeg"), ffprobe: locate("ffprobe") }
@@ -130,9 +153,56 @@ impl Ffmpeg {
             return Err(Error::Cancelled);
         }
         if !status.success() {
-            return Err(failed(errors.lines().last().unwrap_or("ffmpeg a échoué")));
+            // La ligne qui nomme un fichier dit plus que la dernière.
+            let line = errors.lines().find(|l| l.contains("[vist#")).or(errors.lines().last());
+            return Err(failed(line.unwrap_or("ffmpeg a échoué")));
         }
         Ok(())
+    }
+
+    /// Certaines captures d'écran (webm, mkv) ont un index faux : ffmpeg y saute au
+    /// mauvais endroit et ne lit plus rien. Une copie sans perte refait l'index.
+    fn indexed(&self, source: &Path, copy: PathBuf, cancel: &AtomicBool) -> Result<PathBuf> {
+        if !is_matroska(source) {
+            return Ok(source.to_owned());
+        }
+        let args = args![
+            "-i",
+            source.display(),
+            "-map",
+            "0:v",
+            "-map",
+            "0:a?",
+            "-c",
+            "copy",
+            "-f",
+            "matroska",
+            copy.display()
+        ];
+        match self.run(args, 1, cancel, &|_| {}) {
+            Ok(()) => Ok(copy),
+            Err(Error::Cancelled) => Err(Error::Cancelled),
+            Err(_) => Ok(source.to_owned()),
+        }
+    }
+
+    /// Le même montage, dont chaque vidéo se lit à partir de n'importe quel instant.
+    fn seekable(&self, montage: &Montage, folder: &Path, cancel: &AtomicBool) -> Result<Montage> {
+        let mut montage = montage.clone();
+        let mut known: HashMap<PathBuf, PathBuf> = HashMap::new();
+        let clips = montage.clips.iter_mut().filter_map(|c| match &mut c.source {
+            Source::Video(path) => Some(path),
+            _ => None,
+        });
+        let layers = montage.layers.iter_mut().filter(|l| l.card.is_none() && !l.still).map(|l| &mut l.path);
+        for path in clips.chain(layers) {
+            if !known.contains_key(path) {
+                let copy = folder.join(format!("source{}.mkv", known.len()));
+                known.insert(path.clone(), self.indexed(path, copy, cancel)?);
+            }
+            path.clone_from(&known[path]);
+        }
+        Ok(montage)
     }
 
     /// Son en mono, seize bits.
@@ -224,23 +294,28 @@ impl MediaTools for Ffmpeg {
     }
 
     fn poster(&self, source: &Path, at_ms: u64, target: &Path) -> Result<()> {
-        atomically(target, |out| {
-            self.quick(args![
-                "-ss",
-                seconds(at_ms),
-                "-i",
-                source.display(),
-                "-frames:v",
-                1,
-                "-vf",
-                "scale='min(480,iw)':-2",
-                "-q:v",
-                4,
-                "-f",
-                "mjpeg",
-                out.display()
-            ])
-        })
+        let copy = target.with_extension("index.mkv");
+        let result = self.indexed(source, copy.clone(), &AtomicBool::new(false)).and_then(|source| {
+            atomically(target, |out| {
+                self.quick(args![
+                    "-ss",
+                    seconds(at_ms),
+                    "-i",
+                    source.display(),
+                    "-frames:v",
+                    1,
+                    "-vf",
+                    "scale='min(480,iw)':-2",
+                    "-q:v",
+                    4,
+                    "-f",
+                    "mjpeg",
+                    out.display()
+                ])
+            })
+        });
+        let _ = fs::remove_file(copy);
+        result
     }
 
     fn proxy(&self, source: &Path, duration_ms: u64, target: &Path, progress: OnProgress) -> Result<()> {
@@ -365,7 +440,9 @@ impl MediaTools for Ffmpeg {
             cards: &cards,
             gain,
         };
+        let montage = &self.seekable(montage, folder.path(), cancel)?;
         self.run_in(folder.path(), render_args(montage, &prepared), montage.total_ms(), cancel, progress)
+            .map_err(|e| unreadable(e, montage.clips.len()))
     }
 
     fn loudness(&self, montage: &Montage, near: &Path) -> Result<Loudness> {

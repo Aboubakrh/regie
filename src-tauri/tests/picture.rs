@@ -356,3 +356,59 @@ fn la_table_de_mixage_agit_sur_chaque_piste() {
     assert!((lufs + 20.0).abs() < 1.0, "{lufs}");
     assert!(pc.studio.loudness(&content).unwrap().lufs < -21.0);
 }
+
+/// Une capture comme en font certains bureaux : une seule image clé au début,
+/// et un index qui prétend qu'on peut commencer partout.
+fn misleading(dir: &Path) -> std::path::PathBuf {
+    let two = "color=red:s=320x180:r=15:d=4[a];color=blue:s=320x180:r=15:d=4[b];[a][b]concat=n=2,format=yuv420p";
+    let vp8 = ["-c:v", "libvpx", "-deadline", "realtime", "-g", "9999", "-keyint_min", "9999", "-auto-alt-ref", "0"];
+    let clusters = ["-cluster_time_limit", "1000"];
+    let file = make(dir, "capture.webm", &[&["-filter_complex", two][..], &vp8, &clusters].concat());
+    let mut data = std::fs::read(&file).unwrap();
+    let find =
+        |data: &[u8], id: [u8; 4]| -> Vec<usize> { (0..data.len() - 4).filter(|&i| data[i..i + 4] == id).collect() };
+    let segment = find(&data, [0x18, 0x53, 0x80, 0x67])[0] + 4;
+    let index = *find(&data, [0x1C, 0x53, 0xBB, 0x6B]).last().unwrap();
+    let mut points = Vec::new();
+    for at in find(&data, [0x1F, 0x43, 0xB6, 0x75]) {
+        // Le temps du groupe suit l'en-tête : E7, sa taille, sa valeur.
+        let time = (at + 5..at + 14).find(|&i| data[i] == 0xE7).unwrap();
+        let value = data[time + 2..time + 2 + usize::from(data[time + 1] & 0x7F)]
+            .iter()
+            .fold(0u32, |v, b| v << 8 | u32::from(*b));
+        points.extend([0xBB, 0x91, 0xB3, 0x84]);
+        points.extend(value.to_be_bytes());
+        points.extend([0xB7, 0x89, 0xF7, 0x81, 1, 0xF1, 0x84]);
+        points.extend(u32::try_from(at - segment - 8).unwrap().to_be_bytes());
+    }
+    assert!(points.len() > 19 * 4);
+    data.truncate(index);
+    data.extend([0x1C, 0x53, 0xBB, 0x6B, 0x10, 0, 0, 0]);
+    let size = u32::try_from(points.len()).unwrap() | 0x1000_0000;
+    let end = data.len();
+    data[end - 4..].copy_from_slice(&size.to_be_bytes());
+    data.extend(points);
+    let length = (data.len() - segment - 8) as u64 | 0x0100_0000_0000_0000;
+    data[segment..segment + 8].copy_from_slice(&length.to_be_bytes());
+    std::fs::write(&file, data).unwrap();
+    file
+}
+
+#[test]
+fn une_capture_a_l_index_faux_s_exporte() {
+    let pc = pc("Linux");
+    let content = save(&pc, Kind::Content, None, json!({"title": "Capture"}));
+    let file = misleading(pc.dir.path());
+    let direct =
+        Command::new("ffmpeg").args(["-v", "error", "-ss", "5.2", "-i"]).arg(&file).args(["-f", "null", "-"]).status();
+    assert!(!direct.unwrap().success(), "le fichier d'essai devrait poser problème");
+    let asset = pc.studio.import(Some(&content), &file, "capture.webm").unwrap()["id"].as_str().unwrap().to_owned();
+    for (position, start) in [(1, 5_200), (2, 1_000)] {
+        let scene = json!({"title": "Plan", "contentId": content, "position": position, "durationMs": 1_000, "assetId": asset, "inMs": start});
+        save(&pc, Kind::Scene, None, scene);
+    }
+    let film = export(&pc, &content);
+    assert_eq!(frames(&film), 60);
+    near(color(&film, 0.5, 0.5, 0.5), BLUE);
+    near(color(&film, 1.5, 0.5, 0.5), RED);
+}

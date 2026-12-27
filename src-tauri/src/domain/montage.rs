@@ -2,11 +2,12 @@
 use std::path::PathBuf;
 
 use super::{
+    card::{Card, Figure},
     console::Bus,
     entity::{Aspect, CaptionEffect, CaptionPlace, CaptionStyle, Fit},
     export::Export,
     grade::Table,
-    picture::{Area, Doses, Entrance, Framing, Key, Mode, Shape},
+    picture::{Area, Doses, Entrance, Framing, Idle, Key, Mode, Shape},
     transcript::Caption,
     transition::{Blend, Transition},
 };
@@ -15,6 +16,8 @@ use super::{
 pub enum Source {
     Video(PathBuf),
     Image(PathBuf),
+    /// GIF, qui recommence tant que dure le plan.
+    Loop(PathBuf),
     /// Plan pas encore produit : un fond uni tient sa place.
     Missing,
 }
@@ -75,9 +78,11 @@ pub struct Clip {
     pub crossing: Option<Crossing>,
 }
 
-/// Image ou vidéo posée par-dessus les plans.
+/// Image, vidéo, texte ou dessin posé par-dessus les plans.
 #[derive(Debug, Clone)]
 pub struct Overlay {
+    /// Texte ou dessin. `path` est alors vide.
+    pub card: Option<Card>,
     pub path: PathBuf,
     pub still: bool,
     pub size: (u32, u32),
@@ -94,8 +99,33 @@ pub struct Overlay {
     pub key: Key,
     pub entrance: Entrance,
     pub exit: Entrance,
+    pub idle: Idle,
     pub motion_ms: u64,
     pub finish: Finish,
+}
+
+impl Overlay {
+    /// Arrivée possible pour ce calque : une photo ne s'écrit pas.
+    pub fn arrival(&self) -> Entrance {
+        match (self.entrance, &self.card) {
+            (Entrance::Write | Entrance::Words, None) => Entrance::Fade,
+            (Entrance::Words, Some(card)) if card.figure != Figure::Text => Entrance::Write,
+            (entrance, _) => entrance,
+        }
+    }
+
+    /// Un texte ne s'efface pas lettre après lettre.
+    pub fn departure(&self) -> Entrance {
+        match self.exit {
+            Entrance::Write | Entrance::Words => Entrance::Fade,
+            exit => exit,
+        }
+    }
+
+    /// Durée des mouvements, en secondes, pour un calque de `length` secondes.
+    pub fn motion(&self, length: f64) -> f64 {
+        (self.motion_ms as f64 / 1_000.0).clamp(0.0, length / 2.0)
+    }
 }
 
 #[derive(Debug, Clone)]

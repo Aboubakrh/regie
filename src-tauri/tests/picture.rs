@@ -69,7 +69,8 @@ fn le_cadrage_suit_l_ecran() {
     save(&pc, Kind::Scene, Some(&scene), json!({"framing": [{"atMs": 0, "x": 0.0, "y": 0.5, "zoom": 1.0}]}));
     near(color(&export(&pc, &content), 1.0, 0.5, 0.5), RED);
 
-    let moving = json!([{"atMs": 200, "x": 0.0, "y": 0.5, "zoom": 1.0}, {"atMs": 1_800, "x": 1.0, "y": 0.5, "zoom": 2.0}]);
+    let moving =
+        json!([{"atMs": 200, "x": 0.0, "y": 0.5, "zoom": 1.0}, {"atMs": 1_800, "x": 1.0, "y": 0.5, "zoom": 2.0}]);
     for (fit, top) in [("cover", GREEN), ("contain", DARK), ("blur", GREEN)] {
         save(&pc, Kind::Scene, Some(&scene), json!({"fit": fit, "framing": moving}));
         let film = export(&pc, &content);
@@ -150,12 +151,89 @@ fn les_calques_se_posent_par_dessus() {
     let green = "color=0x00D030:s=400x400:r=30:d=2,drawbox=x=100:y=100:w=200:h=200:c=red:t=fill,format=yuv420p";
     let face = ["-f", "lavfi", "-i", green, "-f", "lavfi", "-i", "sine=500:d=2", "-shortest"];
     let face = add(&pc, &content, "visage.mp4", &face);
-    set(json!({"mode": "normal", "assetId": face, "key": "green", "volume": 1.0, "entrance": "left", "motionMs": 400, "rotation": 20.0}));
+    set(
+        json!({"mode": "normal", "assetId": face, "key": "green", "volume": 1.0, "entrance": "left", "motionMs": 400, "rotation": 20.0}),
+    );
     let film = export(&pc, &content);
     near(color(&film, 1.2, 0.5, 0.25), RED);
     near(color(&film, 1.2, 0.3, 0.17), GREEN);
     near(color(&film, 0.52, 0.5, 0.25), GREEN);
     assert_eq!(frames(&film), 60);
+}
+
+#[test]
+fn les_textes_et_les_dessins_se_posent_et_s_animent() {
+    let pc = pc("Linux");
+    let (content, _) = wide(&pc);
+    let block = json!({"figure": "block", "color": "#FF0000"});
+    let layer = json!({
+        "title": "Bloc", "contentId": content, "card": block, "startMs": 500, "durationMs": 1_000,
+        "x": 0.5, "y": 0.25, "w": 0.6, "h": 0.2, "entrance": "write", "exit": "none", "motionMs": 500,
+    });
+    let layer = save(&pc, Kind::Layer, None, layer);
+    let set = |value: Value| save(&pc, Kind::Layer, Some(&layer), value);
+    // Le bloc se trace de gauche à droite.
+    let film = export(&pc, &content);
+    assert_eq!(frames(&film), 60);
+    near(color(&film, 0.3, 0.5, 0.25), GREEN);
+    near(color(&film, 0.76, 0.35, 0.25), RED);
+    near(color(&film, 0.76, 0.65, 0.25), GREEN);
+    near(color(&film, 1.3, 0.65, 0.25), RED);
+    near(color(&film, 1.7, 0.5, 0.25), GREEN);
+
+    // Un texte blanc sur une plaque bleue, tourné, qui grandit d'un point.
+    let text =
+        json!({"figure": "text", "text": "Un index\nrapide", "size": 0.06, "backing": "plate", "back": "#0000FF"});
+    set(json!({"card": text, "entrance": "grow", "rotation": 90.0}));
+    let film = export(&pc, &content);
+    near(color(&film, 0.52, 0.5, 0.36), GREEN);
+    near(color(&film, 1.3, 0.5, 0.36), BLUE);
+    // Tournée d'un quart de tour, la plaque n'est plus large de 60 %.
+    near(color(&film, 1.3, 0.25, 0.25), if 0.2 * 1920.0 / 1080.0 / 2.0 > 0.25 { BLUE } else { GREEN });
+
+    // Tous les mouvements gardent la durée exacte.
+    let ways = ["none", "fade", "left", "right", "up", "down", "pop", "grow", "zoom", "write", "words"];
+    let idles = ["none", "zoom", "float", "pulse", "swing"];
+    for (i, way) in ways.iter().enumerate() {
+        set(
+            json!({"entrance": way, "exit": ways[ways.len() - 1 - i], "idle": idles[i % idles.len()], "mode": if i % 3 == 0 { "multiply" } else { "normal" }}),
+        );
+        let film = export(&pc, &content);
+        assert_eq!(frames(&film), 60, "{way}");
+        near(color(&film, 1.7, 0.5, 0.25), GREEN);
+    }
+
+    // Une image ne s'écrit pas : elle arrive en fondu.
+    let gray = add(&pc, &content, "gris.png", &["-f", "lavfi", "-i", "color=white:s=400x400", "-frames:v", "1"]);
+    set(json!({"card": null, "assetId": gray, "entrance": "write", "exit": "none", "idle": "none", "rotation": 0.0}));
+    let film = export(&pc, &content);
+    near(color(&film, 0.76, 0.5, 0.25), [128, 191, 128]);
+    near(color(&film, 1.3, 0.5, 0.25), [255; 3]);
+}
+
+#[test]
+fn un_gif_recommence_tout_seul() {
+    let pc = pc("Linux");
+    let (content, scene) = wide(&pc);
+    let two = "color=red:s=64x64:r=10:d=0.3[a];color=blue:s=64x64:r=10:d=0.3[b];[a][b]concat=n=2,format=rgb8";
+    let gif = add(&pc, &content, "anime.GIF", &["-filter_complex", two]);
+    let known = pc.workspace.list(Kind::Asset).unwrap().into_iter().find(|a| a["id"] == gif.as_str()).unwrap();
+    assert_eq!((known["category"].as_str(), known["durationMs"].as_u64()), (Some("image"), Some(600)));
+    let layer = json!({
+        "title": "GIF", "contentId": content, "assetId": gif, "startMs": 0, "durationMs": 2_000, "repeat": true,
+        "x": 0.5, "y": 0.25, "w": 0.5, "h": 0.28125, "entrance": "none", "exit": "none",
+    });
+    save(&pc, Kind::Layer, None, layer);
+    save(&pc, Kind::Scene, Some(&scene), json!({"assetId": gif}));
+    let film = export(&pc, &content);
+    assert_eq!(frames(&film), 60);
+    for (at, want) in [(0.15, RED), (0.45, BLUE), (0.75, RED), (1.05, BLUE), (1.95, RED)] {
+        near(color(&film, at, 0.5, 0.25), want);
+        near(color(&film, at, 0.5, 0.8), want);
+    }
+    // Toutes ses images tiennent dans une grille, pour l'aperçu.
+    let name = pc.studio.animation_frames(&gif).unwrap();
+    assert!(name.ends_with(".images"));
 }
 
 #[test]
@@ -165,8 +243,8 @@ fn chaque_effet_et_chaque_couleur_s_exportent() {
     let set = |value: Value| save(&pc, Kind::Scene, Some(&scene), value);
     set(json!({"durationMs": 400}));
     let all = [
-        "blur", "glow", "sharpen", "vignette", "grain", "film", "vhs", "glitch", "rgb", "pixel", "scan", "mirror", "flip",
-        "shake", "pulse", "flash", "bars",
+        "blur", "glow", "sharpen", "vignette", "grain", "film", "vhs", "glitch", "rgb", "pixel", "scan", "mirror",
+        "flip", "shake", "pulse", "flash", "bars",
     ];
     for kind in all {
         set(json!({"effects": [{"kind": kind, "amount": 80}]}));
@@ -201,7 +279,8 @@ fn un_plan_accelere_garde_sa_duree_et_ses_sous_titres() {
     let pc = pc("Linux");
     let content = save(&pc, Kind::Content, None, json!({"title": "Vitesse", "captionStyle": "plate"}));
     let two = "color=red:s=108x192:r=30:d=2[a];color=blue:s=108x192:r=30:d=2[b];[a][b]concat=n=2,format=yuv420p";
-    let args = ["-f", "lavfi", "-i", "aevalsrc=if(gte(t\\,2)\\,0.5*sin(2000*t)\\,0):d=4", "-filter_complex", two, "-shortest"];
+    let args =
+        ["-f", "lavfi", "-i", "aevalsrc=if(gte(t\\,2)\\,0.5*sin(2000*t)\\,0):d=4", "-filter_complex", two, "-shortest"];
     let asset = add(&pc, &content, "code.mp4", &args);
     let captions = json!({"captions": [{"startMs": 2_000, "endMs": 3_000, "text": "Bleu"}]});
     save(&pc, Kind::Asset, Some(&asset), captions);

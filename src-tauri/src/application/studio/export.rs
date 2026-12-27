@@ -41,6 +41,7 @@ impl Studio {
             let asset = scene.asset_id.as_ref().and_then(|id| assets.get(id));
             let source = match asset {
                 Some(a) if a.category == Category::Video => Source::Video(local(a)?),
+                Some(a) if a.is_animated() => Source::Loop(local(a)?),
                 Some(a) if a.category == Category::Image => Source::Image(local(a)?),
                 _ => Source::Missing,
             };
@@ -50,7 +51,11 @@ impl Studio {
                 speed: speed_of(scene.speed),
                 framing: scene.framing.clone(),
                 area: scene.area,
-                finish: if export.audio_only { Finish::default() } else { self.finish(&scene.grade, &scene.effects, &assets)? },
+                finish: if export.audio_only {
+                    Finish::default()
+                } else {
+                    self.finish(&scene.grade, &scene.effects, &assets)?
+                },
                 in_ms: scene.in_ms,
                 duration_ms: scene.duration_ms.max(100),
                 fit: scene.fit,

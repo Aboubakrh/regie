@@ -1,6 +1,7 @@
 import { captionEffectLabel, captionPlaceLabel, captionStyleLabel } from "../../domain/labels";
 import type { Content, Patch } from "../../domain/types";
 import { RangeField, Select } from "../../ui/controls";
+import { Swatches } from "../../ui/Swatches";
 import { usePatch } from "../usePatch";
 
 const COLORS: Record<string, string> = {
@@ -28,23 +29,10 @@ export function CaptionLook({ content }: { content: Content }) {
         <>
           <Select label="Effet" value={content.captionEffect} options={captionEffectLabel} onChange={(captionEffect) => set({ captionEffect })} />
           <RangeField label="Taille" value={content.captionSize} min={60} max={180} step={5} format={(v) => `${v} %`} onSave={(captionSize) => set({ captionSize })} />
-          <Swatches label="Couleur du texte" value={content.captionColor} onChange={(captionColor) => set({ captionColor })} />
-          {content.captionEffect === "highlight" && <Swatches label="Couleur du mot dit" value={content.captionAccent} onChange={(captionAccent) => set({ captionAccent })} />}
+          <Swatches options={COLORS} label="Couleur du texte" value={content.captionColor} onChange={(captionColor) => set({ captionColor })} />
+          {content.captionEffect === "highlight" && <Swatches options={COLORS} label="Couleur du mot dit" value={content.captionAccent} onChange={(captionAccent) => set({ captionAccent })} />}
         </>
       )}
     </>
-  );
-}
-
-function Swatches({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
-  return (
-    <fieldset className="swatches">
-      <legend className="legend">{label}</legend>
-      {Object.entries(COLORS).map(([color, name]) => (
-        <button key={color} type="button" aria-pressed={color === value} aria-label={name} title={name} className={color ? undefined : "auto"} style={color ? { background: color } : undefined} onClick={() => onChange(color)}>
-          {!color && "Auto"}
-        </button>
-      ))}
-    </fieldset>
   );
 }

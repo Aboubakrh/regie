@@ -1,5 +1,6 @@
 //! Adaptateurs concrets : SQLite, fichiers, ffmpeg, réseau local, chiffrement.
 pub mod android;
+mod card;
 pub mod discovery;
 pub mod ffmpeg;
 mod graph;

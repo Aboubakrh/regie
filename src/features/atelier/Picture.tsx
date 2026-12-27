@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { useColorTable, type MediaUrls } from "../../data/hooks";
-import { dosesOf, isPlain, windowAt, type Size } from "../../domain/picture";
+import { useColorTable, useFrames, type MediaUrls } from "../../data/hooks";
+import { dosesOf, frameAt, isPlain, windowAt, type Size } from "../../domain/picture";
+import { isAnimated } from "../../domain/timeline";
 import type { Asset, Fit, Framing, Key, Look } from "../../domain/types";
 import type { Mixer } from "../audio/engine";
 import { useFollow, type Playback } from "./playback";
@@ -43,7 +44,11 @@ export function Picture({ asset, urls, playback, look, fit, framing = [], key_ =
   const canvas = useRef<HTMLCanvasElement>(null);
   const size = useBoxSize(box);
   const film = asset.category === "video";
-  const url = film ? urls.film(asset.hash) : urls.file(asset.hash);
+  // Un GIF est lu dans une grille de ses images : il suit la ligne de temps.
+  const animated = isAnimated(asset);
+  const sheet = useRef<HTMLImageElement>(null);
+  const frames = urls.strip(useFrames(asset));
+  const url = film ? urls.film(asset.hash) : animated ? frames : urls.file(asset.hash);
 
   useFollow(media, playback, position, playing, speed, film);
   useSound(media, film && asset.hasAudio ? sound : undefined, url);
@@ -83,9 +88,38 @@ export function Picture({ asset, urls, playback, look, fit, framing = [], key_ =
     return () => again.forEach(window.clearTimeout);
   }, [drawn, size.w, size.h]);
 
+  useEffect(() => {
+    if (!animated || !url) return;
+    const image = new Image();
+    image.crossOrigin = "anonymous";
+    image.onload = () => {
+      sheet.current = image;
+      repaint.current();
+    };
+    image.src = url;
+    return () => {
+      sheet.current = null;
+    };
+  }, [animated, url]);
+
   useLayoutEffect(() => {
     const element = media.current;
     if (!element || size.w === 0) return;
+    let shown = -1;
+    /** Recopie l'image du GIF à cet instant. */
+    const turnTo = (at: number) => {
+      const [image, cell] = [sheet.current, frameAt(asset.durationMs, at)];
+      const page = element as unknown as HTMLCanvasElement;
+      if (!image) return false;
+      if (cell.x + cell.y * 1000 === shown) return true;
+      shown = cell.x + cell.y * 1000;
+      const [w, h] = [Math.round(cell.w * image.naturalWidth), Math.round(cell.h * image.naturalHeight)];
+      if (page.width !== w || page.height !== h) Object.assign(page, { width: w, height: h });
+      const pen = page.getContext("2d")!;
+      pen.clearRect(0, 0, w, h);
+      pen.drawImage(image, cell.x * image.naturalWidth, cell.y * image.naturalHeight, w, h, 0, 0, w, h);
+      return true;
+    };
     const natural = (): Size => ({ w: element.videoWidth || element.naturalWidth || asset.width, h: element.videoHeight || element.naturalHeight || asset.height });
     let retry = 0;
     const paint = () => {
@@ -93,13 +127,14 @@ export function Picture({ asset, urls, playback, look, fit, framing = [], key_ =
       const source = natural();
       if (!source.w || !source.h) return;
       const at = since(playback.time);
+      if (animated && !turnTo(at)) return;
       const view = windowAt(framing, fit, source, size, at);
       if (!painter.current) {
         // Le fichier entier est agrandi et décalé ; le cadre coupe ce qui dépasse.
         Object.assign(element.style, { width: `${100 / view.w}%`, height: `${100 / view.h}%`, left: `${(-100 * view.x) / view.w}%`, top: `${(-100 * view.y) / view.h}%` });
         return;
       }
-      if (film ? element.readyState < 2 : !element.complete) return;
+      if (film ? element.readyState < 2 : !animated && !element.complete) return;
       try {
         const done = painter.current.draw(element, { view, around: layered ? "none" : fit === "blur" ? "blur" : "plain", doses, table: table ?? null, key: key_, time: Math.max(0, at) / 1000 });
         if (!done) {
@@ -132,7 +167,8 @@ export function Picture({ asset, urls, playback, look, fit, framing = [], key_ =
     };
   });
 
-  if (!url) return null;
+  // La grille d'un GIF arrive après : son cadre doit déjà exister pour être mesuré.
+  if (!url && !animated) return null;
   // La finesse de l'écran, sans dépasser ce que la version légère contient.
   const scale = Math.min(window.devicePixelRatio || 1, 720 / Math.max(1, Math.min(size.w, size.h)));
   const common = { ref: media, src: url, crossOrigin: "anonymous", className: drawn ? "drawn" : undefined } as const;
@@ -140,6 +176,8 @@ export function Picture({ asset, urls, playback, look, fit, framing = [], key_ =
     <div ref={box} className={`picture ${layered ? "layered" : ""}`}>
       {film ? (
         <video {...common} poster={urls.poster(asset.hash)} preload="auto" playsInline muted={!asset.hasAudio || !sound} />
+      ) : animated ? (
+        <canvas ref={media as unknown as RefObject<HTMLCanvasElement>} className={`frames ${drawn ? "drawn" : ""}`} />
       ) : (
         <img {...common} alt="" draggable={false} />
       )}

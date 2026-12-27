@@ -267,7 +267,7 @@ export class Painter {
   }
 
   /** Faux si la vidéo n'a pas encore donné son image : l'ancienne reste affichée. */
-  draw(media: HTMLVideoElement | HTMLImageElement, scene: Scene): boolean {
+  draw(media: HTMLVideoElement | HTMLImageElement | HTMLCanvasElement, scene: Scene): boolean {
     const gl = this.gl;
     const { width: w, height: h } = this.shown;
     if (this.canvas.width !== w || this.canvas.height !== h) Object.assign(this.canvas, { width: w, height: h });

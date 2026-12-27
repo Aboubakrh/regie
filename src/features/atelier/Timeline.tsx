@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { ArrowClockwise, ArrowCounterClockwise, Intersect, MagnifyingGlassMinus, MagnifyingGlassPlus, Plus, Scissors, SpeakerHigh, SpeakerSlash } from "@phosphor-icons/react";
+import { ArrowClockwise, ArrowCounterClockwise, ImageSquare, Intersect, MagnifyingGlassMinus, MagnifyingGlassPlus, PencilLine, Plus, Scissors, SpeakerHigh, SpeakerSlash, TextT, type Icon } from "@phosphor-icons/react";
 import { useWaveform, type MediaUrls } from "../../data/hooks";
 import { trackLabel, transitionLabel } from "../../domain/labels";
-import { clock, laneVolume, lanesOf, type Placed } from "../../domain/timeline";
+import { clock, coverKind, coverNames, coverTitle, laneVolume, lanesOf, type CoverKind, type Placed } from "../../domain/timeline";
 import { gainAt } from "../../domain/mix";
 import { shiftFraming } from "../../domain/picture";
 import type { Asset, Cue, Lane, Layer, Patch, Span, Track } from "../../domain/types";
@@ -46,6 +46,8 @@ interface Props {
   onAddSceneWith: (assetId: string) => void;
   onAddCue: (assetId: string, track: Track, startMs: number, lane: number) => void;
   onAddLayer: (assetId: string, startMs: number, lane: number) => void;
+  /** Pose un texte ou un dessin au curseur. */
+  onAddCard: (kind: "text" | "drawing") => void;
   onChangeLayer: (id: string, change: Patch<"layer">) => void;
   onAddLane: (track: Track) => void;
   onMute: (lane: Lane) => void;
@@ -59,7 +61,9 @@ export function Timeline(props: Props) {
   const { placed, cues, layers, lanes, assets, total, playback, urls, selection, onSelect } = props;
   const rows = lanesOf(lanes, cues);
   // Le calque du dessus est aussi en haut de la ligne de temps.
-  const covers = Array.from({ length: Math.max(0, ...layers.map((l) => l.lane)) + 1 }, (_, i) => i).reverse();
+  // Une piste libre attend toujours au-dessus des autres.
+  const covers = Array.from({ length: Math.max(0, ...layers.map((l) => l.lane)) + 2 }, (_, i) => i).reverse();
+  const names = coverTracks(layers, covers.length - 1);
   const { undo, redo } = useHistory();
   const scroller = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(800);
@@ -94,8 +98,12 @@ export function Timeline(props: Props) {
           <IconButton label="Réduire l’échelle" icon={MagnifyingGlassMinus} disabled={zoom <= 1} onClick={() => setZoom(Math.max(1, zoom / 1.6))} />
           <IconButton label="Agrandir l’échelle" icon={MagnifyingGlassPlus} disabled={zoom >= 16} onClick={() => setZoom(Math.min(16, zoom * 1.6))} />
         </div>
-        {covers.map((lane) => (
-          <div className="track-name" key={lane} title="Images et vidéos posées par-dessus les plans"><span className="ellipsis">{covers.length > 1 ? `Calque ${lane + 1}` : "Calques"}</span></div>
+        <div className="track-name adds">
+          <Button icon={TextT} title="Poser un texte au curseur (T)" onClick={() => props.onAddCard("text")}>Texte</Button>
+          <Button icon={PencilLine} title="Poser une flèche, un cadre ou un pictogramme au curseur" onClick={() => props.onAddCard("drawing")}>Dessin</Button>
+        </div>
+        {covers.slice(1).map((lane) => (
+          <div className="track-name" key={lane} title="Une piste plus haute passe par-dessus les autres"><span className="ellipsis">{names[lane]}</span></div>
         ))}
         <div className="track-name plans">
           Plans
@@ -127,15 +135,19 @@ export function Timeline(props: Props) {
                 if (type === "asset") props.onAddLayer(id, snapped(timeAt(e.clientX), edges()), lane);
               }}
             >
-              {layers.length === 0 && <span className="track-hint">Glisse ici une image ou une vidéo à poser par-dessus les plans</span>}
+              {row === 0 && layers.length > 0 && <span className="track-hint">Piste libre : glisse un élément ici pour le passer devant</span>}
+              {lane === 0 && layers.length === 0 && <span className="track-hint">Glisse ici une image, un GIF ou une vidéo à poser par-dessus les plans</span>}
               {layers.filter((l) => l.lane === lane).map((layer) => {
                 const asset = assets.find((a) => a.id === layer.assetId);
+                const [kind, name] = [coverKind(layer), coverTitle(layer)];
+                const Glyph = COVER_ICONS[kind];
                 return (
                   <Block
                     key={layer.id}
-                    item={asset?.category === "image" ? { ...layer, repeat: true } : layer}
-                    label={`Calque, ${layer.title}`}
-                    title={layer.title}
+                    tone={kind}
+                    item={kind !== "media" || asset?.category === "image" ? { ...layer, repeat: true } : layer}
+                    label={`${coverNames[kind]}, ${name}`}
+                    title={name}
                     file={asset?.durationMs ?? 0}
                     scale={scale}
                     selected={selection?.type === "layer" && selection.id === layer.id}
@@ -144,14 +156,13 @@ export function Timeline(props: Props) {
                       if (playback.time < layer.startMs || playback.time >= layer.startMs + layer.durationMs) playback.seek(layer.startMs + Math.min(layer.motionMs, layer.durationMs / 2));
                     }}
                     snap={(time) => snapped(time, edges(layer.id))}
-                    // Un cran au-dessus de la rangée du haut en crée une nouvelle.
                     rowAt={(dy) => {
-                      const target = Math.min(covers.length - 1, Math.max(-1, row + Math.round(dy / ROW)));
+                      const target = Math.min(covers.length - 1, Math.max(0, row + Math.round(dy / ROW)));
                       return { offset: target - row, place: { lane: covers.length - 1 - target } };
                     }}
                     onChange={(change) => props.onChangeLayer(layer.id, change)}
                   >
-                    {() => <span className="ellipsis">{urls.poster(asset?.hash) && <img src={urls.poster(asset?.hash)} alt="" draggable={false} />}{layer.title}</span>}
+                    {() => <span className="ellipsis">{urls.poster(asset?.hash) ? <img src={urls.poster(asset?.hash)} alt="" draggable={false} /> : <Glyph size={15} aria-hidden />}{name}</span>}
                   </Block>
                 );
               })}
@@ -224,6 +235,17 @@ export function Timeline(props: Props) {
       </div>
     </section>
   );
+}
+
+const COVER_ICONS: Record<CoverKind, Icon> = { media: ImageSquare, text: TextT, drawing: PencilLine };
+
+/** Nom de chaque piste au-dessus des plans, d'après ce qu'elle contient. */
+function coverTracks(layers: Layer[], count: number): string[] {
+  const kinds = Array.from({ length: count }, (_, lane) => {
+    const found = new Set(layers.filter((l) => l.lane === lane).map(coverKind));
+    return found.size === 1 ? coverNames[[...found][0]] : found.size > 1 ? "Mélange" : count === 1 ? coverNames.media : "Piste libre";
+  });
+  return kinds.map((name, lane) => (kinds.filter((k) => k === name).length > 1 ? `${name} ${kinds.slice(0, lane + 1).filter((k) => k === name).length}` : name));
 }
 
 const STEPS = [1000, 2000, 5000, 10_000, 15_000, 30_000, 60_000];
@@ -396,6 +418,7 @@ interface BlockProps<T extends Clip, P> {
   file: number;
   scale: number;
   selected: boolean;
+  tone?: string;
   snap: (time: number) => number;
   rowAt: (dy: number) => { offset: number; place: P };
   onSelect: () => void;
@@ -403,7 +426,7 @@ interface BlockProps<T extends Clip, P> {
   children: (shown: T, width: number) => ReactNode;
 }
 
-function Block<T extends Clip, P>({ item, label, title, file, scale, selected, snap, rowAt, onSelect, onChange, children }: BlockProps<T, P>) {
+function Block<T extends Clip, P>({ item, label, title, file, scale, selected, tone, snap, rowAt, onSelect, onChange, children }: BlockProps<T, P>) {
   type Change = Partial<Clip>;
   const moved = (dx: number): Change => {
     if (Math.abs(dx) < 4) return {};
@@ -432,7 +455,7 @@ function Block<T extends Clip, P>({ item, label, title, file, scale, selected, s
   const width = Math.max(8, shown.durationMs * scale);
   return (
     <div className="cue-box" style={{ left: shown.startMs * scale, width, transform: body.dy ? `translateY(${rowAt(body.dy).offset * ROW}px)` : undefined, zIndex: body.dy ? 1 : undefined }}>
-      <button type="button" className="cue" aria-pressed={selected} aria-label={label} title={title} onClick={onSelect} {...body.handlers}>
+      <button type="button" className="cue" data-tone={tone} aria-pressed={selected} aria-label={label} title={title} onClick={onSelect} {...body.handlers}>
         {children(shown, width)}
       </button>
       <span className="handle start" title="Couper le début" onMouseDown={(e) => e.preventDefault()} {...left.handlers} />

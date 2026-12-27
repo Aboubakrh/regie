@@ -3,7 +3,7 @@ import { RAW, sameTreatment } from "../domain/voice";
 import { useEffect, useMemo } from "react";
 import { QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { scriptStats } from "../domain/labels";
-import { laneVolume } from "../domain/timeline";
+import { isAnimated, laneVolume } from "../domain/timeline";
 import type { Aspect, Asset, CaptureState, Cue, EntityMap, Grade, Job, Kind, Lane, Patch, Span, Treatment } from "../domain/types";
 import { gateway } from "./gateway";
 
@@ -130,6 +130,11 @@ export function useStrip(asset: Asset | undefined, aspect: Aspect): string | und
     queryFn: () => gateway.transitionStrip(asset!.id, aspect),
     enabled: asset !== undefined && asset.blend !== null,
   }).data;
+}
+
+/** Images d'un GIF, préparées à la première demande. */
+export function useFrames(asset: Asset): string | undefined {
+  return useQuery({ queryKey: ["frames", asset.hash], queryFn: () => gateway.animationFrames(asset.id), enabled: isAnimated(asset) }).data;
 }
 
 /** Adresses des fichiers servis par ce PC, ou `undefined` si le fichier n'y est pas encore. */

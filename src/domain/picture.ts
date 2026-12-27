@@ -82,24 +82,68 @@ export function dosesOf(effects: Effect[]): Doses {
   return doses;
 }
 
-/** Transparence et décalage d'un calque pendant son arrivée et son départ. `X`, `Y` : coin haut gauche, en fractions. */
-export function motionOf(layer: Layer, time: number): { opacity: number; dx: number; dy: number } {
-  const motion = Math.min(layer.motionMs, layer.durationMs / 2);
-  const state = { opacity: 1, dx: 0, dy: 0 };
-  if (motion <= 0) return state;
+/** Arrivée possible pour ce calque : une photo ne s'écrit pas. */
+export function arrivalOf({ entrance, card }: Layer): Entrance {
+  if (entrance !== "write" && entrance !== "words") return entrance;
+  if (!card) return "fade";
+  return entrance === "words" && card.figure !== "text" ? "write" : entrance;
+}
+
+export interface Motion {
+  opacity: number;
+  /** En fractions de l'écran. */
+  dx: number;
+  dy: number;
+  scale: number;
+  /** En degrés. */
+  turn: number;
+  /** Part déjà tracée d'un texte ou d'un dessin. */
+  shown: number;
+}
+
+/** État d'un calque à cet instant : arrivée, départ et mouvement continu. Mêmes formules que `infrastructure/picture.rs`. */
+export function motionOf(layer: Layer, time: number): Motion {
+  const motion = Math.min(layer.motionMs, 5000, layer.durationMs / 2);
+  const since = time - layer.startMs;
+  const state: Motion = { opacity: 1, dx: 0, dy: 0, scale: 1, turn: 0, shown: 1 };
   const [left, top] = [layer.x - layer.w / 2, layer.y - layer.h / 2];
-  const pass = (side: Entrance, done: number) => {
-    const part = limit(done, 0, 1);
-    const away = (1 - part) ** 3;
-    if (side === "fade") state.opacity *= part;
+  const pass = (side: Entrance, elapsed: number) => {
+    const rest = 1 - limit(elapsed / motion, 0, 1);
+    const away = rest ** 3;
+    const fade = (length: number) => (state.opacity *= limit(elapsed / length, 0, 1));
+    if (side === "fade") fade(motion);
     if (side === "left") state.dx -= (left + layer.w) * away;
     if (side === "right") state.dx += (1 - left) * away;
     if (side === "up") state.dy -= (top + layer.h) * away;
     if (side === "down") state.dy += (1 - top) * away;
+    if (side === "pop") state.scale *= Math.max(0.05, 1 - 2.70158 * away + 1.70158 * rest ** 2);
+    if (side === "grow") state.scale *= Math.max(0.05, 1 - away);
+    if (side === "zoom") state.scale *= 1 + 0.5 * away;
+    if (side === "pop" || side === "grow" || side === "zoom") fade(motion / 2);
+    if (side === "write" || side === "words") {
+      fade(Math.min(150, motion));
+      state.shown = 1 - rest;
+    }
   };
-  pass(layer.entrance, (time - layer.startMs) / motion);
-  pass(layer.exit, (layer.startMs + layer.durationMs - time) / motion);
+  if (motion > 0) {
+    pass(arrivalOf(layer), since);
+    // Un texte ne s'efface pas lettre après lettre.
+    pass(layer.exit === "write" || layer.exit === "words" ? "fade" : layer.exit, layer.durationMs - since);
+  }
+  const seconds = since / 1000;
+  if (layer.idle === "zoom") state.scale *= 1 + (0.15 * since) / layer.durationMs;
+  if (layer.idle === "pulse") state.scale *= 1 + 0.06 * Math.sin((Math.PI * seconds) / 1.2) ** 2;
+  if (layer.idle === "float") state.dy += 0.012 * Math.sin((2 * Math.PI * seconds) / 3);
+  if (layer.idle === "swing") state.turn = 4 * Math.sin((2 * Math.PI * seconds) / 2.4);
   return state;
+}
+
+/** Case d'un GIF dans sa grille d'images, à cet instant. Mêmes nombres que `ffmpeg.rs`. */
+export function frameAt(durationMs: number, time: number): Window {
+  const count = limit(Math.floor((durationMs * 12) / 1000), 1, 64);
+  const rows = Math.ceil(count / 8);
+  const index = durationMs > 0 ? Math.min(count - 1, Math.floor(((Math.max(0, time) % durationMs) / durationMs) * count)) : 0;
+  return { x: (index % 8) / 8, y: Math.floor(index / 8) / rows, w: 1 / 8, h: 1 / rows };
 }
 
 /** Dispositions prêtes pour montrer un écran et un visage. `scene` est la place du plan en dessous. */

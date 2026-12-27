@@ -43,7 +43,9 @@ const ROUTINE_PERIOD: Duration = Duration::from_secs(15 * 60);
 fn choose_decoders() {
     const RANKS: &str = "GST_PLUGIN_FEATURE_RANK";
     const SHARED: &str = "WEBKIT_GST_DMABUF_SINK_DISABLED";
-    let off = ["h264", "h265", "av1", "vp8", "vp9", "jpeg", "mpeg2video", "mpeg4video", "mpegvideo"].map(|c| format!("nv{c}dec:0")).join(",");
+    let off = ["h264", "h265", "av1", "vp8", "vp9", "jpeg", "mpeg2video", "mpeg4video", "mpegvideo"]
+        .map(|c| format!("nv{c}dec:0"))
+        .join(",");
     // Les réglages de l'utilisateur, placés après, restent prioritaires.
     let ranks = std::env::var(RANKS).map_or(off.clone(), |own| format!("{off},{own}"));
     // SAFETY: appelé en premier, avant tout autre fil d'exécution.
@@ -114,6 +116,7 @@ pub fn run() {
             commands::save_copy,
             commands::import_transitions,
             commands::transition_strip,
+            commands::animation_frames,
             commands::cancel_render,
             commands::open_folder,
             commands::list_transfers,

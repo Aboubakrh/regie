@@ -51,6 +51,18 @@ impl Studio {
         Ok(format!("{}.{key}", asset.hash))
     }
 
+    /// Prépare les images d'un GIF et renvoie leur nom auprès du lecteur.
+    pub fn animation_frames(&self, asset_id: &str) -> Result<String> {
+        const KEY: &str = "images";
+        let asset: Asset = serde_json::from_value(self.find_value(Kind::Asset, asset_id)?).map_err(super::failed)?;
+        let source = self.vault.path(&asset.hash).filter(|_| asset.is_animated()).ok_or(Error::NotFound)?;
+        let target = self.vault.strip(&asset.hash, KEY);
+        if !target.exists() {
+            self.tools.frames(&source, asset.duration_ms, &target)?;
+        }
+        Ok(format!("{}.{KEY}", asset.hash))
+    }
+
     pub(super) fn crossing(&self, scene: &Scene, assets: &HashMap<String, Asset>) -> Result<Option<Crossing>> {
         let look = match scene.transition {
             Transition::None => return Ok(None),

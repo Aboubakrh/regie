@@ -336,6 +336,11 @@ pub fn import_transitions(studio: Atelier, paths: Vec<PathBuf>) -> Vec<String> {
 }
 
 #[tauri::command(async)]
+pub fn animation_frames(studio: Atelier, asset_id: String) -> Result<String> {
+    studio.animation_frames(&asset_id)
+}
+
+#[tauri::command(async)]
 pub fn transition_strip(studio: Atelier, asset_id: String, aspect: Aspect) -> Result<String> {
     studio.transition_strip(&asset_id, aspect)
 }

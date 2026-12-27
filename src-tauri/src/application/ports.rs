@@ -139,6 +139,8 @@ pub trait MediaTools: Send + Sync {
     fn inspect(&self, source: &Path, still: bool) -> Result<Blend>;
     /// Dessine les vingt-quatre étapes d'un modèle dans une seule image : six par ligne.
     fn strip(&self, template: &Template, aspect: Aspect, target: &Path) -> Result<()>;
+    /// Images d'un GIF rangées en grille, `FRAME_COLUMNS` par ligne.
+    fn frames(&self, source: &Path, duration_ms: u64, target: &Path) -> Result<()>;
     /// Volume perçu du mélange complet. `near` : endroit des fichiers temporaires.
     fn loudness(&self, montage: &Montage, near: &Path) -> Result<Loudness>;
     /// `live` reçoit l'image en cours d'assemblage.

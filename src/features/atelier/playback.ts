@@ -114,6 +114,7 @@ export function useFollow(
     if (!media || !enabled) return;
     media.playbackRate = speed;
     let jumped = -Infinity;
+    let asked = -1;
     const follow = () => {
       const at = wanted.current(playback.time);
       if (media.playbackRate !== speed) media.playbackRate = speed;
@@ -125,9 +126,13 @@ export function useFollow(
       const drift = Math.abs(media.currentTime - seconds);
       // En lecture, un petit écart est inaudible ; un saut, lui, s'entend.
       // Recaler coûte cher : un PC en retard n'y arriverait jamais s'il recommençait sans cesse.
-      const patient = playing && drift < 1.5 * Math.max(1, speed) && performance.now() - jumped < 2000;
-      if (drift > (playing ? 0.25 * Math.max(1, speed) : 0.02) && !media.seeking && !patient) {
+      const nearby = drift < 1.5 * Math.max(1, speed) || Math.abs(asked - seconds) < 0.5;
+      const patient = playing && nearby && performance.now() - jumped < 2000;
+      // En pause, le lecteur s'arrête sur l'image la plus proche : la redemander tournerait sans fin.
+      const settled = !playing && Math.abs(asked - seconds) < 0.001;
+      if (drift > (playing ? 0.25 * Math.max(1, speed) : 0.02) && !media.seeking && !patient && !settled) {
         jumped = performance.now();
+        asked = seconds;
         media.currentTime = seconds;
       }
       const finished = at / 1000 >= (media.duration || 0) - 0.04;

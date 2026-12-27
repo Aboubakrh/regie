@@ -1,4 +1,4 @@
-import type { Bus, EffectKind, Entrance, Filter, Key, Mode, Shape, Blend, CaptionEffect, CaptionPlace, CaptionStyle, Quality, Transition, Aspect, Content, Fit, Format, Job, Platform, Resource, SceneState, Section, Status, Style, Track } from "./types";
+import type { Align, Backing, Bus, CardFont, Figure, Idle, EffectKind, Entrance, Filter, Key, Mode, Shape, Blend, CaptionEffect, CaptionPlace, CaptionStyle, Quality, Transition, Aspect, Content, Fit, Format, Job, Platform, Resource, SceneState, Section, Status, Style, Track } from "./types";
 
 export const STATUSES: Status[] = ["idea", "script", "production", "ready", "published"];
 export const statusLabel: Record<Status, string> = {
@@ -123,7 +123,12 @@ export const modeLabel: Record<Mode, string> = {
 };
 export const shapeLabel: Record<Shape, string> = { rect: "Droit", rounded: "Arrondi", circle: "Rond" };
 export const keyLabel: Record<Key, string> = { none: "Aucun", green: "Fond vert", blue: "Fond bleu" };
-export const entranceLabel: Record<Entrance, string> = { none: "Aucun", fade: "Fondu", left: "Par la gauche", right: "Par la droite", up: "Par le haut", down: "Par le bas" };
+export const entranceLabel: Record<Entrance, string> = { none: "Aucun", fade: "Fondu", left: "Par la gauche", right: "Par la droite", up: "Par le haut", down: "Par le bas", pop: "Rebond", grow: "Grandit", zoom: "De tout près", write: "S’écrit", words: "Mot par mot" };
+export const idleLabel: Record<Idle, string> = { none: "Aucun", zoom: "Zoom lent", float: "Flotte", pulse: "Bat", swing: "Se balance" };
+export const figureLabel: Record<Exclude<Figure, "text" | "icon">, string> = { arrow: "Flèche", curve: "Flèche courbe", line: "Trait", box: "Cadre", circle: "Cercle", block: "Surligneur", check: "Coche", cross: "Croix" };
+export const fontLabel: Record<CardFont, string> = { sans: "Titre", serif: "Livre", hand: "Écrit à la main", code: "Code" };
+export const backingLabel: Record<Backing, string> = { none: "Rien", plate: "Plaque", outline: "Contour" };
+export const alignLabel: Record<Align, string> = { left: "Gauche", center: "Centre", right: "Droite" };
 export const busLabel: Record<Bus, string> = { film: "Plans", voice: "Voix", music: "Musique", sfx: "Bruitages" };
 export const trackLabel: Record<Track, string> = { voice: "Voix", music: "Musique", sfx: "Bruitages" };
 export const jobLabel: Record<Job["kind"], string> = {

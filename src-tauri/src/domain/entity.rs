@@ -4,10 +4,11 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
 
 use super::{
+    card::Card,
     console::{Band, Bus, flat},
     error::{Error, Result},
     grade::Grade,
-    picture::{Area, Effect, Entrance, Framing, Key, Mode, Shape},
+    picture::{Area, Effect, Entrance, Framing, Idle, Key, Mode, Shape},
     transcript::Caption,
     transition::{Blend, Transition},
     voice::Treatment,
@@ -462,6 +463,13 @@ pub struct Asset {
     pub created_at: Option<DateTime<Utc>>,
 }
 
+impl Asset {
+    /// Image qui bouge : un GIF.
+    pub fn is_animated(&self) -> bool {
+        self.category == Category::Image && self.title.to_lowercase().ends_with(".gif")
+    }
+}
+
 #[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Track {
@@ -524,7 +532,9 @@ impl Default for Cue {
 pub struct Layer {
     pub title: String,
     pub content_id: String,
+    /// Vide pour un texte ou un dessin.
     pub asset_id: String,
+    pub card: Option<Card>,
     /// Le plus grand est au-dessus.
     pub lane: u32,
     pub start_ms: u64,
@@ -544,6 +554,7 @@ pub struct Layer {
     pub key: Key,
     pub entrance: Entrance,
     pub exit: Entrance,
+    pub idle: Idle,
     /// Durée de l'arrivée et du départ.
     pub motion_ms: u64,
     pub volume: f64,
@@ -560,6 +571,7 @@ impl Default for Layer {
             title: String::new(),
             content_id: String::new(),
             asset_id: String::new(),
+            card: None,
             lane: 0,
             start_ms: 0,
             in_ms: 0,
@@ -575,6 +587,7 @@ impl Default for Layer {
             key: Key::None,
             entrance: Entrance::Fade,
             exit: Entrance::Fade,
+            idle: Idle::None,
             motion_ms: 300,
             volume: 0.0,
             repeat: false,

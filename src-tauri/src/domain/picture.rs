@@ -218,6 +218,32 @@ pub enum Entrance {
     Right,
     Up,
     Down,
+    /// Grandit d'un coup sec, en dépassant un peu sa taille.
+    Pop,
+    /// Grandit depuis un point.
+    Grow,
+    /// Arrive de plus près que l'écran.
+    Zoom,
+    /// Se trace, ou s'écrit lettre après lettre. Textes et dessins seulement.
+    Write,
+    /// Mot après mot. Textes seulement.
+    Words,
+}
+
+/// Mouvement d'un calque tant qu'il est là.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Idle {
+    #[default]
+    None,
+    /// Grandit lentement.
+    Zoom,
+    /// Monte et descend.
+    Float,
+    /// Bat comme un cœur.
+    Pulse,
+    /// Se balance.
+    Swing,
 }
 
 #[cfg(test)]

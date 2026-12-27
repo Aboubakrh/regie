@@ -159,15 +159,34 @@ Régie devine le type. S'il se trompe, change **Type de modèle**. Tes modèles 
 
 Les effets internes de CapCut, Premiere ou After Effects (`.mogrt`, `.prproj`, `.aep`) ne s'ouvrent que dans leur logiciel. Cherche plutôt leur version vidéo, et vérifie que tu as le droit de l'utiliser.
 
-### Poser une image ou une vidéo par-dessus
+### Empiler des pistes au-dessus des plans
 
-La rangée **Calques**, au-dessus des plans, reçoit un logo, une photo, une flèche ou une autre vidéo. Glisse un fichier dessus, ou utilise **Poser par-dessus les plans** dans la liste.
+Tout ce qui est au-dessus de la rangée **Plans** s'affiche par-dessus la vidéo. La piste du haut passe devant les autres. Il reste toujours une **piste libre** en haut : glisse un élément dessus pour le passer devant tout le reste.
 
-- Tire le calque sur l'image pour le placer, et son coin pour l'agrandir.
+Chaque piste prend le nom de ce qu'elle contient : **Texte**, **Dessin** ou **Images**.
+
+**Une image, une vidéo ou un GIF animé** : glisse le fichier sur une piste, ou utilise **Poser par-dessus les plans** dans la liste. Un GIF recommence tout seul.
+
+- Tire l'élément sur l'image pour le placer, et son coin pour l'agrandir.
 - **Mélange avec l'image** : choisis **Lumière** pour une vidéo à fond noir (lumière, poussière, flammes).
 - **Fond à enlever** retire un fond vert ou bleu.
-- **Forme** l'arrondit ou en fait un rond. **Arrivée** et **Départ** l'animent.
-- Pour empiler plusieurs calques, tire-en un vers le haut.
+- **Forme** l'arrondit ou en fait un rond.
+
+### Écrire un texte sur l'image
+
+Place le curseur, puis clique sur **Texte** ou appuie sur **T**. Écris à droite, et choisis un style : titre, plaque, code, livre ou écriture à la main. Pour changer un texte, clique deux fois dessus dans l'image.
+
+### Expliquer avec un dessin
+
+Clique sur **Dessin**. Tu as des flèches, des cadres, un cercle, une coche, une croix, et des pictogrammes comme le serveur, la base de données, le nuage ou le terminal. Choisis la couleur et le contour, puis place le dessin sur ce que tu expliques.
+
+### Animer un texte, un dessin ou une image
+
+- **Arrivée** : fondu, glissé, rebond, zoom. Un texte peut aussi s'écrire lettre par lettre ou apparaître mot par mot, et une flèche se tracer.
+- **Pendant** : un mouvement léger tant que l'élément est affiché.
+- **Départ** : la façon dont il disparaît.
+
+Pour expliquer un concept par étapes, pose plusieurs éléments et décale leur début : ils arrivent l'un après l'autre.
 
 ### Corriger l'image
 
@@ -297,6 +316,7 @@ Ces réglages sont propres à chaque PC.
 - **Espace** : lire ou mettre en pause, dans le montage
 - **Flèches** : avancer d'une image, ou d'une seconde avec Maj
 - **S** : couper au curseur
+- **T** : ajouter un texte
 - **Suppr** : retirer le plan, le calque ou le son sélectionné
 
 ## Résoudre un problème
@@ -319,7 +339,7 @@ Sous Linux, accepte la demande de partage de ton bureau. Il faut les paquets `gs
 
 ### Des réglages manquent sur l'autre PC
 
-Les calques, l'image et le mixage demandent Régie 0.10 ou plus récent sur tous tes PC.
+Les textes, les dessins et les GIF animés demandent Régie 0.11 ou plus récent sur tous tes PC.
 
 ### Un transfert reste en attente
 

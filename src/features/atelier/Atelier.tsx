@@ -4,7 +4,8 @@ import { gateway } from "../../data/gateway";
 import { useJobs, useMediaUrls, useRecords, useRemove, useSave, useVoiceSpans } from "../../data/hooks";
 import { aspectRatio } from "../../domain/labels";
 import { PLAIN, WHOLE, arrange, fitIn, shiftFraming, type Arrangement } from "../../domain/picture";
-import { freeLane, freeLayerLane, guessTrack, isPicture, laneOf, lanesOf, placeScenes, plainLane, positionBefore, totalDuration } from "../../domain/timeline";
+import { coverTitle, freeLane, guessTrack, isAnimated, isPicture, laneOf, lanesOf, placeCover, placeScenes, plainLane, positionBefore, totalDuration, type CoverKind } from "../../domain/timeline";
+import { fitText } from "../../domain/card";
 import type { Asset, Content, Cue, Lane, Layer, Look, Patch, Scene, Track } from "../../domain/types";
 import { Button } from "../../ui/controls";
 import { Splitter, usePanel } from "../../ui/panels";
@@ -20,6 +21,7 @@ import { history } from "../history";
 import { usePatch } from "../usePatch";
 import { useUndoableRemove } from "../useUndoableRemove";
 import { Inspector } from "./Inspector";
+import { ARROW_CARD, TEXT_CARD, figurePatch, pace } from "./figures";
 import { LayerHandles } from "./LayerHandles";
 import { LayerSettings } from "./LayerSettings";
 import { LibraryPanel } from "./LibraryPanel";
@@ -162,7 +164,7 @@ function Workshop({ content, data, page, onPage, onRecord }: Props & { data: Dat
   };
   const current = usePlaybackValue(playback, (p) => Math.max(0, placed.findIndex((s) => p.time < s.end)));
   /** Ce que règle la page Image : le calque ou le plan choisi, sinon le plan affiché. */
-  const target = layer ? { kind: "layer" as const, id: layer.id, name: layer.title, asset: assets.find((a) => a.id === layer.assetId) } : ((p) => p && { kind: "scene" as const, id: p.scene.id, name: `Plan ${p.number}`, asset: p.asset })(scene ?? placed[current]);
+  const target = layer ? { kind: "layer" as const, id: layer.id, name: coverTitle(layer), asset: assets.find((a) => a.id === layer.assetId) } : ((p) => p && { kind: "scene" as const, id: p.scene.id, name: `Plan ${p.number}`, asset: p.asset })(scene ?? placed[current]);
   const targetId = target?.id;
   useEffect(() => setComparing(false), [targetId, page]);
   useEffect(() => {
@@ -213,18 +215,36 @@ function Workshop({ content, data, page, onPage, onRecord }: Props & { data: Dat
     const left = total - startMs;
     const natural = asset.category === "video" ? asset.durationMs : 4000;
     const durationMs = Math.max(500, left > 500 ? Math.min(natural, left) : natural);
-    void newLayer({
+    void addCover(lane, "media", {
       title: asset.title,
-      contentId: content.id,
       assetId: asset.id,
       startMs,
       durationMs,
-      lane: lane ?? freeLayerLane(layers, startMs, startMs + durationMs),
       volume: asset.hasAudio ? 1 : 0,
+      repeat: isAnimated(asset),
       ...fitIn({ w: asset.width, h: asset.height }, frame, 0.6),
     });
-    // Juste après son arrivée : à sa première image, un fondu est encore invisible.
-    if (playback.time < startMs + 400 || playback.time >= startMs + durationMs) playback.seek(startMs + 400);
+  };
+  /** Sans piste demandée, l'élément rejoint ses semblables. */
+  const addCover = async (lane: number | undefined, kind: CoverKind, patch: Patch<"layer"> & { startMs: number; durationMs: number }) => {
+    const { startMs, durationMs } = patch;
+    const place = lane === undefined ? placeCover(layers, kind, startMs, startMs + durationMs) : { lane, shift: false };
+    await history.together(async () => {
+      if (place.shift) for (const l of layers) if (l.lane >= place.lane) await patchLayer(l.id, { lane: l.lane + 1 });
+      await newLayer({ contentId: content.id, lane: place.lane, ...patch });
+    });
+    // Juste après son arrivée : à sa première image, il est encore invisible.
+    const seen = startMs + Math.min(durationMs / 2, (patch.motionMs ?? 300) + 100);
+    if (playback.time < seen || playback.time >= startMs + durationMs) playback.seek(seen);
+  };
+  const addCard = async (kind: "text" | "drawing") => {
+    playback.pause();
+    const startMs = Math.round(playback.time >= total ? Math.max(0, total - 3000) : playback.time);
+    const left = total - startMs;
+    const durationMs = left > 500 ? Math.min(3000, left) : 3000;
+    const base = { startMs, durationMs, exit: "fade" as const };
+    if (kind === "drawing") return addCover(undefined, kind, { ...base, title: "Dessin", entrance: "write", motionMs: pace(ARROW_CARD, "write", durationMs), ...figurePatch(ARROW_CARD, "arrow", frame) });
+    return addCover(undefined, kind, { ...base, title: "Texte", y: 0.3, entrance: "words", motionMs: pace(TEXT_CARD, "words", durationMs), ...(await fitText(TEXT_CARD, frame)) });
   };
   const arrangeLayer = (kind: Arrangement) => {
     if (!layer) return;
@@ -239,7 +259,7 @@ function Workshop({ content, data, page, onPage, onRecord }: Props & { data: Dat
     assetId: asset.id,
     state: "done",
     inMs: 0,
-    ...(!hasText && asset.durationMs > 0 ? { durationMs: asset.durationMs } : {}),
+    ...(!hasText && asset.category === "video" && asset.durationMs > 0 ? { durationMs: asset.durationMs } : {}),
     speed: 1,
     framing: [],
   });
@@ -364,7 +384,7 @@ function Workshop({ content, data, page, onPage, onRecord }: Props & { data: Dat
   const deleteSelection = () => {
     if (scene) removeScene(scene.scene.id, `Plan ${scene.number}`);
     if (cue) removeCue(cue.id, cue.title);
-    if (layer) removeLayer(layer.id, layer.title);
+    if (layer) removeLayer(layer.id, coverTitle(layer));
     if (scene || cue || layer) setSelection(null);
   };
 
@@ -382,6 +402,9 @@ function Workshop({ content, data, page, onPage, onRecord }: Props & { data: Dat
         playback.toggle();
       } else if (e.key.toLowerCase() === "s" && !e.ctrlKey && !e.metaKey) {
         split();
+      } else if (e.key.toLowerCase() === "t" && !e.ctrlKey && !e.metaKey && !e.altKey && page === "atelier" && placed.length > 0) {
+        e.preventDefault();
+        void addCard("text");
       } else if (e.key === "Delete" || e.key === "Backspace") {
         if (selection) deleteSelection();
       } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -483,6 +506,7 @@ function Workshop({ content, data, page, onPage, onRecord }: Props & { data: Dat
           mixer={mixer}
           probe={page === "image" && look ? show : undefined}
           probed={layer?.id}
+          onPick={(id) => setSelection({ type: "layer", id })}
           handles={layer && page === "atelier" && (
             <LayerHandles layer={shownLayers.find((l) => l.id === layer.id)!} playback={playback} onDraft={(change) => setDraft(change && { kind: "layer", id: layer.id, change })} onSave={(change) => commit({ kind: "layer", id: layer.id, change })} />
           )}
@@ -518,6 +542,7 @@ function Workshop({ content, data, page, onPage, onRecord }: Props & { data: Dat
             total={total}
             playback={playback}
             onDraft={(change) => setDraft(change && { kind: "layer", id: layer.id, change })}
+            onSave={(change) => commit({ kind: "layer", id: layer.id, change })}
             onArrange={arrangeLayer}
             onLook={() => onPage("image")}
             onDelete={deleteSelection}
@@ -562,6 +587,7 @@ function Workshop({ content, data, page, onPage, onRecord }: Props & { data: Dat
           const asset = assets.find((a) => a.id === id);
           if (asset) addLayer(asset, startMs, lane);
         }}
+        onAddCard={(kind) => void addCard(kind)}
         onChangeLayer={(id, change) => void patchLayer(id, change)}
         lanes={content.lanes}
         onAddLane={addLane}

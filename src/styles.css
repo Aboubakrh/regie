@@ -1,5 +1,11 @@
 @import "@fontsource-variable/schibsted-grotesk";
 
+/* Les fichiers mêmes de l'export, sous des noms à part. */
+@font-face { font-family: "Regie Sans"; src: url("../src-tauri/polices/SchibstedGrotesk-Bold.ttf"); }
+@font-face { font-family: "Regie Serif"; src: url("../src-tauri/polices/Lora-Bold.ttf"); }
+@font-face { font-family: "Regie Hand"; src: url("../src-tauri/polices/Caveat-Bold.ttf"); }
+@font-face { font-family: "Regie Code"; src: url("../src-tauri/polices/FiraCode-SemiBold.ttf"); }
+
 :root {
   color-scheme: light;
   --page: #f3f1ea;
@@ -522,7 +528,10 @@ p.notice { display: block; }
 .picture > :is(img, video) { position: absolute; max-width: none; object-fit: fill; }
 .picture > .drawn { opacity: 0; }
 .picture > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.overlay { position: absolute; overflow: hidden; }
+.picture > .frames { inset: auto; }
+.card-view { position: absolute; inset: 0; font-weight: 400; }
+.card-view > svg { display: block; width: 100%; height: 100%; }
+.overlay { position: absolute; overflow: hidden; cursor: pointer; }
 .viewer-frame > .handles { pointer-events: none; }
 .handles-box { position: absolute; border: 2px solid #8fa6e8; box-shadow: 0 0 0 1px rgb(27 28 30 / 0.6); cursor: move; pointer-events: auto; touch-action: none; }
 .handles-box > span { position: absolute; right: -8px; bottom: -8px; width: 16px; height: 16px; border: 2px solid #1b1c1e; border-radius: 3px; background: #8fa6e8; cursor: nwse-resize; touch-action: none; }
@@ -595,3 +604,22 @@ p.notice { display: block; }
 .screen-status strong { font-variant-numeric: tabular-nums; }
 .track-name > span.ellipsis { line-height: 28px; }
 .readout { font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Textes et dessins */
+.track-name.adds { gap: 4px; padding: 0 4px !important; }
+.track-name.adds .button { flex: 1; min-width: 0; min-height: 26px; padding: 2px 5px; gap: 4px; font-size: 12px; }
+.cue[data-tone="text"] { background: var(--ink); color: var(--surface); }
+.cue[data-tone="drawing"] { background: var(--brick-tint); color: var(--brick); }
+.track.covers .cue svg { flex: none; margin-left: 8px; }
+.text-styles, .figures { display: flex; flex-wrap: wrap; gap: 6px; }
+.text-styles button { height: 40px; padding: 4px; border: 1px solid var(--line); border-radius: 4px; background: #8d8c86; }
+.text-styles button:hover, .figures button:hover { border-color: var(--field-line); }
+.text-styles span, .text-styles svg { display: block; height: 100%; }
+.figures { max-height: 214px; overflow-y: auto; }
+.figures button { display: grid; place-items: center; width: 38px; height: 34px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: var(--page); color: var(--ink); }
+.figures button[aria-pressed="true"] { border-color: var(--cobalt); background: var(--cobalt-tint); }
+.figures button > span { display: block; width: 26px; }
+.figures button > span > svg { display: block; width: 100%; }
+.swatches .free { position: relative; display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--field-line); border-radius: 4px; background: var(--surface); cursor: pointer; }
+.swatches .free[data-chosen] { outline: 2px solid var(--cobalt); outline-offset: 2px; }
+.swatches .free input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }

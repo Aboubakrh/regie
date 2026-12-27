@@ -14,6 +14,7 @@ import { gateway } from "../../data/gateway";
 import { useToast } from "../../ui/feedback";
 import { crossingMs, draw } from "./crossing";
 import { useFollow, usePlaybackValue, type Playback } from "./playback";
+import { CardView } from "./CardView";
 import { Picture, useBoxSize, type Probe } from "./Picture";
 import { busId, type Mixer } from "../audio/engine";
 
@@ -33,6 +34,8 @@ interface Props {
   /** Reçoit l'image du plan, ou du calque `probed`. */
   probe?: Probe;
   probed?: string;
+  /** Un calque est choisi sur l'image. */
+  onPick?: (id: string) => void;
   /** Poignées du calque choisi. */
   handles?: ReactNode;
   /** Boutons ajoutés à la barre de lecture. */
@@ -40,14 +43,14 @@ interface Props {
 }
 
 /** Le montage tel qu'il est maintenant : plans prêts en vidéo, les autres en texte. */
-export function Stage({ content, placed, cues, assets, models, voice, urls, playback, layers, mixer, probe, probed, handles, tools }: Props) {
+export function Stage({ content, placed, cues, assets, models, voice, urls, playback, layers, mixer, probe, probed, onPick, handles, tools }: Props) {
   const playing = usePlaybackValue(playback, (p) => p.playing);
   return (
     <div className="viewer">
       <Frame aspect={content.aspect}>
         <div className="picture-stack">
           <Film content={content} placed={placed} models={models} urls={urls} playing={playing} playback={playback} mixer={mixer} probe={probed ? undefined : probe} />
-          <Layers {...{ layers, assets, urls, playing, playback, mixer, probe, probed }} />
+          <Layers {...{ layers, assets, urls, playing, playback, mixer, probe, probed, onPick }} />
         </div>
         <CaptionLayer content={content} placed={placed} cues={cues} assets={assets} playback={playback} />
         <Curtain length={content.endingMs} playback={playback} />
@@ -285,22 +288,22 @@ function Plan({ placed, role, playing, urls, playback, mixer, probe }: PlanProps
 
 const percent = (v: number) => `${v * 100}%`;
 
-interface LayersProps extends Pick<Props, "layers" | "assets" | "urls" | "playback" | "mixer" | "probe" | "probed"> {
+interface LayersProps extends Pick<Props, "layers" | "assets" | "urls" | "playback" | "mixer" | "probe" | "probed" | "onPick"> {
   playing: boolean;
 }
 
 /** Les calques, chargés un peu avant leur arrivée. */
-function Layers({ layers, assets, urls, playing, playback, mixer, probe, probed }: LayersProps) {
+function Layers({ layers, assets, urls, playing, playback, mixer, probe, probed, onPick }: LayersProps) {
   const sorted = [...layers].sort((a, b) => a.lane - b.lane || a.startMs - b.startMs || a.id.localeCompare(b.id));
   const near = usePlaybackValue(playback, ({ time }) => sorted.filter((l) => time > l.startMs - 1500 && time < l.startMs + l.durationMs + 100).map((l) => l.id).join());
   return sorted.filter((l) => near.includes(l.id)).map((layer) => {
     const asset = assets.find((a) => a.id === layer.assetId);
-    if (!asset || !isPicture(asset) || !urls.has(asset.hash)) return null;
-    return <LayerView key={layer.id} {...{ layer, asset, urls, playing, playback, mixer }} probe={probed === layer.id ? probe : undefined} />;
+    if (!layer.card && (!asset || !isPicture(asset) || !urls.has(asset.hash))) return null;
+    return <LayerView key={layer.id} {...{ layer, asset, urls, playing, playback, mixer, onPick }} probe={probed === layer.id ? probe : undefined} />;
   });
 }
 
-function LayerView({ layer, asset, urls, playing, playback, mixer, probe }: Pick<Props, "urls" | "playback" | "mixer" | "probe"> & { layer: Layer; asset: Asset; playing: boolean }) {
+function LayerView({ layer, asset, urls, playing, playback, mixer, probe, onPick }: Pick<Props, "urls" | "playback" | "mixer" | "probe" | "onPick"> & { layer: Layer; asset?: Asset; playing: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const size = useBoxSize(ref);
   const inside = (time: number) => time >= layer.startMs && time < layer.startMs + layer.durationMs;
@@ -308,32 +311,33 @@ function LayerView({ layer, asset, urls, playing, playback, mixer, probe }: Pick
   useLayoutEffect(() => {
     const apply = () => {
       if (!ref.current) return;
-      const { opacity, dx, dy } = motionOf(layer, Math.min(playback.time, layer.startMs + layer.durationMs - 1));
+      const { opacity, dx, dy, scale, turn } = motionOf(layer, Math.min(playback.time, layer.startMs + layer.durationMs - 1));
       ref.current.style.opacity = String((opacity * layer.opacity) / 100);
       // En parts de sa propre taille : le cadre n'a pas besoin d'être mesuré.
-      ref.current.style.transform = `translate(${(dx / layer.w) * 100}%, ${(dy / layer.h) * 100}%) rotate(${layer.rotation}deg)`;
+      ref.current.style.transform = `translate(${(dx / layer.w) * 100}%, ${(dy / layer.h) * 100}%) rotate(${layer.rotation + turn}deg) scale(${scale})`;
     };
     apply();
     return playback.subscribe(apply);
   }, [layer, playback]);
-  const round = asset.durationMs - (layer.repeat ? 0 : layer.inMs);
+  const round = (asset?.durationMs ?? 0) - (layer.repeat ? 0 : layer.inMs);
   const from = layer.repeat ? 0 : layer.inMs;
   const small = Math.min(size.w, size.h);
   return (
     <div
       ref={ref}
       className="overlay"
+      onPointerDown={onPick && (() => onPick(layer.id))}
       style={{
         left: percent(layer.x - layer.w / 2),
         top: percent(layer.y - layer.h / 2),
         width: percent(layer.w),
         height: percent(layer.h),
         visibility: visible ? "visible" : "hidden",
-        borderRadius: layer.shape === "circle" ? small / 2 : layer.shape === "rounded" ? small * 0.08 : 0,
+        borderRadius: layer.card ? 0 : layer.shape === "circle" ? small / 2 : layer.shape === "rounded" ? small * 0.08 : 0,
         mixBlendMode: layer.mode === "softlight" ? "soft-light" : layer.mode,
       }}
     >
-      <Picture
+      {layer.card ? <CardView layer={layer} playback={playback} /> : asset && <Picture
         key={`${asset.hash}${urls.film(asset.hash)}`}
         asset={asset}
         urls={urls}
@@ -350,7 +354,7 @@ function LayerView({ layer, asset, urls, playing, playback, mixer, probe }: Pick
         playing={playing && visible}
         sound={{ mixer, bus: "film:0", volume: visible ? layer.volume : 0 }}
         probe={visible ? probe : undefined}
-      />
+      />}
     </div>
   );
 }

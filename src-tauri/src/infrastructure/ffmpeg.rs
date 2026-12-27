@@ -11,8 +11,9 @@ use std::{
 use serde_json::Value;
 
 use super::{
+    card,
     graph::{Prepared, args, loudness_args, render_args, strip_args},
-    picture::{overlay_size, shape_mask, table_name},
+    picture::{card_steps, overlay_size, shape_mask, table_name},
     subtitles::Subtitles,
 };
 use crate::{
@@ -53,6 +54,12 @@ pub(super) fn command(program: &Path) -> Command {
         command.creation_flags(CREATE_NO_WINDOW);
     }
     command
+}
+
+/// Images gardées d'un GIF pour l'aperçu. Mêmes nombres que `frameAt`, dans l'atelier.
+const FRAME_COLUMNS: u64 = 8;
+fn frame_count(duration_ms: u64) -> u64 {
+    (duration_ms * 12 / 1_000).clamp(1, 64)
 }
 
 fn failed(e: impl ToString) -> Error {
@@ -196,6 +203,7 @@ impl MediaTools for Ffmpeg {
         if !output.status.success() || !readable {
             return Err(failed("fichier illisible ou incomplet"));
         }
+        let animated = video.is_some_and(|v| v["codec_name"] == "gif");
         let number = |v: &Value| v.as_u64().unwrap_or(0) as u32;
         let (mut width, mut height) = video.map(|v| (number(&v["width"]), number(&v["height"]))).unwrap_or_default();
         // Les vidéos de téléphone sont souvent stockées couchées, avec une rotation.
@@ -208,7 +216,7 @@ impl MediaTools for Ffmpeg {
         }
         let duration = json["format"]["duration"].as_str().and_then(|d| d.parse::<f64>().ok()).unwrap_or(0.0);
         Ok(MediaInfo {
-            duration_ms: if category == Category::Image { 0 } else { (duration * 1_000.0).round() as u64 },
+            duration_ms: if category == Category::Image && !animated { 0 } else { (duration * 1_000.0).round() as u64 },
             width,
             height,
             has_audio: audio.is_some(),
@@ -322,6 +330,31 @@ impl MediaTools for Ffmpeg {
             let data = if layer.shape == Shape::Rect { Vec::new() } else { shape_mask(layer.shape, w, h) };
             masks.push(write(format!("masque{n}.pgm"), data)?);
         }
+        let mut cards = Vec::new();
+        for (n, layer) in montage.layers.iter().enumerate() {
+            let Some(card) = &layer.card else {
+                cards.push(String::new());
+                continue;
+            };
+            let frame = montage.size();
+            let unit = f64::from(frame.0.min(frame.1));
+            let steps = card_steps(layer, montage.fps());
+            let mut former: Option<(String, Vec<u8>)> = None;
+            for (i, shown) in steps.iter().enumerate() {
+                if cancel.load(Ordering::Relaxed) {
+                    return Err(Error::Cancelled);
+                }
+                let svg = card::svg(card, overlay_size(layer, frame), unit, layer.arrival(), *shown);
+                // Entre deux lettres, l'image ne change pas.
+                let data = match former.take() {
+                    Some((same, data)) if same == svg => data,
+                    _ => card::png(&svg, overlay_size(layer, frame), &card.color)?,
+                };
+                write(format!("carte{n}-{i:04}.png"), data.clone())?;
+                former = Some((svg, data));
+            }
+            cards.push(format!("carte{n}-%04d.png"));
+        }
         let prepared = Prepared {
             target,
             live,
@@ -329,6 +362,7 @@ impl MediaTools for Ffmpeg {
             decoders: &decoders,
             layer_decoders: &layer_decoders,
             masks: &masks,
+            cards: &cards,
             gain,
         };
         self.run_in(folder.path(), render_args(montage, &prepared), montage.total_ms(), cancel, progress)
@@ -367,6 +401,30 @@ impl MediaTools for Ffmpeg {
     fn strip(&self, template: &Template, aspect: Aspect, target: &Path) -> Result<()> {
         let decoder = self.decoder(&template.path);
         atomically(target, |out| self.quick(strip_args(template, decoder.as_deref(), aspect, out)))
+    }
+
+    fn frames(&self, source: &Path, duration_ms: u64, target: &Path) -> Result<()> {
+        let count = frame_count(duration_ms);
+        let rate = count as f64 * 1_000.0 / duration_ms.max(1) as f64;
+        let filters = format!(
+            "fps={rate:.5},tpad=stop={count}:stop_mode=clone,trim=end_frame={count},scale='min(300,iw)':-2,format=rgba,tile={FRAME_COLUMNS}x{}",
+            count.div_ceil(FRAME_COLUMNS)
+        );
+        atomically(target, |out| {
+            self.quick(args![
+                "-i",
+                source.display(),
+                "-vf",
+                filters,
+                "-frames:v",
+                1,
+                "-c:v",
+                "png",
+                "-f",
+                "image2",
+                out.display()
+            ])
+        })
     }
 
     fn treat(&self, source: &Path, treatment: &Treatment, target: &Path) -> Result<()> {

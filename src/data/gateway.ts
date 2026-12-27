@@ -84,6 +84,9 @@ export const gateway = {
   importTransitions: (paths: string[]) => invoke<string[]>("import_transitions", { paths }),
   transitionStrip: (assetId: string, aspect: Aspect) => invoke<string>("transition_strip", { assetId, aspect }),
 
+  /** Images d’un GIF, rangées en grille. */
+  animationFrames: (assetId: string) => invoke<string>("animation_frames", { assetId }),
+
   export: (contentId: string, options: Export) => invoke<void>("export", { contentId, export: options }),
   showExport: (contentId: string) => invoke<void>("show_export", { contentId }),
   chooseCopy: (name: string) => save({ title: "Enregistrer sous", defaultPath: name }),

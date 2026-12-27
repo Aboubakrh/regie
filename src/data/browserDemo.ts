@@ -12,7 +12,7 @@ const blank: Record<Kind, object> = {
   routine: { target: "content", weekday: 1, count: 1, active: true },
   resource: { type: "links", state: "todo", url: "", price: "", notes: "" },
   scene: { contentId: "", position: 0, narration: "", direction: "", state: "todo", assetId: null, inMs: 0, durationMs: 4000, fit: "cover", volume: 0, transition: "none", transitionMs: 500, transitionAsset: null, speed: 1, framing: [], area: WHOLE, grade: PLAIN, effects: [] },
-  layer: { contentId: "", assetId: "", lane: 0, startMs: 0, inMs: 0, durationMs: 4000, x: 0.5, y: 0.5, w: 0.5, h: 0.5, rotation: 0, opacity: 100, mode: "normal", shape: "rect", key: "none", entrance: "fade", exit: "fade", motionMs: 300, volume: 0, repeat: false, grade: PLAIN, effects: [] },
+  layer: { contentId: "", assetId: "", card: null, lane: 0, startMs: 0, inMs: 0, durationMs: 4000, x: 0.5, y: 0.5, w: 0.5, h: 0.5, rotation: 0, opacity: 100, mode: "normal", shape: "rect", key: "none", entrance: "fade", exit: "fade", idle: "none", motionMs: 300, volume: 0, repeat: false, grade: PLAIN, effects: [] },
   asset: { contentId: null, category: "file", origin: "import", hash: "", size: 0, durationMs: 0, width: 0, height: 0, hasAudio: false, version: 1, captions: [], blend: null, updatedAt: null },
   cue: { contentId: "", assetId: "", track: "voice", lane: 0, startMs: 0, inMs: 0, durationMs: 0, volume: 1, fadeInMs: 0, fadeOutMs: 0, duck: 0, repeat: false, treatment: { noise: 0, warmth: 0, clarity: 0, compression: 0, sibilance: 0, room: 0, pitch: 0, leveled: false, loud: false } },
 };
@@ -97,6 +97,7 @@ export function startDemo() {
       case "voice_spans": return [[0, 9000], [11_000, 20_000]];
       case "import_transitions": return [];
       case "transition_strip": return "";
+      case "animation_frames": return "";
       case "treat_voice": return "h4";
       case "list_microphones": return [{ id: "m", name: "Micro interne" }];
       case "screen_choice": return { askedBySystem: false, sources: [{ id: "0,0,1920,1080", name: "Écran 1 (1920 × 1080)" }] };

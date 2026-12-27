@@ -1,3 +1,5 @@
+import { linesOf } from "./card";
+import { figureLabel } from "./labels";
 import type { Asset, Bus, Content, Cue, Lane, Layer, Scene, Track } from "./types";
 
 export interface Placed {
@@ -78,13 +80,33 @@ export function freeLane(cues: Cue[], track: Track, start: number, end: number):
   return lane;
 }
 
-/** Première rangée de calques libre à cet endroit. */
-export function freeLayerLane(layers: Layer[], start: number, end: number): number {
-  const busy = layers.filter((l) => l.startMs < end && start < l.startMs + l.durationMs).map((l) => l.lane);
-  let lane = 0;
-  while (busy.includes(lane)) lane++;
-  return lane;
+/** Image qui bouge : un GIF. */
+export const isAnimated = (asset: Asset | undefined) => asset?.category === "image" && /\.gif$/i.test(asset.title);
+
+/** Ce qu'une piste au-dessus des plans contient. */
+export type CoverKind = "media" | "text" | "drawing";
+export const coverKind = (layer: Pick<Layer, "card">): CoverKind => (!layer.card ? "media" : layer.card.figure === "text" ? "text" : "drawing");
+
+/**
+ * Piste où poser un nouvel élément : avec ses semblables s'il y a la place, sinon une piste neuve.
+ * Une image neuve reste sous les textes : `shift` dit alors de monter les pistes à partir de `lane`.
+ */
+export function placeCover(layers: Layer[], kind: CoverKind, start: number, end: number): { lane: number; shift: boolean } {
+  const top = Math.max(-1, ...layers.map((l) => l.lane));
+  const on = (lane: number) => layers.filter((l) => l.lane === lane);
+  const free = (lane: number) => !on(lane).some((l) => l.startMs < end && start < l.startMs + l.durationMs);
+  const lastMedia = Math.max(-1, ...layers.filter((l) => coverKind(l) === "media").map((l) => l.lane));
+  const alike = Array.from({ length: top + 1 }, (_, i) => i).filter((lane) => on(lane).every((l) => coverKind(l) === kind) && (kind === "media" || lane > lastMedia));
+  const found = alike.find((lane) => on(lane).length > 0 && free(lane)) ?? (kind === "media" ? undefined : alike.find((lane) => on(lane).length === 0));
+  if (found !== undefined) return { lane: found, shift: false };
+  if (kind !== "media") return { lane: top + 1, shift: false };
+  return { lane: lastMedia + 1, shift: lastMedia < top };
 }
+export const coverNames: Record<CoverKind, string> = { media: "Images", text: "Texte", drawing: "Dessin" };
+
+/** Nom d'un élément : ce qu'il dit, ce qu'il dessine, ou son fichier. */
+export const coverTitle = ({ title, card }: Pick<Layer, "title" | "card">) =>
+  !card || card.figure === "icon" ? title : card.figure === "text" ? linesOf(card.text).join(" ") || "Texte vide" : figureLabel[card.figure];
 
 export interface Production {
   content: Content;

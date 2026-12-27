@@ -28,7 +28,7 @@ use super::{
     workspace::Workspace,
 };
 use crate::domain::{
-    entity::{Asset, Aspect, Category, Content, Cue, Fit, Kind, Origin, Scene, SceneState, Track},
+    entity::{Aspect, Asset, Category, Content, Cue, Fit, Kind, Origin, Scene, SceneState, Track},
     error::{Error, Result},
     media::{category_of, folder_name, is_voice, scene_number},
     storyboard::{fit_durations, split_script},
@@ -265,7 +265,7 @@ impl Studio {
                 let target = scene_number(&asset.title).and_then(|n| scenes.get(n - 1));
                 if let Some((scene_id, scene)) = target.filter(|(_, s)| s.asset_id.is_none()) {
                     let mut change = json!({"assetId": id, "state": SceneState::Done, "inMs": 0});
-                    if scene.narration.is_empty() && asset.duration_ms > 0 {
+                    if scene.narration.is_empty() && asset.category == Category::Video && asset.duration_ms > 0 {
                         change["durationMs"] = json!(asset.duration_ms);
                     }
                     self.workspace.save(Kind::Scene, Some(scene_id.clone()), patch(change))?;

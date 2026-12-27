@@ -3,7 +3,7 @@ use super::graph::BACKGROUND;
 use crate::domain::{
     entity::Fit,
     montage::{Clip, Finish, Overlay},
-    picture::{Doses, Entrance, Framing, Key, Mode, Shape, Window, window},
+    picture::{Doses, Entrance, Framing, Idle, Key, Mode, Shape, Window, window},
 };
 
 /// Suite de filtres. Une branche écrit d'abord ce qui précède.
@@ -154,10 +154,7 @@ fn eased(points: &[(f64, f64)], n: &str) -> String {
         let ((from, a), (to, b)) = (pair[0], pair[1]);
         if (b - a).abs() > 0.0001 {
             let length = (to - from).max(1.0);
-            text += &format!(
-                "+({:.4})*(0*st(0,clip(({n}-{from:.3})/{length:.3},0,1))+ld(0)*ld(0)*(3-2*ld(0)))",
-                b - a
-            );
+            text += &format!("+({:.4})*(0*st(0,clip(({n}-{from:.3})/{length:.3},0,1))+ld(0)*ld(0)*(3-2*ld(0)))", b - a);
         }
     }
     text + ")"
@@ -335,16 +332,47 @@ pub fn overlay_size(layer: &Overlay, (w, h): (u32, u32)) -> (u32, u32) {
     (even(layer.place.w * f64::from(w)), even(layer.place.h * f64::from(h)))
 }
 
-/// Départ depuis le bord, avec un ralenti à l'arrivée. `done` va de 0 à 1.
-fn slide(side: Entrance, done: &str) -> (String, String) {
+/// Départ depuis le bord, avec un ralenti à l'arrivée. `done` va de 0 à 1, `(x, y)` est le coin du calque.
+fn slide(side: Entrance, done: &str, (x, y): (f64, f64), (w, h): (f64, f64)) -> (String, String) {
     let away = format!("pow(1-clip({done},0,1),3)");
     match side {
-        Entrance::Left => (format!("(0-X-w)*{away}"), "0".into()),
-        Entrance::Right => (format!("(W-X)*{away}"), "0".into()),
-        Entrance::Up => ("0".into(), format!("(0-Y-h)*{away}")),
-        Entrance::Down => ("0".into(), format!("(H-Y)*{away}")),
+        Entrance::Left => (format!("({:.3})*{away}", -x - w), "0".into()),
+        Entrance::Right => (format!("(W-({x:.3}))*{away}"), "0".into()),
+        Entrance::Up => ("0".into(), format!("({:.3})*{away}", -y - h)),
+        Entrance::Down => ("0".into(), format!("(H-({y:.3}))*{away}")),
         _ => ("0".into(), "0".into()),
     }
+}
+
+/// Taille d'un calque pendant un passage, et la plus grande atteinte. Mêmes formules que `motionOf`.
+fn growth(side: Entrance, done: &str) -> Option<(String, f64)> {
+    let left = format!("(1-clip({done},0,1))");
+    Some(match side {
+        Entrance::Pop => (format!("max(0.05,1-2.70158*pow({left},3)+1.70158*pow({left},2))"), 1.1),
+        Entrance::Grow => (format!("max(0.05,1-pow({left},3))"), 1.0),
+        Entrance::Zoom => (format!("(1+0.5*pow({left},3))"), 1.5),
+        _ => return None,
+    })
+}
+
+/// Durée du fondu qui accompagne une arrivée ou un départ.
+fn fading(side: Entrance, motion: f64) -> f64 {
+    match side {
+        Entrance::Fade => motion,
+        Entrance::Pop | Entrance::Grow | Entrance::Zoom => motion / 2.0,
+        Entrance::Write | Entrance::Words => motion.min(0.15),
+        _ => 0.0,
+    }
+}
+
+/// Parts dessinées d'un texte ou d'une figure, image après image. La dernière est toujours complète.
+pub fn card_steps(layer: &Overlay, fps: u64) -> Vec<f64> {
+    let motion = layer.motion(layer.duration_ms as f64 / 1_000.0);
+    let count = (motion * fps as f64).ceil() as u64;
+    if count == 0 || !matches!(layer.arrival(), Entrance::Write | Entrance::Words) {
+        return vec![1.0];
+    }
+    (0..=count).map(|n| (n as f64 / fps as f64 / motion).min(1.0)).collect()
 }
 
 /// Entrées d'un calque : le fichier, puis sa découpe s'il en a une.
@@ -403,34 +431,92 @@ pub fn overlay_filters(
     let picture = chain.cut();
     chain.head = format!("{picture}{alpha}");
     chain.add("alphamerge");
-    let motion = (layer.motion_ms as f64 / 1_000.0).clamp(0.0, length / 2.0);
-    if motion > 0.0 {
-        if layer.entrance == Entrance::Fade {
-            chain.add(format!("fade=t=in:st=0:d={motion:.3}:alpha=1"));
-        }
-        if layer.exit == Entrance::Fade {
-            chain.add(format!("fade=t=out:st={:.3}:d={motion:.3}:alpha=1", length - motion));
-        }
+    let motion = layer.motion(length);
+    let (arrival, departure) = (layer.arrival(), layer.departure());
+    let (into, out) = (fading(arrival, motion), fading(departure, motion));
+    if into > 0.0 {
+        chain.add(format!("fade=t=in:st=0:d={into:.3}:alpha=1"));
     }
-    if layer.rotation != 0.0 {
-        let angle = layer.rotation.to_radians();
-        chain.add(format!("rotate={angle:.5}:ow='rotw({angle:.5})':oh='roth({angle:.5})':c=black@0"));
+    if out > 0.0 {
+        chain.add(format!("fade=t=out:st={:.3}:d={out:.3}:alpha=1", length - out));
+    }
+    let t = format!("((on-1)/{fps})");
+    let mut sizes = Vec::new();
+    if motion > 0.0 {
+        sizes.extend(growth(arrival, &format!("{t}/{motion:.4}")));
+        sizes.extend(growth(departure, &format!("({length:.4}-{t})/{motion:.4}")));
+    }
+    match layer.idle {
+        Idle::Zoom => sizes.push((format!("(1+0.15*{t}/{length:.4})"), 1.15)),
+        Idle::Pulse => sizes.push((format!("(1+0.06*pow(sin(PI*{t}/1.2),2))"), 1.06)),
+        _ => {}
+    }
+    let turning = if layer.idle == Idle::Swing { 4.0 } else { 0.0 };
+    if sizes.is_empty() && turning == 0.0 {
+        if layer.rotation != 0.0 {
+            let angle = layer.rotation.to_radians();
+            chain.add(format!("rotate={angle:.5}:ow='rotw({angle:.5})':oh='roth({angle:.5})':c=black@0"));
+        }
+    } else {
+        // `perspective` change la taille et l'angle d'une fraction de pixel, sans trembler.
+        let most: f64 = sizes.iter().map(|(_, most)| most).product();
+        let (fw, fh) = (f64::from(w) * most, f64::from(h) * most);
+        let diagonal = fw.hypot(fh);
+        let turned = layer.rotation != 0.0 || turning > 0.0;
+        // Rien ne se voit au-delà de deux écrans.
+        let room = |side: f64, own: u32, screen: u32| {
+            let side = if turned { diagonal } else { side } + 8.0;
+            ((side.min(f64::from(screen) * 2.0).max(f64::from(own)) / 4.0).ceil() * 4.0) as u32
+        };
+        let (cw, ch) = (room(fw, w, size.0), room(fh, h, size.1));
+        let even = |v: u32| v / 4 * 2;
+        let (left, top) = (even(cw - w), even(ch - h));
+        chain.add(format!("format=yuva420p,pad={cw}:{ch}:{left}:{top}:color=black@0"));
+        let (mx, my) = (f64::from(left) + f64::from(w) / 2.0, f64::from(top) + f64::from(h) / 2.0);
+        let scale = if sizes.is_empty() {
+            "1".into()
+        } else {
+            sizes.iter().map(|(s, _)| s.as_str()).collect::<Vec<_>>().join("*")
+        };
+        let angle = format!("({:.5}+{:.5}*sin(2*PI*{t}/2.4))", layer.rotation.to_radians(), f64::to_radians(turning));
+        let corner = |dx: f64, dy: f64| {
+            let (u, v) = (dx * f64::from(cw) / 2.0, dy * f64::from(ch) / 2.0);
+            let read = format!("st(0,{scale});st(1,{angle});");
+            (
+                format!("{read}{mx:.2}+({u:.2}*cos(ld(1))+{v:.2}*sin(ld(1)))/ld(0)"),
+                format!("{read}{my:.2}+({v:.2}*cos(ld(1))-{u:.2}*sin(ld(1)))/ld(0)"),
+            )
+        };
+        let corners = [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)];
+        let points: Vec<_> = corners
+            .iter()
+            .enumerate()
+            .map(|(i, (dx, dy))| {
+                let (x, y) = corner(*dx, *dy);
+                format!("x{i}='{x}':y{i}='{y}'")
+            })
+            .collect();
+        chain.add(format!("perspective={}:interpolation=cubic:sense=source:eval=frame", points.join(":")));
     }
     chain.add(format!("setpts=PTS-STARTPTS+{start:.6}/TB"));
 
-    let slides = |side: Entrance| motion > 0.0 && !matches!(side, Entrance::None | Entrance::Fade);
-    let place = |at: f64, whole: &str, own: &str| format!("({:.3}-{own}/2)", at * if whole == "W" { f64::from(size.0) } else { f64::from(size.1) });
-    let (x, y) = (place(layer.place.x, "W", "w"), place(layer.place.y, "H", "h"));
+    let place = |at: f64, own: &str, whole: u32| format!("({:.3}-{own}/2)", at * f64::from(whole));
+    let (x, y) = (place(layer.place.x, "w", size.0), place(layer.place.y, "h", size.1));
+    let own = (f64::from(w), f64::from(h));
+    let spot = (layer.place.x * f64::from(size.0) - own.0 / 2.0, layer.place.y * f64::from(size.1) - own.1 / 2.0);
     let (mut dx, mut dy) = (Vec::new(), Vec::new());
     for (side, done) in [
-        (layer.entrance, format!("(t-{start:.4})/{motion:.4}")),
-        (layer.exit, format!("({:.4}-t)/{motion:.4}", start + length)),
+        (arrival, format!("(t-{start:.4})/{motion:.4}")),
+        (departure, format!("({:.4}-t)/{motion:.4}", start + length)),
     ] {
-        if slides(side) {
-            let (a, b) = slide(side, &done);
-            dx.push(a.replace('X', &x));
-            dy.push(b.replace('Y', &y));
+        if motion > 0.0 && matches!(side, Entrance::Left | Entrance::Right | Entrance::Up | Entrance::Down) {
+            let (a, b) = slide(side, &done, spot, own);
+            dx.push(a);
+            dy.push(b);
         }
+    }
+    if layer.idle == Idle::Float {
+        dy.push(format!("H*0.012*sin(2*PI*(t-{start:.4})/3)"));
     }
     let sum = |at: &str, moves: &[String]| [vec![at.to_owned()], moves.to_vec()].concat().join("+");
     let position = format!("x='{}':y='{}'", sum(&x, &dx), sum(&y, &dy));
@@ -443,7 +529,10 @@ pub fn overlay_filters(
     // Le mélange se calcule sur tout l'écran, seulement pendant le calque.
     let whole = chain.write(
         "",
-        &format!("color=black@0:s={}x{}:r={fps}:d={length:.6},format=yuva420p,setpts=PTS+{start:.6}/TB", size.0, size.1),
+        &format!(
+            "color=black@0:s={}x{}:r={fps}:d={length:.6},format=yuva420p,setpts=PTS+{start:.6}/TB",
+            size.0, size.1
+        ),
     );
     let laid = chain.write(&format!("{whole}{layer_label}"), &format!("overlay={position}:format=auto,format=rgba"));
     chain.head = laid;

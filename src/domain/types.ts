@@ -148,12 +148,40 @@ export interface Scene extends Entity {
 export type Mode = "normal" | "screen" | "multiply" | "overlay" | "softlight" | "lighten" | "darken" | "difference";
 export type Shape = "rect" | "rounded" | "circle";
 export type Key = "none" | "green" | "blue";
-export type Entrance = "none" | "fade" | "left" | "right" | "up" | "down";
+export type Entrance = "none" | "fade" | "left" | "right" | "up" | "down" | "pop" | "grow" | "zoom" | "write" | "words";
+/** Mouvement d’un calque tant qu’il est là. */
+export type Idle = "none" | "zoom" | "float" | "pulse" | "swing";
 
-/** Image ou vidéo posée par-dessus les plans. */
+export type Figure = "text" | "icon" | "arrow" | "curve" | "line" | "box" | "circle" | "block" | "check" | "cross";
+export type CardFont = "sans" | "serif" | "hand" | "code";
+export type Backing = "none" | "plate" | "outline";
+export type Align = "left" | "center" | "right";
+
+/** Texte ou dessin fait dans l’atelier. */
+export interface Card {
+  figure: Figure;
+  /** Les retours à la ligne sont ceux de l’écran. */
+  text: string;
+  font: CardFont;
+  /** Hauteur des lettres, en part du petit côté de la vidéo. */
+  size: number;
+  color: string;
+  backing: Backing;
+  /** Couleur de la plaque ou du contour. */
+  back: string;
+  align: Align;
+  /** Tracé du pictogramme, dans un carré de 256. */
+  path: string;
+  /** Épaisseur du trait, en part du petit côté de la vidéo. */
+  thickness: number;
+}
+
+/** Image, vidéo, texte ou dessin posé par-dessus les plans. */
 export interface Layer extends Entity {
   contentId: string;
+  /** Vide pour un texte ou un dessin. */
   assetId: string;
+  card: Card | null;
   /** Le plus grand est au-dessus. */
   lane: number;
   startMs: number;
@@ -173,6 +201,7 @@ export interface Layer extends Entity {
   key: Key;
   entrance: Entrance;
   exit: Entrance;
+  idle: Idle;
   motionMs: number;
   volume: number;
   repeat: boolean;

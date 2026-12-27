@@ -14,6 +14,8 @@ interface Props {
 const MAGNET = 0.015;
 const snap = (v: number) => (Math.abs(v - 0.5) < MAGNET ? 0.5 : v);
 
+const limit = (v: number) => Math.min(2, Math.max(0.02, v));
+
 /** Cadre du calque choisi : on le tire pour le déplacer, par son coin pour l'agrandir. */
 export function LayerHandles({ layer, playback, onDraft, onSave }: Props) {
   const ref = useRef<HTMLDivElement>(null);
@@ -25,9 +27,11 @@ export function LayerHandles({ layer, playback, onDraft, onSave }: Props) {
     const [dx, dy] = [(e.clientX - x) / size.w, (e.clientY - y) / size.h];
     if (!corner) return { x: snap(from.x + dx), y: snap(from.y + dy) };
     // Le centre reste en place : les deux côtés bougent ensemble.
+    if (from.card && !["text", "icon"].includes(from.card.figure)) return { w: limit(from.w + 2 * dx), h: limit(from.h + 2 * dy) };
     const grow = Math.max((from.w / 2 + dx) / (from.w / 2), (from.h / 2 + dy) / (from.h / 2));
     const w = Math.min(4, Math.max(0.05, from.w * grow));
-    return { w, h: (from.h * w) / from.w };
+    const card = from.card && { ...from.card, size: (from.card.size * w) / from.w };
+    return { w, h: (from.h * w) / from.w, ...(card && { card }) };
   };
   const start = (corner: boolean) => (e: PointerEvent<HTMLElement>) => {
     if (e.button !== 0) return;
@@ -54,7 +58,7 @@ export function LayerHandles({ layer, playback, onDraft, onSave }: Props) {
   return (
     <div ref={ref} className="handles">
       {visible && (
-        <div className="handles-box" style={{ left: percent(layer.x - layer.w / 2), top: percent(layer.y - layer.h / 2), width: percent(layer.w), height: percent(layer.h), transform: `rotate(${layer.rotation}deg)` }} {...handlers(false)}>
+        <div className="handles-box" style={{ left: percent(layer.x - layer.w / 2), top: percent(layer.y - layer.h / 2), width: percent(layer.w), height: percent(layer.h), transform: `rotate(${layer.rotation}deg)` }} onDoubleClick={() => document.querySelector<HTMLTextAreaElement>(".card-text textarea")?.focus()} {...handlers(false)}>
           <span {...handlers(true)} />
         </div>
       )}

@@ -1,4 +1,5 @@
 //! Règles métier pures : aucune dépendance à Tauri, SQLite ou au réseau.
+pub mod card;
 pub mod clock;
 pub mod console;
 pub mod entity;

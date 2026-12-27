@@ -13,7 +13,7 @@ use crate::domain::{
     error::{Error, Result},
     grade::{Grade, Table},
     montage::{Finish, Overlay, Sound},
-    picture::{Area, Doses, Effect},
+    picture::{Area, Doses, Effect, Key, Shape},
 };
 
 const CUBE: &str = ".cube";
@@ -60,12 +60,7 @@ impl Studio {
         Ok(Some(grade.table(last.as_ref())))
     }
 
-    pub(super) fn finish(
-        &self,
-        grade: &Grade,
-        effects: &[Effect],
-        assets: &HashMap<String, Asset>,
-    ) -> Result<Finish> {
+    pub(super) fn finish(&self, grade: &Grade, effects: &[Effect], assets: &HashMap<String, Asset>) -> Result<Finish> {
         Ok(Finish { table: self.table_of(grade, assets)?, doses: Doses::of(effects) })
     }
 
@@ -83,6 +78,33 @@ impl Studio {
         layers.sort_by(|a, b| (a.1.lane, a.1.start_ms, &a.0).cmp(&(b.1.lane, b.1.start_ms, &b.0)));
         let mut placed = Vec::new();
         for (_, layer) in &layers {
+            let place = Overlay {
+                card: layer.card.clone(),
+                path: PathBuf::new(),
+                still: true,
+                size: (0, 0),
+                start_ms: layer.start_ms,
+                in_ms: layer.in_ms,
+                duration_ms: layer.duration_ms,
+                repeat: layer.repeat,
+                place: Area { x: layer.x, y: layer.y, w: layer.w.clamp(0.02, 4.0), h: layer.h.clamp(0.02, 4.0) },
+                rotation: layer.rotation,
+                opacity: f64::from(layer.opacity.min(100)) / 100.0,
+                mode: layer.mode,
+                shape: Shape::Rect,
+                key: Key::None,
+                entrance: layer.entrance,
+                exit: layer.exit,
+                idle: layer.idle,
+                motion_ms: layer.motion_ms.min(5_000),
+                finish: Finish::default(),
+            };
+            if layer.card.is_some() {
+                if with_picture {
+                    placed.push(place);
+                }
+                continue;
+            }
             let Some(asset) = assets.get(&layer.asset_id) else { continue };
             let still = asset.category == Category::Image;
             if !still && asset.category != Category::Video {
@@ -111,22 +133,12 @@ impl Studio {
             }
             placed.push(Overlay {
                 path,
-                still,
+                still: still && !asset.is_animated(),
                 size: (asset.width, asset.height),
-                start_ms: layer.start_ms,
-                in_ms: layer.in_ms,
-                duration_ms: layer.duration_ms,
-                repeat: layer.repeat,
-                place: Area { x: layer.x, y: layer.y, w: layer.w.clamp(0.02, 4.0), h: layer.h.clamp(0.02, 4.0) },
-                rotation: layer.rotation,
-                opacity: f64::from(layer.opacity.min(100)) / 100.0,
-                mode: layer.mode,
                 shape: layer.shape,
                 key: layer.key,
-                entrance: layer.entrance,
-                exit: layer.exit,
-                motion_ms: layer.motion_ms.min(5_000),
                 finish: self.finish(&layer.grade, &layer.effects, assets)?,
+                ..place
             });
         }
         Ok(placed)

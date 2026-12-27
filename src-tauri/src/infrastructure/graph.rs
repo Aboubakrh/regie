@@ -152,6 +152,8 @@ pub struct Prepared<'a> {
     /// Suivent l'ordre des calques.
     pub layer_decoders: &'a [Option<String>],
     pub masks: &'a [PathBuf],
+    /// Textes et dessins, qui suivent l'ordre des calques. Vides pour les autres.
+    pub cards: &'a [String],
     /// Correction du volume final, en dB.
     pub gain: f64,
 }
@@ -172,7 +174,13 @@ impl Files {
 }
 
 /// Tout le son du montage, jusqu'à la sortie `[son]`.
-fn sound_graph(montage: &Montage, files: &mut Files, graph: &mut Vec<String>, clips: &[Option<usize>], prepared: &Prepared) {
+fn sound_graph(
+    montage: &Montage,
+    files: &mut Files,
+    graph: &mut Vec<String>,
+    clips: &[Option<usize>],
+    prepared: &Prepared,
+) {
     let end = seconds(montage.total_ms());
     let mut mixed: Vec<Vec<String>> = vec![Vec::new(); montage.buses.len()];
     let mut start = 0;
@@ -184,14 +192,8 @@ fn sound_graph(montage: &Montage, files: &mut Files, graph: &mut Vec<String>, cl
         start += clip.duration_ms;
     }
     for (n, sound) in montage.sounds.iter().enumerate() {
-        let input = files.add(args![
-            "-ss",
-            seconds(sound.in_ms),
-            "-t",
-            seconds(sound.duration_ms),
-            "-i",
-            sound.path.display()
-        ]);
+        let input =
+            files.add(args!["-ss", seconds(sound.in_ms), "-t", seconds(sound.duration_ms), "-i", sound.path.display()]);
         if sound.envelope.is_empty() {
             graph.push(sound_filter(input, sound.duration_ms, 1.0, sound.volume, sound.start_ms, &format!("s{n}")));
         } else {
@@ -290,6 +292,7 @@ pub fn loudness_args(montage: &Montage, envelopes: &[PathBuf]) -> Vec<String> {
         decoders: &[],
         layer_decoders: &[],
         masks: &[],
+        cards: &[],
         gain: 0.0,
     };
     // Sans limiteur final, la crête mesurée serait celle du limiteur.
@@ -327,14 +330,10 @@ pub fn render_args(montage: &Montage, prepared: &Prepared) -> Vec<String> {
             Source::Image(path) => {
                 args!["-loop", 1, "-framerate", fps, "-t", seconds(lasting), "-i", path.display()]
             }
-            Source::Missing => args![
-                "-f",
-                "lavfi",
-                "-t",
-                seconds(lasting),
-                "-i",
-                format!("color=c={BACKGROUND}:s={w}x{h}:r={fps}")
-            ],
+            Source::Loop(path) => args!["-stream_loop", -1, "-t", seconds(lasting), "-i", path.display()],
+            Source::Missing => {
+                args!["-f", "lavfi", "-t", seconds(lasting), "-i", format!("color=c={BACKGROUND}:s={w}x{h}:r={fps}")]
+            }
         };
         clips.push(Some(files.add(input)));
     }
@@ -414,7 +413,10 @@ pub fn render_args(montage: &Montage, prepared: &Prepared) -> Vec<String> {
         }
         let length = seconds(layer.duration_ms + 100);
         let mut input = Vec::new();
-        if layer.still {
+        if layer.card.is_some() {
+            // La dernière image reste ensuite à l'écran.
+            input.extend(args!["-framerate", fps]);
+        } else if layer.still {
             input.extend(args!["-loop", 1, "-framerate", fps, "-t", length]);
         } else {
             if layer.repeat {
@@ -427,7 +429,11 @@ pub fn render_args(montage: &Montage, prepared: &Prepared) -> Vec<String> {
                 input.extend(args!["-c:v", decoder]);
             }
         }
-        input.extend(args!["-i", layer.path.display()]);
+        if layer.card.is_some() {
+            input.extend(args!["-i", prepared.cards[n]]);
+        } else {
+            input.extend(args!["-i", layer.path.display()]);
+        }
         let file = files.add(input);
         let mask = (layer.shape != Shape::Rect).then(|| files.add(args!["-i", prepared.masks[n].display()]));
         base = overlay_filters(&mut graph, layer, n, &Inputs { file, mask }, &base, (w, h), fps, span);

@@ -66,7 +66,7 @@ fn du_script_a_la_video_assemblee() {
     let total: u64 = list(&pc, Kind::Scene).iter().map(|s| s["durationMs"].as_u64().unwrap()).sum();
     assert_eq!(total, 6_000);
 
-    assert!(pc.studio.render(&content, false).unwrap_err().to_string().contains("1 plan"));
+    assert!(pc.studio.render(&content, false).unwrap_err().to_string().contains("n’a pas d’image"));
     pc.studio.render(&content, true).unwrap();
     assert!(pc.studio.render(&content, true).is_err(), "un seul assemblage à la fois");
     wait_for("assemblage", || !pc.messages.lock().unwrap().is_empty());

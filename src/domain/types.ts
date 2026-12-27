@@ -37,6 +37,7 @@ export interface Content extends Entity {
   endingMs: number;
   /** Pistes ajoutées ou réglées. */
   lanes: Lane[];
+  markers: Marker[];
   /** Volume de toute la vidéo, de 0 à 2. */
   masterVolume: number;
   /** Volume perçu visé à l’export, en LUFS. */
@@ -45,6 +46,17 @@ export interface Content extends Entity {
   scheduledFor: string | null;
   publishedAt: string | null;
   parentId: string | null;
+  /** Vide : aucun. */
+  folder: string;
+}
+
+/** Moment ou passage du montage à retrouver. */
+export interface Marker {
+  id: string;
+  title: string;
+  startMs: number;
+  /** 0 : un simple point. */
+  durationMs: number;
 }
 
 export interface Task extends Entity {
@@ -248,6 +260,8 @@ export interface Caption {
 
 export interface Asset extends Entity {
   contentId: string | null;
+  /** Dossier de la liste des fichiers. Vide : aucun. */
+  folder: string;
   category: "video" | "image" | "audio" | "file";
   origin: "import" | "render";
   hash: string;

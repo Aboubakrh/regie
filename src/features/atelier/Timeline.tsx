@@ -1,18 +1,18 @@
-import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { ArrowClockwise, ArrowCounterClockwise, ImageSquare, Intersect, MagnifyingGlassMinus, MagnifyingGlassPlus, PencilLine, Plus, Scissors, SpeakerHigh, SpeakerSlash, TextT, type Icon } from "@phosphor-icons/react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { ArrowClockwise, ArrowCounterClockwise, BookmarkSimple, ImageSquare, Intersect, MagnifyingGlassMinus, MagnifyingGlassPlus, PencilLine, Plus, Scissors, SpeakerHigh, SpeakerSlash, TextT, type Icon } from "@phosphor-icons/react";
 import { useWaveform, type MediaUrls } from "../../data/hooks";
 import { trackLabel, transitionLabel } from "../../domain/labels";
 import { clock, coverKind, coverNames, coverTitle, laneVolume, lanesOf, type CoverKind, type Placed } from "../../domain/timeline";
 import { gainAt } from "../../domain/mix";
 import { shiftFraming } from "../../domain/picture";
-import type { Asset, Cue, Lane, Layer, Patch, Span, Track } from "../../domain/types";
+import type { Asset, Cue, Lane, Layer, Marker, Patch, Span, Track } from "../../domain/types";
 import { Button, IconButton } from "../../ui/controls";
 import { history, useHistory } from "../history";
 import { crossingMs } from "./crossing";
 import type { Playback } from "./playback";
 
 /** Une piste se nomme « voice:0 ». */
-export type Selection = { type: "scene" | "cue" | "lane" | "layer"; id: string; /** Ouvre les réglages de transition du plan. */ transition?: boolean } | null;
+export type Selection = { type: "scene" | "cue" | "lane" | "layer" | "marker"; id: string; /** Ouvre les réglages de transition du plan. */ transition?: boolean } | null;
 export const laneId = (lane: Lane) => `${lane.track}:${lane.index}`;
 
 /** Glisser-déposer interne : « scene:id » ou « asset:id ». */
@@ -27,11 +27,24 @@ const SHORTEST = 300;
 const ROW = 34;
 /** Distance à laquelle un bord s'aimante, en pixels. */
 const MAGNET = 8;
+/** Zoom le plus fort, en pixels par milliseconde : une image occupe alors 13 pixels. */
+const CLOSEST = 0.4;
+/** Pas du morceau dessiné autour de ce qui est visible, en pixels. */
+const CHUNK = 600;
+/** Près d'un bord, la ligne de temps défile toute seule. */
+const EDGE = 36;
+
+/** Partie de la ligne de temps à dessiner, en pixels. */
+interface View {
+  from: number;
+  to: number;
+}
 
 interface Props {
   placed: Placed[];
   cues: Cue[];
   layers: Layer[];
+  markers: Marker[];
   lanes: Lane[];
   assets: Asset[];
   total: number;
@@ -49,6 +62,9 @@ interface Props {
   /** Pose un texte ou un dessin au curseur. */
   onAddCard: (kind: "text" | "drawing") => void;
   onChangeLayer: (id: string, change: Patch<"layer">) => void;
+  onChangeMarker: (id: string, change: Partial<Marker>) => void;
+  /** Plan à montrer en grand, même très court. */
+  reveal: { id: string } | null;
   onAddLane: (track: Track) => void;
   onMute: (lane: Lane) => void;
   onChangeCue: (id: string, change: Patch<"cue">) => void;
@@ -58,7 +74,7 @@ interface Props {
 }
 
 export function Timeline(props: Props) {
-  const { placed, cues, layers, lanes, assets, total, playback, urls, selection, onSelect } = props;
+  const { placed, cues, layers, markers, lanes, assets, total, playback, urls, selection, onSelect } = props;
   const rows = lanesOf(lanes, cues);
   // Le calque du dessus est aussi en haut de la ligne de temps.
   // Une piste libre attend toujours au-dessus des autres.
@@ -70,34 +86,105 @@ export function Timeline(props: Props) {
   const [zoom, setZoom] = useState(1);
   useEffect(() => {
     const element = scroller.current!;
-    const observer = new ResizeObserver(() => setWidth(element.clientWidth));
+    const look = () => {
+      const from = Math.max(0, Math.floor(element.scrollLeft / CHUNK) - 1) * CHUNK;
+      const to = (Math.ceil((element.scrollLeft + element.clientWidth) / CHUNK) + 1) * CHUNK;
+      setView((now) => (now.from === from && now.to === to ? now : { from, to }));
+    };
+    const observer = new ResizeObserver(() => {
+      setWidth(element.clientWidth);
+      look();
+    });
     observer.observe(element);
-    return () => observer.disconnect();
+    element.addEventListener("scroll", look, { passive: true });
+    return () => {
+      observer.disconnect();
+      element.removeEventListener("scroll", look);
+    };
   }, []);
+  const [view, setView] = useState<View>({ from: 0, to: 2 * CHUNK });
   // À l'échelle 1, tout le montage tient dans la largeur.
-  const scale = (zoom * Math.max(200, width - 60)) / Math.max(total, 5000);
+  const whole = Math.max(200, width - 60) / Math.max(total, 5000);
+  const closest = Math.max(1, CLOSEST / whole);
+  const scale = Math.min(zoom, closest) * whole;
+
+  /** Instant qui doit rester au même endroit de l'écran pendant un zoom. */
+  const anchor = useRef<{ time: number; x: number } | null>(null);
+  const latest = useRef({ scale, closest, whole });
+  useLayoutEffect(() => {
+    latest.current = { scale, closest, whole };
+    const [held, box] = [anchor.current, scroller.current];
+    anchor.current = null;
+    if (held && box) box.scrollLeft = held.time * scale - held.x;
+  }, [scale, closest, whole]);
+  /** Sans endroit donné, le zoom se fait autour du curseur s'il est visible. */
+  const zoomBy = useCallback((factor: number, clientX?: number) => {
+    const box = scroller.current!;
+    const { scale: now, closest: most } = latest.current;
+    const head = playback.time * now - box.scrollLeft;
+    const x = clientX !== undefined ? clientX - box.getBoundingClientRect().left : head >= 0 && head <= box.clientWidth ? head : box.clientWidth / 2;
+    const next = Math.min(most, Math.max(1, (now / latest.current.whole) * factor));
+    if (Math.abs(next * latest.current.whole - now) < now * 1e-4) return;
+    anchor.current = { time: (box.scrollLeft + x) / now, x };
+    setZoom(next);
+  }, [playback]);
+  useEffect(() => {
+    // Plusieurs crans de molette dans la même image d'écran ne font qu'un seul dessin.
+    const box = scroller.current!;
+    let [frame, turned, at] = [0, 0, 0];
+    const onWheel = (e: WheelEvent) => {
+      const by = (e.deltaY || e.deltaX) * (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? 400 : 1);
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        turned += by;
+        at = e.clientX;
+        frame ||= requestAnimationFrame(() => {
+          zoomBy(Math.exp(-Math.min(400, Math.max(-400, turned)) * 0.0022), at);
+          [frame, turned] = [0, 0];
+        });
+      } else if (e.shiftKey) {
+        e.preventDefault();
+        box.scrollLeft += by;
+      }
+    };
+    box.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      cancelAnimationFrame(frame);
+      box.removeEventListener("wheel", onWheel);
+    };
+  }, [zoomBy]);
+  const { reveal } = props;
+  useEffect(() => {
+    const p = placed.find((s) => s.scene.id === reveal?.id);
+    if (!p) return;
+    anchor.current = { time: (p.start + p.end) / 2, x: scroller.current!.clientWidth / 2 };
+    setZoom(Math.min(latest.current.closest, Math.max(1, 120 / (p.end - p.start) / latest.current.whole)));
+  }, [reveal]);
+
   const timeAt = (clientX: number) => {
     const box = scroller.current!.getBoundingClientRect();
     return Math.max(0, (clientX - box.left + scroller.current!.scrollLeft) / scale);
   };
+  const scrub = useScrub(playback, scroller, latest);
 
   /** Aimante un instant au bord le plus proche. */
   const snapped = (time: number, points: number[]) => {
     const near = points.reduce((best, p) => (Math.abs(p - time) < Math.abs(best - time) ? p : best), Infinity);
     return Math.abs(near - time) * scale <= MAGNET ? Math.round(near) : Math.round(time);
   };
-  const edges = (except?: string) => [0, playback.time, ...placed.map((p) => p.end), ...[...cues, ...layers].filter((c) => c.id !== except).flatMap((c) => [c.startMs, c.startMs + c.durationMs])];
+  const edges = (except?: string) => [0, playback.time, ...placed.map((p) => p.end), ...markers.filter((m) => m.id !== except).flatMap((m) => [m.startMs, m.startMs + m.durationMs]), ...[...cues, ...layers].filter((c) => c.id !== except).flatMap((c) => [c.startMs, c.startMs + c.durationMs])];
 
   return (
-    <section className="timeline" aria-label="Ligne de temps" style={{ "--rows": rows.length, "--covers": covers.length } as CSSProperties}>
+    <section className="timeline" aria-label="Ligne de temps" style={{ "--rows": rows.length, "--covers": covers.length, "--marks": markers.length > 0 ? "24px" : "0px" } as CSSProperties}>
       <div className="track-names">
         <div className="ruler-tools">
           <IconButton label="Annuler (Ctrl Z)" icon={ArrowCounterClockwise} disabled={!undo} onClick={() => void history.undo()} />
           <IconButton label="Rétablir (Ctrl Maj Z)" icon={ArrowClockwise} disabled={!redo} onClick={() => void history.redo()} />
           <IconButton label="Couper au curseur (S)" icon={Scissors} disabled={!selection || selection.type === "lane"} onClick={props.onSplit} />
-          <IconButton label="Réduire l’échelle" icon={MagnifyingGlassMinus} disabled={zoom <= 1} onClick={() => setZoom(Math.max(1, zoom / 1.6))} />
-          <IconButton label="Agrandir l’échelle" icon={MagnifyingGlassPlus} disabled={zoom >= 16} onClick={() => setZoom(Math.min(16, zoom * 1.6))} />
+          <IconButton label="Voir plus large (Ctrl + molette)" icon={MagnifyingGlassMinus} disabled={zoom <= 1} onClick={() => zoomBy(1 / 1.6)} />
+          <IconButton label="Voir de plus près (Ctrl + molette)" icon={MagnifyingGlassPlus} disabled={zoom >= closest} onClick={() => zoomBy(1.6)} />
         </div>
+        <div className="mark-name">{markers.length > 0 && "Repères"}</div>
         <div className="track-name adds">
           <Button icon={TextT} title="Poser un texte au curseur (T)" onClick={() => props.onAddCard("text")}>Texte</Button>
           <Button icon={PencilLine} title="Poser une flèche, un cadre ou un pictogramme au curseur" onClick={() => props.onAddCard("drawing")}>Dessin</Button>
@@ -122,8 +209,34 @@ export function Timeline(props: Props) {
         })}
       </div>
       <div className="track-scroll" ref={scroller}>
-        <div className="tracks" style={{ width: Math.max(width, total * scale + 60) }}>
-          <Ruler total={total} scale={scale} onSeek={(x) => playback.seek(timeAt(x))} />
+        <div
+          className="tracks"
+          style={{ width: Math.max(width, total * scale + 60) }}
+          onPointerDown={(e) => {
+            // Un clic dans le vide déplace le curseur et ferme les réglages.
+            const target = e.target as HTMLElement;
+            if (e.button !== 0 || !target.classList.contains("track")) return;
+            onSelect(null);
+            scrub(e);
+          }}
+        >
+          <Ruler total={total} scale={scale} view={view} onScrub={scrub} />
+          <div className="marks">
+            {markers.map((marker) => (
+              <MarkBlock
+                key={marker.id}
+                marker={marker}
+                scale={scale}
+                selected={selection?.type === "marker" && selection.id === marker.id}
+                snap={(time) => snapped(time, edges(marker.id))}
+                onSelect={() => {
+                  onSelect({ type: "marker", id: marker.id });
+                  playback.seek(marker.startMs);
+                }}
+                onChange={(change) => props.onChangeMarker(marker.id, change)}
+              />
+            ))}
+          </div>
           {covers.map((lane, row) => (
             <div
               className="track covers"
@@ -217,6 +330,7 @@ export function Timeline(props: Props) {
                   cue={cue}
                   asset={assets.find((a) => a.id === cue.assetId)}
                   scale={scale}
+                  view={view}
                   selected={selection?.type === "cue" && selection.id === cue.id}
                   onSelect={() => onSelect({ type: "cue", id: cue.id })}
                   voice={props.voice}
@@ -230,7 +344,7 @@ export function Timeline(props: Props) {
               ))}
             </div>
           ))}
-          <Playhead playback={playback} scale={scale} scroller={scroller} />
+          <Playhead playback={playback} scale={scale} scroller={scroller} onScrub={scrub} />
         </div>
       </div>
     </section>
@@ -248,40 +362,126 @@ function coverTracks(layers: Layer[], count: number): string[] {
   return kinds.map((name, lane) => (kinds.filter((k) => k === name).length > 1 ? `${name} ${kinds.slice(0, lane + 1).filter((k) => k === name).length}` : name));
 }
 
-const STEPS = [1000, 2000, 5000, 10_000, 15_000, 30_000, 60_000];
+const STEPS = [100, 200, 500, 1000, 2000, 5000, 10_000, 15_000, 30_000, 60_000];
 
-function Ruler({ total, scale, onSeek }: { total: number; scale: number; onSeek: (x: number) => void }) {
+type Scrub = (e: ReactPointerEvent<HTMLElement>) => void;
+
+/** Déplace le curseur avec la souris, au plus une fois par image d'écran, et défile près des bords. */
+function useScrub(playback: Playback, scroller: React.RefObject<HTMLDivElement | null>, latest: React.RefObject<{ scale: number }>): Scrub {
+  const stop = useRef(() => {});
+  useEffect(() => () => stop.current(), []);
+  return useCallback((e) => {
+    const box = scroller.current;
+    if (e.button !== 0 || !box) return;
+    // Sans preventDefault, WebKit commence une sélection et coupe le geste.
+    e.preventDefault();
+    stop.current();
+    const resume = playback.playing;
+    if (resume) playback.pause();
+    const { pointerId } = e;
+    let [x, frame, moved] = [e.clientX, 0, false];
+    const step = () => {
+      const { left, width } = box.getBoundingClientRect();
+      const at = x - left;
+      // Un simple clic près du bord ne fait rien défiler.
+      const over = !moved ? 0 : at < EDGE ? at - EDGE : at > width - EDGE ? at - width + EDGE : 0;
+      if (over < 0 || (over > 0 && playback.time < playback.total)) box.scrollLeft += Math.max(-24, Math.min(24, over / 3));
+      const time = Math.min(playback.total, Math.max(0, (Math.min(width, Math.max(0, at)) + box.scrollLeft) / latest.current.scale));
+      if (Math.abs(time - playback.time) > 0.5) playback.seek(time);
+      frame = requestAnimationFrame(step);
+    };
+    const move = (event: PointerEvent) => {
+      if (event.pointerId !== pointerId) return;
+      moved ||= Math.abs(event.clientX - x) > 2;
+      x = event.clientX;
+    };
+    const end = () => {
+      stop.current();
+      if (resume) playback.play();
+    };
+    stop.current = () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      document.body.classList.remove("scrubbing");
+      stop.current = () => {};
+    };
+    e.currentTarget.setPointerCapture(pointerId);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    document.body.classList.add("scrubbing");
+    // Tout de suite : un simple clic peut finir avant la prochaine image.
+    step();
+  }, [playback, scroller, latest]);
+}
+
+/** « 0:03 », ou « 0:03,5 » quand on regarde de très près. */
+const mark = (ms: number, step: number) => clock(ms) + (step < 1000 ? `,${Math.floor((ms % 1000) / 100)}` : "");
+
+function Ruler({ total, scale, view, onScrub }: { total: number; scale: number; view: View; onScrub: Scrub }) {
   const step = STEPS.find((s) => s * scale >= 56) ?? 120_000;
-  const count = Math.floor(Math.max(total, 5000) / step) + 1;
+  const first = Math.floor(view.from / (step * scale));
+  const last = Math.min(Math.floor(Math.max(total, 5000) / step), Math.ceil(view.to / (step * scale)));
   return (
-    <div
-      className="ruler"
-      onPointerDown={(e) => {
-        e.currentTarget.setPointerCapture(e.pointerId);
-        onSeek(e.clientX);
-      }}
-      onPointerMove={(e) => e.currentTarget.hasPointerCapture(e.pointerId) && onSeek(e.clientX)}
-    >
-      {Array.from({ length: count }, (_, i) => (
-        <span key={i} style={{ left: i * step * scale }}>{clock(i * step)}</span>
+    <div className="ruler" onPointerDown={onScrub}>
+      {Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => (first + i) * step).map((at) => (
+        <span key={at} style={{ left: at * scale }}>{mark(at, step)}</span>
       ))}
     </div>
   );
 }
 
-function Playhead({ playback, scale, scroller }: { playback: Playback; scale: number; scroller: React.RefObject<HTMLDivElement | null> }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+function Playhead({ playback, scale, scroller, onScrub }: { playback: Playback; scale: number; scroller: React.RefObject<HTMLDivElement | null>; onScrub: Scrub }) {
+  const [line, grip] = [useRef<HTMLDivElement>(null), useRef<HTMLDivElement>(null)];
+  useLayoutEffect(() => {
     const draw = () => {
       const x = playback.time * scale;
-      if (ref.current) ref.current.style.transform = `translateX(${x}px)`;
       const box = scroller.current;
       if (playback.playing && box && (x < box.scrollLeft || x > box.scrollLeft + box.clientWidth - 40)) box.scrollLeft = x - 40;
+      for (const part of [line.current, grip.current]) if (part) part.style.transform = `translateX(${x}px)`;
     };
     draw();
     return playback.subscribe(draw);
   }, [playback, scale, scroller]);
-  return <div className="playhead" ref={ref} aria-hidden />;
+  return (
+    <>
+      <div className="playhead-grip" ref={grip} title="Tire pour parcourir la vidéo" onPointerDown={onScrub} />
+      <div className="playhead" ref={line} aria-hidden />
+    </>
+  );
+}
+
+interface MarkProps {
+  marker: Marker;
+  scale: number;
+  selected: boolean;
+  snap: (time: number) => number;
+  onSelect: () => void;
+  onChange: (change: Partial<Marker>) => void;
+}
+
+/** Un repère : un point, ou un passage quand on tire son bord droit. */
+function MarkBlock({ marker, scale, selected, snap, onSelect, onChange }: MarkProps) {
+  const moved = (dx: number) => ({ startMs: Math.abs(dx) < 4 ? marker.startMs : Math.max(0, snap(marker.startMs + dx / scale)) });
+  const stretched = (dx: number) => {
+    const durationMs = Math.max(0, snap(marker.startMs + marker.durationMs + dx / scale) - marker.startMs);
+    return { durationMs: durationMs < 100 ? 0 : durationMs };
+  };
+  const body = usePointerDrag((dx) => Math.abs(dx) >= 4 && onChange(moved(dx)));
+  const right = usePointerDrag((dx) => dx && onChange(stretched(dx)));
+  const shown = { ...marker, ...(body.dx ? moved(body.dx) : right.dx ? stretched(right.dx) : {}) };
+  return (
+    <div className={`mark ${shown.durationMs > 0 ? "span" : ""}`} style={{ left: shown.startMs * scale, minWidth: shown.durationMs * scale }}>
+      {shown.durationMs > 0 && <i style={{ width: shown.durationMs * scale }} aria-hidden />}
+      <button type="button" aria-pressed={selected} title={`${marker.title}, ${clock(marker.startMs)}`} onClick={onSelect} {...body.handlers}>
+        <BookmarkSimple size={13} weight="fill" aria-hidden />
+        <span>{marker.title}</span>
+      </button>
+      <span className="handle" style={{ left: Math.max(18, shown.durationMs * scale) - 5, right: "auto" }} title="Tire pour marquer tout un passage" onMouseDown={(e) => e.preventDefault()} {...right.handlers} />
+    </div>
+  );
 }
 
 /** Suit le pointeur et n'enregistre qu'au relâchement. */
@@ -336,7 +536,7 @@ function SceneBlock({ placed, scale, poster, selected, snap, onSelect, onCrossin
   const crossing = crossingMs(placed);
   return (
     <div
-      className={`plan ${scene.state} ${placed.asset ? "filled" : ""} ${over ? "over" : ""}`}
+      className={`plan ${scene.state} ${placed.asset ? "filled" : scene.narration ? "" : "vacant"} ${over ? "over" : ""}`}
       style={{ left: (left.dx ? start + scene.durationMs - durationMs : start) * scale, width: Math.max(10, durationMs * scale - 2) }}
       onDragOver={(e) => {
         e.preventDefault();
@@ -356,6 +556,7 @@ function SceneBlock({ placed, scale, poster, selected, snap, onSelect, onCrossin
         type="button"
         aria-pressed={selected}
         aria-label={`Plan ${number}, ${clock(scene.durationMs)}. ${scene.narration}`}
+        title={placed.asset ? undefined : `Plan ${number} : pas encore d’image`}
         draggable
         onDragStart={(e) => {
           e.dataTransfer.setData("text/plain", dragData("scene", scene.id));
@@ -384,6 +585,7 @@ interface CueBlockProps {
   asset: Asset | undefined;
   scale: number;
   selected: boolean;
+  view: View;
   voice: Span[];
   snap: (time: number) => number;
   /** Piste visée par un déplacement vertical. */
@@ -392,12 +594,12 @@ interface CueBlockProps {
   onChange: (change: Patch<"cue">) => void;
 }
 
-function CueBlock({ cue, asset, voice, ...rest }: CueBlockProps) {
+function CueBlock({ cue, asset, voice, view, ...rest }: CueBlockProps) {
   const wave = useWaveform(asset?.hash);
   const file = asset?.durationMs ?? 0;
   return (
     <Block<Cue, { track: Track; lane: number }> item={cue} label={`${trackLabel[cue.track]}, ${cue.title}`} title={cue.title} file={file} {...rest}>
-      {(shown, width) => (wave && wave.length > 0 ? <Wave levels={wave} cue={shown} file={file} voice={voice} width={width} /> : <span className="ellipsis">{cue.title}</span>)}
+      {(shown, width) => (wave && wave.length > 0 ? <Wave levels={wave} cue={shown} file={file} voice={voice} width={width} view={view} scale={rest.scale} /> : <span className="ellipsis">{cue.title}</span>)}
     </Block>
   );
 }
@@ -466,23 +668,34 @@ function Block<T extends Clip, P>({ item, label, title, file, scale, selected, t
 
 const HEIGHT = 28;
 
-/** Niveaux tels qu'on les entend : les fondus et la place laissée à la voix se voient. */
-function Wave({ levels, cue, file, voice, width }: { levels: number[]; cue: Cue; file: number; voice: Span[]; width: number }) {
-  const bars = Math.min(1500, Math.max(1, Math.floor(width / 3)));
-  const step = cue.durationMs / bars;
-  const round = Math.max(100, file - cue.inMs);
-  let path = "";
-  for (let i = 0; i < bars; i++) {
-    const from = ((cue.inMs + (cue.repeat ? (i * step) % round : i * step)) / 1000) * WAVE_RATE;
-    const a = Math.floor(from);
-    const b = Math.max(a + 1, Math.floor(from + (step / 1000) * WAVE_RATE));
-    const gain = cue.volume > 0 ? gainAt(cue, cue.startMs + (i + 0.5) * step, voice) / cue.volume : 0;
-    const level = (Math.max(0, ...levels.slice(a, b)) / 255) * gain;
-    const half = Math.max(0.6, level * (HEIGHT / 2 - 1));
-    path += `M${((i + 0.5) / bars) * width} ${HEIGHT / 2 - half}V${HEIGHT / 2 + half}`;
-  }
+/** Un trait tous les 3 pixels. */
+const PITCH = 3;
+
+/** Niveaux tels qu'on les entend : les fondus et la place laissée à la voix se voient. Seule la partie visible est dessinée. */
+function Wave({ levels, cue, file, voice, width, view, scale }: { levels: number[]; cue: Cue; file: number; voice: Span[]; width: number; view: View; scale: number }) {
+  const start = cue.startMs * scale;
+  const first = Math.max(0, Math.floor((view.from - start) / PITCH));
+  const last = Math.min(Math.max(1, Math.floor(width / PITCH)), Math.ceil((view.to - start) / PITCH));
+  const { startMs, inMs, durationMs, volume, fadeInMs, fadeOutMs, duck, repeat } = cue;
+  const path = useMemo(() => {
+    const step = PITCH / scale;
+    const round = Math.max(100, file - inMs);
+    let drawn = "";
+    for (let i = first; i < last; i++) {
+      const from = ((inMs + (repeat ? (i * step) % round : i * step)) / 1000) * WAVE_RATE;
+      const a = Math.floor(from);
+      const b = Math.max(a + 1, Math.floor(from + (step / 1000) * WAVE_RATE));
+      const gain = volume > 0 ? gainAt(cue, startMs + (i + 0.5) * step, voice) / volume : 0;
+      let peak = 0;
+      for (let k = a; k < b && k < levels.length; k++) peak = Math.max(peak, levels[k]);
+      const half = Math.max(0.6, (peak / 255) * gain * (HEIGHT / 2 - 1));
+      drawn += `M${(i - first + 0.5) * PITCH} ${(HEIGHT / 2 - half).toFixed(1)}V${(HEIGHT / 2 + half).toFixed(1)}`;
+    }
+    return drawn;
+  }, [levels, voice, file, scale, first, last, startMs, inMs, durationMs, volume, fadeInMs, fadeOutMs, duck, repeat]);
+  if (last <= first) return null;
   return (
-    <svg width={width} height={HEIGHT} aria-hidden>
+    <svg width={(last - first) * PITCH} height={HEIGHT} style={{ marginLeft: first * PITCH }} aria-hidden>
       <path d={path} stroke="currentColor" strokeWidth={1.6} />
     </svg>
   );

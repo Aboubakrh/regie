@@ -104,6 +104,8 @@ export function useFollow(
   speed = 1,
   /** Faux pour une image. */
   enabled = true,
+  /** À l’arrêt, attend que le curseur se pose. Pour un son : on ne l’entend pas pendant qu’on parcourt la vidéo. */
+  settles = false,
 ) {
   const wanted = useRef(target);
   useEffect(() => {
@@ -140,13 +142,19 @@ export function useFollow(
       if ((!playing || finished) && !media.paused) media.pause();
     };
     follow();
-    const stop = playback.subscribe(follow);
+    let timer = 0;
+    const later = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(follow, 180);
+    };
+    const stop = playback.subscribe(settles && !playing ? later : follow);
     media.addEventListener("loadedmetadata", follow);
     media.addEventListener("seeked", follow);
     return () => {
       stop();
+      window.clearTimeout(timer);
       media.removeEventListener("loadedmetadata", follow);
       media.removeEventListener("seeked", follow);
     };
-  }, [ref, playback, playing, speed, enabled]);
+  }, [ref, playback, playing, speed, enabled, settles]);
 }

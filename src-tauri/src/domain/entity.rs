@@ -142,12 +142,15 @@ pub struct Content {
     pub ending_ms: u64,
     /// Pistes son ajoutées ou réglées. Les autres gardent leur volume normal.
     pub lanes: Vec<Lane>,
+    pub markers: Vec<Marker>,
     #[serde(default = "full_volume")]
     pub master_volume: f64,
     /// Volume perçu visé à l'export, en LUFS.
     pub loudness: Option<f64>,
     pub scheduled_for: Option<NaiveDate>,
     pub published_at: Option<DateTime<Utc>>,
+    /// Nom du dossier où il est rangé. Vide : aucun.
+    pub folder: String,
     /// Contenu d'origine quand celui-ci est une déclinaison.
     pub parent_id: Option<String>,
     pub created_at: Option<DateTime<Utc>>,
@@ -159,6 +162,17 @@ fn full_size() -> u32 {
 
 fn full_volume() -> f64 {
     1.0
+}
+
+/// Moment ou passage du montage à retrouver.
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Marker {
+    pub id: String,
+    pub title: String,
+    pub start_ms: u64,
+    /// 0 : un simple point.
+    pub duration_ms: u64,
 }
 
 /// Réglage d'une piste son entière.
@@ -446,6 +460,8 @@ pub struct Asset {
     pub title: String,
     /// `None` : bibliothèque commune à toutes les vidéos.
     pub content_id: Option<String>,
+    /// Dossier de la liste des fichiers. Vide : aucun.
+    pub folder: String,
     pub category: Category,
     pub origin: Origin,
     pub hash: String,

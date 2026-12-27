@@ -7,13 +7,13 @@ import type { Kind } from "../domain/types";
 type Row = Record<string, unknown> & { id: string };
 
 const blank: Record<Kind, object> = {
-  content: { hook: "", script: "", caption: "", hashtags: "", notes: "", status: "idea", platform: "tiktok", format: "video", style: "editorial", aspect: "portrait", captionStyle: "none", captionPlace: "bottom", captionEffect: "none", captionSize: 100, captionColor: "", captionAccent: "", endingMs: 0, lanes: [], masterVolume: 1, loudness: null, scheduledFor: null, publishedAt: null, parentId: null },
+  content: { hook: "", script: "", caption: "", hashtags: "", notes: "", status: "idea", platform: "tiktok", format: "video", style: "editorial", aspect: "portrait", captionStyle: "none", captionPlace: "bottom", captionEffect: "none", captionSize: 100, captionColor: "", captionAccent: "", endingMs: 0, lanes: [], markers: [], folder: "", masterVolume: 1, loudness: null, scheduledFor: null, publishedAt: null, parentId: null },
   task: { notes: "", area: "", due: null, done: false },
   routine: { target: "content", weekday: 1, count: 1, active: true },
   resource: { type: "links", state: "todo", url: "", price: "", notes: "" },
   scene: { contentId: "", position: 0, narration: "", direction: "", state: "todo", assetId: null, inMs: 0, durationMs: 4000, fit: "cover", volume: 0, transition: "none", transitionMs: 500, transitionAsset: null, speed: 1, framing: [], area: WHOLE, grade: PLAIN, effects: [] },
   layer: { contentId: "", assetId: "", card: null, lane: 0, startMs: 0, inMs: 0, durationMs: 4000, x: 0.5, y: 0.5, w: 0.5, h: 0.5, rotation: 0, opacity: 100, mode: "normal", shape: "rect", key: "none", entrance: "fade", exit: "fade", idle: "none", motionMs: 300, volume: 0, repeat: false, grade: PLAIN, effects: [] },
-  asset: { contentId: null, category: "file", origin: "import", hash: "", size: 0, durationMs: 0, width: 0, height: 0, hasAudio: false, version: 1, captions: [], blend: null, updatedAt: null },
+  asset: { contentId: null, folder: "", category: "file", origin: "import", hash: "", size: 0, durationMs: 0, width: 0, height: 0, hasAudio: false, version: 1, captions: [], blend: null, updatedAt: null },
   cue: { contentId: "", assetId: "", track: "voice", lane: 0, startMs: 0, inMs: 0, durationMs: 0, volume: 1, fadeInMs: 0, fadeOutMs: 0, duck: 0, repeat: false, treatment: { noise: 0, warmth: 0, clarity: 0, compression: 0, sibilance: 0, room: 0, pitch: 0, leveled: false, loud: false } },
 };
 let next = 0;

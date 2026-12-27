@@ -5,6 +5,7 @@ import { shortDate, today } from "../../domain/dates";
 import { STATUSES, formatLabel, isLate, platformLabel, statusLabel } from "../../domain/labels";
 import type { Content, Platform } from "../../domain/types";
 import { Button, Input, Select } from "../../ui/controls";
+import { FolderBar, inFolder } from "../folders/Folders";
 import { Empty, LoadError, SkeletonRows } from "../../ui/feedback";
 
 const PLATFORM_FILTER: Record<Platform | "all", string> = { all: "Toutes les plateformes", ...platformLabel };
@@ -14,8 +15,9 @@ export function ContentsView({ onOpen, onCreate }: { onOpen: (id: string) => voi
   const { data, isError, error, refetch } = useRecords("content");
   const [search, setSearch] = useState("");
   const [platform, setPlatform] = useState<Platform | "all">("all");
+  const [folder, setFolder] = useState<string | null>(null);
   const needle = fold(useDeferredValue(search).trim());
-  const visible = data?.filter(
+  const visible = data && inFolder(data, folder).filter(
     (c) =>
       (platform === "all" || c.platform === platform) &&
       fold(`${c.title} ${c.hook} ${c.script} ${c.hashtags}`).includes(needle),
@@ -37,6 +39,7 @@ export function ContentsView({ onOpen, onCreate }: { onOpen: (id: string) => voi
         {data?.length === 0 && <NoContent />}
         {data && data.length > 0 && (
           <>
+            <FolderBar kind="content" items={data} open={folder} onOpen={setFolder} />
             <div className="toolbar">
               <div className="grow">
                 <Input label="Rechercher" type="search" placeholder="Titre, accroche, script" value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -83,7 +86,7 @@ function ContentTable({ contents, onOpen }: { contents: Content[]; onOpen: (id: 
               {group.map((c) => {
                 const { words, duration } = scriptStats(c.script);
                 return (
-                  <tr key={c.id}>
+                  <tr key={c.id} draggable onDragStart={(e) => e.dataTransfer.setData("text/plain", `content:${c.id}`)}>
                     <td>
                       <button type="button" className="link" onClick={() => onOpen(c.id)}>
                         {c.title}

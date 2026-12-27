@@ -63,10 +63,9 @@ impl Studio {
                 volume: if asset.is_some_and(|a| a.has_audio) { scene.volume } else { 0.0 },
             });
         }
-        let missing = clips.iter().filter(|c| c.source == Source::Missing).count();
-        if missing > 0 && !export.draft && !export.audio_only {
-            let plans = if missing == 1 { "1 plan".into() } else { format!("{missing} plans") };
-            return Err(Error::Invalid(format!("Il reste {plans} sans image. Assemble un brouillon en attendant.")));
+        let missing = clips.iter().position(|c| c.source == Source::Missing);
+        if let Some(index) = missing.filter(|_| !export.draft && !export.audio_only) {
+            return Err(Error::Invalid(format!("Le plan {} n’a pas d’image. Remplis-le ou retire-le.", index + 1)));
         }
         let mut buses = vec![content.bus(Track::Film, 0)];
         let mut sounds = self.sounds(content_id, &content, &assets, &mut buses, local)?;

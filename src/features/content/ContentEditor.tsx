@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from "react";
-import { ArrowLeft, BookOpen, Copy, Export, FilmStrip, Microphone, Plus, Trash } from "@phosphor-icons/react";
+import { ArrowLeft, BookOpen, Copy, Export, FilmStrip, FolderSimple, Microphone, Plus, Trash } from "@phosphor-icons/react";
 import { useJobs, useRecords, useSave, useScriptStats } from "../../data/hooks";
 import { DERIVATIONS, STATUSES, formatLabel, platformLabel, statusLabel, styleLabel } from "../../domain/labels";
 import type { Content, Status } from "../../domain/types";
@@ -10,6 +10,7 @@ import { PanelToggle, Splitter, usePanel } from "../../ui/panels";
 import { Atelier, type Page } from "../atelier/Atelier";
 import { ExportDialog } from "../atelier/ExportDialog";
 import { DictationDialog } from "../speech/DictationDialog";
+import { FolderDialog } from "../folders/Folders";
 import { Reader } from "../reader/Reader";
 import { usePatch } from "../usePatch";
 import { useUndoableRemove } from "../useUndoableRemove";
@@ -30,6 +31,8 @@ export function ContentEditor({ id, tab, onTab, onOpen, onBack }: Props) {
   const scriptStats = useScriptStats();
   const [reading, setReading] = useState<"read" | "record" | null>(null);
   const [dictating, setDictating] = useState(false);
+  const [asked, setAsked] = useState<{ id: string } | null>(null);
+  const [filing, setFiling] = useState(false);
   const details = usePanel("details");
   const patch = usePatch("content");
   const remove = useUndoableRemove("content");
@@ -68,7 +71,10 @@ export function ContentEditor({ id, tab, onTab, onOpen, onBack }: Props) {
           <PanelToggle panel={inAtelier ? "inspector" : "details"} />
           <Button icon={BookOpen} title="Lire le script en plein écran, ou l’enregistrer" aria-label="Lire" onClick={() => setReading("read")}><span className="wide-only">Lire</span></Button>
           {!inAtelier && <Button icon={Microphone} title="Parler au lieu d’écrire" onClick={() => setDictating(true)}>Dicter</Button>}
-          {inAtelier ? <ExportButton content={content} /> : <CopyCaption content={content} />}
+          {inAtelier ? <ExportButton content={content} onShow={(sceneId) => {
+            onTab("atelier");
+            setAsked({ id: sceneId });
+          }} /> : <CopyCaption content={content} />}
           <IconButton
             label="Supprimer"
             icon={Trash}
@@ -79,7 +85,7 @@ export function ContentEditor({ id, tab, onTab, onOpen, onBack }: Props) {
           />
         </div>
       </header>
-      {page ? <Atelier content={content} page={page} onPage={onTab} onRecord={() => setReading("record")} /> : (
+      {page ? <Atelier asked={asked} onShown={() => setAsked(null)} content={content} page={page} onPage={onTab} onRecord={() => setReading("record")} /> : (
       <div className="editor" style={{ "--details": `${details.open ? details.size : 0}px` } as CSSProperties}>
         <div className="editor-main">
           <DraftArea label="Titre" singleLine value={content.title} onSave={setTitle} />
@@ -102,6 +108,10 @@ export function ContentEditor({ id, tab, onTab, onOpen, onBack }: Props) {
         {details.open && <aside className="editor-side">
           <Stages value={content.status} onChange={(status) => set({ status })} />
           <DateInput label="Date prévue" value={content.scheduledFor} onChange={(scheduledFor) => set({ scheduledFor })} />
+          <div className="field">
+            <span className="legend">Dossier</span>
+            <Button icon={FolderSimple} onClick={() => setFiling(true)}><span className="ellipsis">{content.folder || "Aucun"}</span></Button>
+          </div>
           <Select label="Plateforme" value={content.platform} options={platformLabel} onChange={(platform) => set({ platform })} />
           <Select label="Format" value={content.format} options={formatLabel} onChange={(format) => set({ format })} />
           <Select label="Style visuel" value={content.style} options={styleLabel} onChange={(style) => set({ style })} />
@@ -109,13 +119,14 @@ export function ContentEditor({ id, tab, onTab, onOpen, onBack }: Props) {
         </aside>}
       </div>
       )}
+      {filing && <FolderDialog kind="content" items={data!} moved={[content]} onClose={() => setFiling(false)} />}
       {dictating && <DictationDialog contentId={id} onClose={() => setDictating(false)} />}
       {reading && <Reader content={content} recording={reading === "record"} onClose={() => setReading(null)} />}
     </>
   );
 }
 
-function ExportButton({ content }: { content: Content }) {
+function ExportButton({ content, onShow }: { content: Content; onShow: (sceneId: string) => void }) {
   const [open, setOpen] = useState(false);
   const { data: scenes } = useRecords("scene");
   const busy = useJobs().some((j) => j.kind === "render" && j.contentId === content.id);
@@ -123,7 +134,10 @@ function ExportButton({ content }: { content: Content }) {
   return (
     <>
       <Button variant="primary" icon={Export} disabled={busy || empty} title={empty ? "Ajoute d’abord un plan" : undefined} onClick={() => setOpen(true)}>{busy ? "Export en cours" : "Exporter"}</Button>
-      {open && <ExportDialog content={content} onClose={() => setOpen(false)} />}
+      {open && <ExportDialog content={content} onClose={() => setOpen(false)} onShow={(id) => {
+        setOpen(false);
+        onShow(id);
+      }} />}
     </>
   );
 }

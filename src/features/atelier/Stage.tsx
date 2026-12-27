@@ -378,7 +378,7 @@ function Sound({ cue, mixer, asset, urls, voice, playing, playback }: SoundProps
   const treated = useTreated(cue.track === "voice" && !original ? { ...cue.treatment, loud: false } : RAW, asset.hash);
   const url = treated ? urls.voice(treated) : urls.file(asset.hash);
   const bus = busId(cue.track, cue.lane);
-  useFollow(ref, playback, (time) => positionIn(cue, asset.durationMs, time), playing);
+  useFollow(ref, playback, (time) => positionIn(cue, asset.durationMs, time), playing, 1, true, true);
   const wire = useRef<ReturnType<Mixer["connect"]>>(null);
   useEffect(() => {
     if (!ref.current) return;

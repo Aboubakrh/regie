@@ -1,13 +1,14 @@
 import { useState } from "react";
-import { Export as ExportIcon, FolderOpen } from "@phosphor-icons/react";
+import { Export as ExportIcon, Eye, FolderOpen, Trash } from "@phosphor-icons/react";
 import { gateway } from "../../data/gateway";
-import { useRecords, useSettings } from "../../data/hooks";
+import { useRecords, useRemove, useSettings } from "../../data/hooks";
 import { qualityLabel } from "../../domain/labels";
-import { laneVolume, placeScenes } from "../../domain/timeline";
+import { clock, laneVolume, placeScenes } from "../../domain/timeline";
 import type { Aspect, Content, Export, Quality } from "../../domain/types";
 import { Button, Input, Select, Tabs } from "../../ui/controls";
 import { Dialog } from "../../ui/Dialog";
 import { useToast } from "../../ui/feedback";
+import { history } from "../history";
 
 type Kind = "video" | "sound" | "draft";
 const KINDS: Record<Kind, string> = { video: "Vidéo", sound: "Son seul", draft: "Brouillon" };
@@ -36,14 +37,17 @@ const sizeOf = (aspect: Aspect, side: number) => {
   return aspect === "square" ? `${side} × ${side}` : aspect === "portrait" ? `${side} × ${long}` : `${long} × ${side}`;
 };
 
-export function ExportDialog({ content, onClose }: { content: Content; onClose: () => void }) {
+export function ExportDialog({ content, onClose, onShow }: { content: Content; onClose: () => void; /** Montre un plan dans le montage. */ onShow: (sceneId: string) => void }) {
   const toast = useToast();
   const { data: settings } = useSettings();
   const { data: scenes = [] } = useRecords("scene");
   const { data: assets = [] } = useRecords("asset");
   const { data: cues = [] } = useRecords("cue");
   const placed = placeScenes(content.id, scenes, assets);
-  const missing = placed.filter((p) => !p.asset).length;
+  const empty = placed.filter((p) => !p.asset);
+  const missing = empty.length;
+  // Un plan qui a déjà un texte se garde : il attend son image.
+  const blank = empty.filter((p) => !p.scene.narration.trim() && !p.scene.direction.trim());
   const captioned =
     cues.some((c) => c.contentId === content.id && c.track === "voice" && c.volume * laneVolume(content.lanes, c.track, c.lane) > 0 && assets.find((a) => a.id === c.assetId)?.captions.length) ||
     placed.some((p) => p.scene.volume > 0 && p.asset && p.asset.captions.length > 0);
@@ -85,6 +89,19 @@ export function ExportDialog({ content, onClose }: { content: Content; onClose: 
       setBusy(false);
     }
   };
+  const plans = useRemove("scene");
+  /** Retire les plans vides, d'un seul geste qui s'annule. */
+  const clean = () =>
+    history.together(async () => {
+      setBusy(true);
+      for (const { scene } of blank) {
+        await plans.remove.mutateAsync(scene.id);
+        history.add({ undo: () => plans.restore.mutateAsync(scene.id), redo: () => plans.remove.mutateAsync(scene.id) });
+      }
+      if (blank.length === missing) setKind("video");
+      toast({ text: blank.length === 1 ? "Plan vide retiré" : `${blank.length} plans vides retirés`, action: { label: "Annuler", run: () => void history.undo() } });
+    }).catch((e) => toast({ text: String(e), tone: "error" })).finally(() => setBusy(false));
+  const seconds = (ms: number) => (ms / 1000).toFixed(1).replace(".", ",");
   const blocked = kind === "video" && missing > 0;
   return (
     <Dialog title="Exporter" onClose={onClose}>
@@ -127,7 +144,21 @@ export function ExportDialog({ content, onClose }: { content: Content; onClose: 
             </label>
           </>
         )}
-        {blocked && <p className="notice">{missing === 1 ? "Un plan n’a pas encore d’image." : `${missing} plans n’ont pas encore d’image.`} Complète le montage, ou fais un brouillon.</p>}
+        {missing > 0 && kind !== "sound" && (
+          <div className="notice">
+            <strong>{missing === 1 ? "Un plan n’a pas d’image" : `${missing} plans n’ont pas d’image`}</strong>
+            <ul className="vacant-list">
+              {empty.slice(0, 6).map((p) => (
+                <li key={p.scene.id}>
+                  <span>Plan {p.number}, à {clock(p.start)}, dure {seconds(p.scene.durationMs)} s</span>
+                  <Button icon={Eye} onClick={() => onShow(p.scene.id)}>Montrer</Button>
+                </li>
+              ))}
+            </ul>
+            <span>{blocked ? "L’export a besoin d’une image partout. Place un fichier sur ces plans, ou retire ceux qui ne servent pas." : "Dans un brouillon, un plan vide montre son texte."}</span>
+            {blank.length > 0 && blank.length < placed.length && <Button icon={Trash} disabled={busy} onClick={() => void clean()}>{blank.length === 1 ? `Retirer le plan ${blank[0].number}, vide` : `Retirer les ${blank.length} plans vides`}</Button>}
+          </div>
+        )}
         <div className="form-actions">
           <Button onClick={onClose}>Annuler</Button>
           <Button variant="primary" type="submit" icon={ExportIcon} disabled={busy || blocked}>Exporter</Button>

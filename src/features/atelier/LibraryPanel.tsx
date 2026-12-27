@@ -1,4 +1,5 @@
-import { DownloadSimple, File, FilmStrip, FolderOpen, ImageSquare, Microphone, Monitor, MusicNotes, Play, Plus, SpeakerHigh, Stack, Trash, VideoCamera, type Icon } from "@phosphor-icons/react";
+import { useState } from "react";
+import { DownloadSimple, File, FilmStrip, FolderOpen, FolderSimple, ImageSquare, Microphone, Monitor, MusicNotes, Play, Plus, SpeakerHigh, Stack, Trash, VideoCamera, type Icon } from "@phosphor-icons/react";
 import { gateway } from "../../data/gateway";
 import { useLibrary, type MediaUrls } from "../../data/hooks";
 import { jobLabel } from "../../domain/labels";
@@ -6,6 +7,7 @@ import { clock, fileSize, isPicture } from "../../domain/timeline";
 import type { Asset, Content, Job } from "../../domain/types";
 import { Button, IconButton, Progress } from "../../ui/controls";
 import { useToast } from "../../ui/feedback";
+import { FolderBar, FolderDialog, inFolder } from "../folders/Folders";
 import { useUndoableRemove } from "../useUndoableRemove";
 import { dragData } from "./Timeline";
 import type { Upload } from "./useImport";
@@ -40,6 +42,8 @@ export function LibraryPanel({ content, assets, used, jobs, uploads, urls, onImp
   const toast = useToast();
   const { data: library } = useLibrary();
   const sources = assets.filter((a) => a.origin === "import").sort((a, b) => a.title.localeCompare(b.title, "fr", { numeric: true }));
+  const [open, setOpen] = useState<string | null>(null);
+  const [filed, setFiled] = useState<Asset | null>(null);
   const renders = assets.filter((a) => a.origin === "render").sort((a, b) => b.id.localeCompare(a.id));
   const openFolder = (withFiles: boolean) =>
     gateway.openFolder(content.id, withFiles).catch((e) => toast({ text: String(e), tone: "error" }));
@@ -64,8 +68,10 @@ export function LibraryPanel({ content, assets, used, jobs, uploads, urls, onImp
           Glisse ici tes rendus, ta voix, ta musique et tes images. Un fichier nommé « plan-03 » rejoint seul le plan 3.
         </p>
       )}
+      {sources.length > 1 && <FolderBar kind="asset" items={sources} open={open} onOpen={setOpen} />}
+      {filed && <FolderDialog kind="asset" items={sources} moved={[filed]} onClose={() => setFiled(null)} />}
       <ul className="files">
-        {sources.map((a) => <FileRow key={a.id} asset={a} used={used.has(a.id)} urls={urls} onUse={() => onUse(a)} onOverlay={isPicture(a) ? () => onOverlay(a) : undefined} onView={() => onView(a)} />)}
+        {inFolder(sources, open).map((a) => <FileRow key={a.id} asset={a} onFile={() => setFiled(a)} used={used.has(a.id)} urls={urls} onUse={() => onUse(a)} onOverlay={isPicture(a) ? () => onOverlay(a) : undefined} onView={() => onView(a)} />)}
       </ul>
       {renders.length > 0 && (
         <>
@@ -115,11 +121,12 @@ interface FileRowProps {
   used: boolean;
   urls: MediaUrls;
   onUse?: () => void;
+  onFile?: () => void;
   onOverlay?: () => void;
   onView: () => void;
 }
 
-function FileRow({ asset, used, urls, onUse, onOverlay, onView }: FileRowProps) {
+function FileRow({ asset, used, urls, onUse, onFile, onOverlay, onView }: FileRowProps) {
   const remove = useUndoableRemove("asset");
   const Glyph = ICONS[asset.category];
   const here = urls.has(asset.hash);
@@ -148,9 +155,12 @@ function FileRow({ asset, used, urls, onUse, onOverlay, onView }: FileRowProps) 
         <span className="ellipsis" title={asset.title}>{nameOf(asset)}</span>
         <small>{details.join(", ")}</small>
       </div>
+      <span className="file-actions">
       {onUse && asset.category !== "file" && <IconButton label="Placer dans le montage" icon={Plus} onClick={onUse} />}
       {onOverlay && <IconButton label="Poser par-dessus les plans" icon={Stack} onClick={onOverlay} />}
+      {onFile && <IconButton label="Ranger dans un dossier" icon={FolderSimple} onClick={onFile} />}
       <IconButton label={`Supprimer ${asset.title}`} icon={Trash} onClick={() => remove(asset.id, asset.title)} />
+      </span>
     </li>
   );
 }

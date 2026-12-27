@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import { FilmStrip, Plus, Scissors } from "@phosphor-icons/react";
+import { BookmarkSimple, CaretLeft, CaretRight, FilmStrip, Plus, Scissors } from "@phosphor-icons/react";
 import { gateway } from "../../data/gateway";
 import { useJobs, useMediaUrls, useRecords, useRemove, useSave, useVoiceSpans } from "../../data/hooks";
 import { aspectRatio } from "../../domain/labels";
 import { PLAIN, WHOLE, arrange, fitIn, shiftFraming, type Arrangement } from "../../domain/picture";
 import { coverTitle, freeLane, guessTrack, isAnimated, isPicture, laneOf, lanesOf, placeCover, placeScenes, plainLane, positionBefore, totalDuration, type CoverKind } from "../../domain/timeline";
 import { fitText } from "../../domain/card";
-import type { Asset, Content, Cue, Lane, Layer, Look, Patch, Scene, Track } from "../../domain/types";
-import { Button } from "../../ui/controls";
+import type { Asset, Content, Cue, Lane, Layer, Look, Marker, Patch, Scene, Track } from "../../domain/types";
+import { Button, IconButton } from "../../ui/controls";
 import { Splitter, usePanel } from "../../ui/panels";
 import { Empty, LoadError, Skeleton, useToast } from "../../ui/feedback";
 import { LaneDetails, OutputDetails } from "../audio/LaneDetails";
@@ -25,6 +25,7 @@ import { ARROW_CARD, TEXT_CARD, figurePatch, pace } from "./figures";
 import { LayerHandles } from "./LayerHandles";
 import { LayerSettings } from "./LayerSettings";
 import { LibraryPanel } from "./LibraryPanel";
+import { MarkerSettings } from "./MarkerSettings";
 import { MusicDialog } from "./MusicDialog";
 import { crossingMs } from "./crossing";
 import type { Probe } from "./Picture";
@@ -41,6 +42,9 @@ interface Props {
   page: Page;
   onPage: (page: Page) => void;
   onRecord: () => void;
+  /** Plan à montrer, demandé depuis l’export. */
+  asked: { id: string } | null;
+  onShown: () => void;
 }
 
 export function Atelier(props: Props) {
@@ -84,7 +88,7 @@ function montageOf(content: Content, data: Data) {
 /** Un réglage en cours de geste : visible tout de suite, enregistré au relâchement. */
 type Draft = { kind: "scene"; id: string; change: Patch<"scene"> } | { kind: "layer"; id: string; change: Patch<"layer"> };
 
-function Workshop({ content, data, page, onPage, onRecord }: Props & { data: Data }) {
+function Workshop({ content, data, page, onPage, onRecord, asked, onShown }: Props & { data: Data }) {
   const { placed, cues, assets, models, layers, tables, total } = montageOf(content, data);
   const urls = useMediaUrls();
   const jobs = useJobs().filter((j) => j.contentId === content.id);
@@ -126,6 +130,16 @@ function Workshop({ content, data, page, onPage, onRecord }: Props & { data: Dat
   const scene = selection?.type === "scene" ? placed.find((p) => p.scene.id === selection.id) : undefined;
   const cue = selection?.type === "cue" ? cues.find((c) => c.id === selection.id) : undefined;
   const layer = selection?.type === "layer" ? layers.find((l) => l.id === selection.id) : undefined;
+  const marker = selection?.type === "marker" ? content.markers.find((m) => m.id === selection.id) : undefined;
+  useEffect(() => {
+    const wanted = asked && placed.find((p) => p.scene.id === asked.id);
+    if (!asked) return;
+    onShown();
+    if (!wanted) return;
+    playback.pause();
+    playback.seek(wanted.start);
+    setSelection({ type: "scene", id: asked.id });
+  }, [asked]);
   const frame = { w: aspectRatio[content.aspect], h: 1 };
   const viewed = assets.find((a) => a.id === viewing);
   const render = jobs.find((j) => j.kind === "render");
@@ -378,6 +392,25 @@ function Workshop({ content, data, page, onPage, onRecord }: Props & { data: Dat
     void patchContent(content.id, { lanes: [...content.lanes, added] });
     setSelection({ type: "lane", id: laneId(added) });
   };
+  const saveMarkers = (markers: Marker[]) => patchContent(content.id, { markers: markers.sort((a, b) => a.startMs - b.startMs) });
+  const changeMarker = (id: string, change: Partial<Marker>) => void saveMarkers(content.markers.map((m) => (m.id === id ? { ...m, ...change } : m)));
+  const addMarker = () => {
+    const startMs = Math.round(playback.time);
+    const near = content.markers.find((m) => Math.abs(m.startMs - startMs) < 100);
+    if (near) return setSelection({ type: "marker", id: near.id });
+    const taken = new Set(content.markers.map((m) => m.title));
+    let n = 1;
+    while (taken.has(`Repère ${n}`)) n++;
+    const added = { id: crypto.randomUUID(), title: `Repère ${n}`, startMs, durationMs: 0 };
+    void saveMarkers([...content.markers, added]);
+    // En lecture, on pose des repères sans s'arrêter ni changer de volet.
+    if (!playback.playing) setSelection({ type: "marker", id: added.id });
+  };
+  /** Va au repère d'avant (-1) ou d'après (1). */
+  const jump = (way: 1 | -1) => {
+    const next = way > 0 ? content.markers.filter((m) => m.startMs > playback.time + 20).sort((a, b) => a.startMs - b.startMs)[0] : content.markers.filter((m) => m.startMs < playback.time - 20).sort((a, b) => b.startMs - a.startMs)[0];
+    if (next) playback.seek(next.startMs);
+  };
   const strips = [laneOf(content.lanes, "film", 0), ...rows];
   const shownStrips = strips.map((l) => (laneDraft && laneId(l) === laneId(laneDraft) ? laneDraft : l));
   const chosen = shownStrips.find((l) => laneId(l) === strip);
@@ -385,7 +418,8 @@ function Workshop({ content, data, page, onPage, onRecord }: Props & { data: Dat
     if (scene) removeScene(scene.scene.id, `Plan ${scene.number}`);
     if (cue) removeCue(cue.id, cue.title);
     if (layer) removeLayer(layer.id, coverTitle(layer));
-    if (scene || cue || layer) setSelection(null);
+    if (marker) void saveMarkers(content.markers.filter((m) => m.id !== marker.id));
+    if (scene || cue || layer || marker) setSelection(null);
   };
 
   useEffect(() => {
@@ -405,6 +439,11 @@ function Workshop({ content, data, page, onPage, onRecord }: Props & { data: Dat
       } else if (e.key.toLowerCase() === "t" && !e.ctrlKey && !e.metaKey && !e.altKey && page === "atelier" && placed.length > 0) {
         e.preventDefault();
         void addCard("text");
+      } else if (e.key.toLowerCase() === "m" && !e.ctrlKey && !e.metaKey && !e.altKey && placed.length > 0) {
+        addMarker();
+      } else if (e.key === "PageUp" || e.key === "PageDown") {
+        e.preventDefault();
+        jump(e.key === "PageDown" ? 1 : -1);
       } else if (e.key === "Delete" || e.key === "Backspace") {
         if (selection) deleteSelection();
       } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -507,6 +546,13 @@ function Workshop({ content, data, page, onPage, onRecord }: Props & { data: Dat
           probe={page === "image" && look ? show : undefined}
           probed={layer?.id}
           onPick={(id) => setSelection({ type: "layer", id })}
+          tools={
+            <>
+              <IconButton label="Poser un repère ici (M)" icon={BookmarkSimple} onClick={addMarker} />
+              {content.markers.length > 0 && <IconButton label="Repère précédent (Page haut)" icon={CaretLeft} onClick={() => jump(-1)} />}
+              {content.markers.length > 0 && <IconButton label="Repère suivant (Page bas)" icon={CaretRight} onClick={() => jump(1)} />}
+            </>
+          }
           handles={layer && page === "atelier" && (
             <LayerHandles layer={shownLayers.find((l) => l.id === layer.id)!} playback={playback} onDraft={(change) => setDraft(change && { kind: "layer", id: layer.id, change })} onSave={(change) => commit({ kind: "layer", id: layer.id, change })} />
           )}
@@ -550,7 +596,16 @@ function Workshop({ content, data, page, onPage, onRecord }: Props & { data: Dat
           />
         </aside>
       )}
-      {inspector.open && page === "atelier" && !layer && <Inspector
+      {inspector.open && page === "atelier" && marker && (
+        <aside className="inspector" aria-label="Réglages">
+          <MarkerSettings key={marker.id} marker={marker} onSave={(change) => changeMarker(marker.id, change)} onDelete={deleteSelection} onClose={() => setSelection(null)} onPlay={() => {
+            playback.pause();
+            playback.seek(marker.startMs);
+            playback.playUntil(marker.startMs + marker.durationMs);
+          }} />
+        </aside>
+      )}
+      {inspector.open && page === "atelier" && !layer && !marker && <Inspector
         content={content}
         scene={scene && shownPlaced[scene.number - 1]}
         urls={urls}
@@ -583,6 +638,9 @@ function Workshop({ content, data, page, onPage, onRecord }: Props & { data: Dat
         placed={placed}
         cues={cues}
         layers={layers}
+        markers={content.markers}
+        onChangeMarker={changeMarker}
+        reveal={asked}
         onAddLayer={(id, startMs, lane) => {
           const asset = assets.find((a) => a.id === id);
           if (asset) addLayer(asset, startMs, lane);

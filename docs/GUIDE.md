@@ -159,6 +159,26 @@ Régie devine le type. S'il se trompe, change **Type de modèle**. Tes modèles 
 
 Les effets internes de CapCut, Premiere ou After Effects (`.mogrt`, `.prproj`, `.aep`) ne s'ouvrent que dans leur logiciel. Cherche plutôt leur version vidéo, et vérifie que tu as le droit de l'utiliser.
 
+### Se déplacer dans la ligne de temps
+
+- **Ctrl + molette** agrandit ou réduit, autour de ta souris. À fond, tu vois chaque image.
+- **Maj + molette** avance ou recule.
+- Tire le curseur rouge, la règle ou un endroit vide pour parcourir la vidéo. Près d'un bord, la ligne de temps défile toute seule.
+
+### Marquer un moment pour y revenir
+
+Place le curseur, puis appuie sur **M** ou clique sur le marque-page sous la vidéo. Tu peux aussi le faire pendant la lecture.
+
+- Clique sur un repère pour y revenir. **Page haut** et **Page bas** passent de l'un à l'autre.
+- Pour marquer tout un passage, tire le bord droit du repère. **Lire ce passage** ne joue que lui.
+- Les éléments que tu déplaces s'aimantent aux repères. Ils n'apparaissent pas dans la vidéo exportée.
+
+### Ranger les fichiers dans des dossiers
+
+Dans la liste des fichiers, clique sur **Nouveau dossier**, donne un nom et coche ce que tu y ranges. Ensuite, glisse un fichier sur un dossier, ou utilise l'icône de dossier du fichier. **Défaire ce dossier** remet les fichiers dans la liste sans rien supprimer.
+
+La page **Contenus** a les mêmes dossiers, pour regrouper tes vidéos par série, client ou formation.
+
 ### Empiler des pistes au-dessus des plans
 
 Tout ce qui est au-dessus de la rangée **Plans** s'affiche par-dessus la vidéo. La piste du haut passe devant les autres. Il reste toujours une **piste libre** en haut : glisse un élément dessus pour le passer devant tout le reste.
@@ -317,6 +337,9 @@ Ces réglages sont propres à chaque PC.
 - **Flèches** : avancer d'une image, ou d'une seconde avec Maj
 - **S** : couper au curseur
 - **T** : ajouter un texte
+- **M** : poser un repère
+- **Page haut**, **Page bas** : repère d'avant, repère d'après
+- **Ctrl + molette** : agrandir ou réduire la ligne de temps
 - **Suppr** : retirer le plan, le calque ou le son sélectionné
 
 ## Résoudre un problème
@@ -339,7 +362,7 @@ Sous Linux, accepte la demande de partage de ton bureau. Il faut les paquets `gs
 
 ### Des réglages manquent sur l'autre PC
 
-Les textes, les dessins et les GIF animés demandent Régie 0.11 ou plus récent sur tous tes PC.
+Les repères et les dossiers demandent Régie 0.12 ou plus récent sur tous tes PC.
 
 ### Un transfert reste en attente
 
@@ -347,7 +370,9 @@ L'autre PC est éteint, en veille, ou utilise une version plus ancienne. Mets la
 
 ### L'export est refusé
 
-Un plan n'a pas encore d'image, ou un modèle de transition n'est pas encore arrivé de l'autre PC. Complète le montage, ou fais un **Brouillon** en attendant.
+Un plan n'a pas encore d'image. Il peut être si court qu'on ne le voit pas : la fenêtre d'export donne sa place, **Montrer** l'agrandit et **Retirer** l'enlève.
+
+Sinon, un modèle de transition n'est pas encore arrivé de l'autre PC. Complète le montage, ou fais un **Brouillon** en attendant.
 
 ### Protéger tes données
 

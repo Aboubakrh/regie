@@ -322,7 +322,7 @@ p.notice { display: block; }
 .play:hover { background: var(--cobalt-hover); }
 .time { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
 
-.timeline { grid-area: 3 / 1 / 4 / -1; height: var(--timeline, 300px); display: grid; grid-template-columns: 148px minmax(0, 1fr); overflow-y: auto; border-top: 1px solid var(--line); background: var(--surface); -webkit-user-select: none; user-select: none; }
+.timeline { grid-area: 3 / 1 / 4 / -1; height: var(--timeline, 300px); display: grid; grid-template-columns: 148px minmax(0, 1fr); grid-template-rows: max-content; overflow-y: auto; border-top: 1px solid var(--line); background: var(--surface); -webkit-user-select: none; user-select: none; }
 .track-names, .tracks { display: grid; grid-template-rows: 26px var(--marks, 0px) 34px repeat(calc(var(--covers, 1) + 1), var(--tall, 52px)) repeat(var(--rows, 3), 34px); align-content: start; min-height: calc(var(--timeline, 300px) - 13px); }
 .track-names { align-self: start; border-right: 1px solid var(--line); }
 .ruler-tools, .ruler { height: 26px; border-bottom: 1px solid var(--line); }

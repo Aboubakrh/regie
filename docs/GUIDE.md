@@ -167,7 +167,7 @@ Les effets internes de CapCut, Premiere ou After Effects (`.mogrt`, `.prproj`, `
 
 Les pistes d'images ont toutes la même hauteur, plans compris. Chaque bloc montre sa première et sa dernière image, son nom, puis ses effets. En bas du bloc, un bandeau violet indique un mélange avec l'image du dessous. Le bloc choisi est entouré d'orange et sa piste s'éclaire.
 
-Pour voir les images en plus grand, tire vers le haut le bord de la ligne de temps.
+Pour voir les images en plus grand, tire vers le haut le bord de la ligne de temps. Avec beaucoup de pistes, elles s'affinent pour garder les plans visibles, et la molette fait défiler le reste.
 
 ### Aligner les blocs entre eux
 

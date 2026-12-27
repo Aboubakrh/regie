@@ -27,7 +27,7 @@ const WAVE_RATE = 25;
 const SHORTEST = 300;
 const ROW = 34;
 /** Hauteur des pistes d'images : toutes la même, plans compris. */
-const TALL = { min: 52, max: 96 };
+const TALL = { min: 40, usual: 52, max: 96 };
 /** Distance à laquelle un bord s'aimante, en pixels. */
 const MAGNET = 10;
 /** Zoom le plus fort, en pixels par milliseconde : une image occupe alors 13 pixels. */
@@ -83,8 +83,10 @@ export function Timeline(props: Props) {
   // Une piste libre attend toujours au-dessus des autres.
   const covers = Array.from({ length: Math.max(0, ...layers.map((l) => l.lane)) + 2 }, (_, i) => i).reverse();
   const { size } = usePanel("timeline");
-  const spare = size - 13 - 26 - (markers.length > 0 ? 24 : 0) - ROW * (rows.length + 1);
-  const tall = Math.min(TALL.max, Math.max(TALL.min, Math.floor(spare / covers.length)));
+  const spare = size - 13 - 26 - (markers.length > 0 ? 24 : 0) - ROW;
+  // Tout montrer si possible, sinon au moins les images jusqu'aux plans : les sons se font défiler.
+  const roomy = Math.floor((spare - ROW * rows.length) / covers.length);
+  const tall = Math.min(TALL.max, Math.max(TALL.min, roomy, Math.min(TALL.usual, Math.floor(spare / covers.length))));
   const coverTop = (row: number) => (row === 0 ? 0 : ROW + (row - 1) * tall);
   const activeCover = selection?.type === "layer" ? (layers.find((l) => l.id === selection.id)?.lane ?? -1) : -1;
   const chosenCue = selection?.type === "cue" ? cues.find((c) => c.id === selection.id) : undefined;
@@ -162,6 +164,12 @@ export function Timeline(props: Props) {
       box.removeEventListener("wheel", onWheel);
     };
   }, [zoomBy]);
+  // Avec beaucoup de pistes, la ligne de temps s'ouvre sur les plans, tout en bas des images.
+  useEffect(() => {
+    const plans = scroller.current?.querySelector<HTMLElement>(".track.plans");
+    const box = scroller.current?.parentElement;
+    if (plans && box) box.scrollTop = Math.max(0, plans.offsetTop + plans.offsetHeight + 13 - box.clientHeight);
+  }, []);
   const { reveal } = props;
   useEffect(() => {
     const p = placed.find((s) => s.scene.id === reveal?.id);
@@ -405,7 +413,7 @@ function Footage({ asset, poster, first, last, width, height, icon: Glyph, name,
       {poster && <span className="frame" style={{ width: both ? wide : "100%", ...paint(first) }} />}
       {poster && both && <span className="frame end" style={{ width: wide, ...paint(last) }} />}
       {width >= 24 && <span className="footage-name">{Glyph && <Glyph size={12} aria-hidden />}<span>{name}</span></span>}
-      {width >= 24 && note && <span className="footage-note">{note}</span>}
+      {width >= 24 && note && (!mode || height >= 48) && <span className="footage-note">{note}</span>}
       {width >= 24 && mode && <span className="footage-mode">{mode}</span>}
     </span>
   );

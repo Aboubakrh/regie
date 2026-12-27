@@ -90,6 +90,7 @@ export function startDemo() {
       case "waveform": return Array.from({ length: 725 }, (_, i) => Math.round(120 + 110 * Math.sin(i / 3) * Math.sin(i / 17)));
       case "list_jobs": return [{ id: "w", kind: "writing", contentId: "demo-0", label: "plan-04.mp4", progress: null, bytes: 31_000_000 }];
       case "list_transfers": return transfers;
+      case "runs_in_background": return true;
       case "sync_status": return status;
       case "open_pairing": return "482915";
       case "pair_device": throw "Code incorrect ou expiré";

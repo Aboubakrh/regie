@@ -3,6 +3,7 @@
   "app": {
     "windows": [
       {
+        "create": false,
         "title": "Régie",
         "width": 1320,
         "height": 840,

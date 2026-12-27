@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowsClockwise, Desktop, LinkBreak, WifiSlash } from "@phosphor-icons/react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { gateway } from "../../data/gateway";
 import { useSyncStatus } from "../../data/hooks";
 import { relativeTime } from "../../domain/dates";
@@ -64,7 +64,30 @@ function ThisDevice({ status, onShowCode }: { status: SyncStatus; onShowCode: ()
         </div>
         <Button onClick={onShowCode}>Afficher un code</Button>
       </div>
+      <BackgroundChoice />
     </section>
+  );
+}
+
+function BackgroundChoice() {
+  const toast = useToast();
+  const client = useQueryClient();
+  const key = ["background"];
+  const { data } = useQuery({ queryKey: key, queryFn: gateway.runsInBackground });
+  const change = useMutation({
+    mutationFn: gateway.setBackground,
+    onError: (e) => toast({ text: String(e), tone: "error" }),
+    onSettled: () => client.invalidateQueries({ queryKey: key }),
+  });
+  if (data === undefined) return <SkeletonRows count={1} />;
+  return (
+    <label className="row">
+      <input type="checkbox" checked={change.isPending ? change.variables : data} disabled={change.isPending} onChange={(e) => change.mutate(e.target.checked)} />
+      <span className="grow">
+        <strong>Rester active en arrière-plan</strong>
+        <span className="muted block">Régie démarre avec ta session et continue à synchroniser quand tu fermes la fenêtre.</span>
+      </span>
+    </label>
   );
 }
 

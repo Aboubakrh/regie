@@ -43,6 +43,10 @@ Si le PC n'apparaît pas, utilise « Saisir une adresse ». Régie utilise le po
 
 Une fois les PC associés, ouvre **Transferts** et choisis des fichiers ou un dossier (sous Linux, tu peux aussi les glisser dans la fenêtre). Ils arrivent dans `Téléchargements/Régie` sur l'autre PC, sans rien écraser. Si l'autre PC est éteint, l'envoi part à son retour ; après une coupure, il reprend où il en était. Les liens symboliques sont ignorés.
 
+## En arrière-plan
+
+Fermer la fenêtre n'arrête pas Régie : elle continue à synchroniser, à transférer et à assembler. Elle démarre aussi avec la session, sans fenêtre. L'icône près de l'horloge permet de l'ouvrir ou de la quitter, et relancer l'application rouvre la fenêtre. Le réglage « Rester active en arrière-plan » se trouve dans **Appareils**. Les deux PC doivent être allumés, session ouverte et hors veille.
+
 ## Architecture
 
 ```

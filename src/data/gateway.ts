@@ -35,6 +35,9 @@ export const gateway = {
   showTransfer: (id: string) => invoke<void>("show_transfer", { id }),
   openInbox: () => invoke<void>("open_inbox"),
 
+  runsInBackground: () => invoke<boolean>("runs_in_background"),
+  setBackground: (enabled: boolean) => invoke<void>("set_background", { enabled }),
+
   syncStatus: () => invoke<SyncStatus>("sync_status"),
   syncNow: () => invoke<void>("sync_now"),
   openPairing: () => invoke<string>("open_pairing"),

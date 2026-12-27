@@ -157,6 +157,7 @@ input[type="checkbox"] { width: 17px; height: 17px; margin: 0; accent-color: var
 .transfer-error { color: var(--brick); font-size: 13px; }
 
 /* Appareils */
+.block { display: block; }
 .code, .code-input { font-variant-numeric: tabular-nums; }
 .code { display: flex; gap: 6px; font-size: 30px; font-weight: 600; }
 .code span { display: grid; place-items: center; width: 44px; height: 54px; border: 1px solid var(--field-line); border-radius: 5px; background: var(--page); }

@@ -20,18 +20,35 @@ use infrastructure::{
     sync_engine::{Event, SyncEngine},
     vault::FileVault,
 };
-use interface::commands;
-use tauri::{AppHandle, Emitter, Manager};
+use interface::{
+    background::{self, Background},
+    commands,
+};
+use tauri::{AppHandle, Emitter, Manager, RunEvent};
 
 const ROUTINE_PERIOD: Duration = Duration::from_secs(15 * 60);
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+    // Deux instances de test ont chacune leur dossier de données.
+    if std::env::var_os("REGIE_DATA_DIR").is_none() {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| background::show_window(app)));
+    }
+    builder
+        .plugin(tauri_plugin_autostart::Builder::new().arg(background::QUIET).build())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(stay_in_app())
-        .setup(|app| compose(app.handle()))
+        .setup(|app| {
+            compose(app.handle())?;
+            let _ = background::add_tray(app.handle());
+            if !std::env::args().any(|a| a == background::QUIET) {
+                background::show_window(app.handle());
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::list_records,
             commands::save_record,
@@ -61,9 +78,19 @@ pub fn run() {
             commands::clear_transfers,
             commands::show_transfer,
             commands::open_inbox,
+            commands::runs_in_background,
+            commands::set_background,
         ])
-        .run(tauri::generate_context!())
-        .expect("impossible de démarrer l'application");
+        .build(tauri::generate_context!())
+        .expect("impossible de démarrer l'application")
+        .run(|app, event| {
+            // Sans code, c'est la dernière fenêtre qui se ferme, pas « Quitter ».
+            if let RunEvent::ExitRequested { code: None, api, .. } = event
+                && app.state::<Background>().enabled()
+            {
+                api.prevent_exit();
+            }
+        });
 }
 
 /// Un fichier lâché sur la fenêtre peut pousser le moteur web à l'ouvrir à la
@@ -84,6 +111,7 @@ fn compose(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         None => app.path().app_data_dir()?,
     };
     std::fs::create_dir_all(&dir)?;
+    app.manage(Background::start(app, dir.join("arriere-plan")));
     let store: Arc<dyn Store> = Arc::new(SqliteStore::open(&dir.join("regie.db"), &computer_name())?);
 
     let workspace = Arc::new(Workspace::new(store.clone()));
@@ -106,7 +134,10 @@ fn compose(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                     handle.emit("records-changed", ())
                 }
                 Notice::Media => handle.emit("media-changed", ()),
-                Notice::Message(text) => handle.emit("message", text),
+                Notice::Message(text) => {
+                    background::tell(&handle, text);
+                    Ok(())
+                }
             };
         })?;
     app.manage(studio.clone());
@@ -117,7 +148,10 @@ fn compose(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let transfers = Transfers::new(store.clone(), received_dir(app)?, move |notice| {
         let _ = match notice {
             transfers::Notice::Changed => handle.emit("transfers-changed", ()),
-            transfers::Notice::Message(text) => handle.emit("message", text),
+            transfers::Notice::Message(text) => {
+                background::tell(&handle, text);
+                Ok(())
+            }
         };
     });
     app.manage(transfers.clone());

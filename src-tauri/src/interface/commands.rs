@@ -5,9 +5,10 @@ use std::{
 };
 
 use serde_json::{Map, Value};
-use tauri::State;
+use tauri::{AppHandle, State};
 use tauri_plugin_opener::{open_path, reveal_item_in_dir};
 
+use super::background::Background;
 use crate::{
     application::{
         jobs::Job,
@@ -190,4 +191,14 @@ pub fn show_transfer(transfers: Courier, id: String) -> Result<()> {
 #[tauri::command(async)]
 pub fn open_inbox(transfers: Courier) -> Result<()> {
     open_path(transfers.inbox()?, None::<&str>).map_err(|e| Error::File(e.to_string()))
+}
+
+#[tauri::command(async)]
+pub fn runs_in_background(background: State<Background>) -> bool {
+    background.enabled()
+}
+
+#[tauri::command(async)]
+pub fn set_background(app: AppHandle, background: State<Background>, enabled: bool) -> Result<()> {
+    background.set(&app, enabled)
 }

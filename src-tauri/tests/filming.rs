@@ -27,11 +27,14 @@ struct FakePhone {
     clips: Mutex<Vec<(String, Vec<u8>)>>,
     released: AtomicBool,
     camera: AtomicBool,
+    wireless: AtomicBool,
 }
 
 impl Phone for FakePhone {
     fn link(&self) -> PhoneLink {
-        PhoneLink::Ready { serial: "essai".into(), name: "Essai".into() }
+        let wireless = self.wireless.load(Ordering::Relaxed);
+        let serial = if wireless { "192.168.1.20:5555" } else { "essai" };
+        PhoneLink::Ready { serial: serial.into(), id: "essai".into(), name: "Essai".into(), wireless, cable_free: wireless }
     }
     fn open_camera(&self, _: &str) -> Result<()> {
         self.camera.store(true, Ordering::Relaxed);
@@ -54,6 +57,14 @@ impl Phone for FakePhone {
     }
     fn watch(&self, _: &str, _: &AtomicBool, seen: &mut dyn FnMut(Vec<u8>)) -> Result<()> {
         seen(vec![1, 2, 3]);
+        Ok(())
+    }
+    fn free_cable(&self, serial: &str) -> Result<()> {
+        assert_eq!(serial, "essai");
+        self.wireless.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+    fn forget(&self) -> Result<()> {
         Ok(())
     }
     fn release(&self) {
@@ -96,6 +107,8 @@ fn chaque_video_filmee_rejoint_le_plan_vise() {
     phone.clips.lock().unwrap()[1].1 = red.clone();
     wait_for("première prise", || taken() == Some((first.clone(), "Plan 01 prise 1.mp4".into())));
     filming.aim(&second).unwrap();
+    // Le câble laisse la place au Wi-Fi : la séance continue, sans oublier ce qu'elle connaît.
+    filming.free_cable().unwrap();
     phone.clips.lock().unwrap().push(("b.mp4".into(), blue));
     wait_for("deuxième prise", || taken() == Some((second.clone(), "Plan 02 prise 1.mp4".into())));
 

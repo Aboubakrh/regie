@@ -137,7 +137,7 @@ export interface Recipe {
   seed: number;
 }
 
-export type PhoneLink = { state: "searching" | "absent" | "unauthorized" | "forbidden" | "notool" } | { state: "ready"; serial: string; name: string };
+export type PhoneLink = { state: "searching" | "absent" | "unauthorized" | "forbidden" | "notool" } | { state: "away"; name: string } | { state: "ready"; serial: string; id: string; name: string; wireless: boolean; cableFree: boolean };
 
 export interface FilmingState {
   phone: PhoneLink;

@@ -160,7 +160,7 @@ pub trait Microphone: Send + Sync {
     fn listen(&self, input: &str, stop: &Arc<AtomicBool>, heard: OnSamples) -> Result<()>;
 }
 
-/// Ce que Régie sait du téléphone branché.
+/// Ce que Régie sait du téléphone.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "state", rename_all = "lowercase")]
 pub enum PhoneLink {
@@ -171,7 +171,20 @@ pub enum PhoneLink {
     /// Linux refuse l'accès USB.
     Forbidden,
     NoTool,
-    Ready { serial: String, name: String },
+    /// Déjà relié par Wi-Fi, mais introuvable sur le réseau.
+    Away { name: String },
+    #[serde(rename_all = "camelCase")]
+    Ready {
+        /// Adresse de la liaison en cours : elle change entre le câble et le Wi-Fi.
+        serial: String,
+        /// Le téléphone lui-même, quelle que soit la liaison.
+        id: String,
+        name: String,
+        /// La liaison en cours passe par le Wi-Fi.
+        wireless: bool,
+        /// Le câble peut être retiré : le Wi-Fi prend la suite.
+        cable_free: bool,
+    },
 }
 
 /// Vidéo enregistrée par l'appareil photo du téléphone.
@@ -191,6 +204,10 @@ pub trait Phone: Send + Sync {
     fn copy(&self, serial: &str, clip: &Clip, target: &Path, cancel: &AtomicBool, progress: OnProgress) -> Result<()>;
     /// Transmet l'écran du téléphone en images JPEG, jusqu'à la fin de la diffusion.
     fn watch(&self, serial: &str, ended: &AtomicBool, seen: &mut dyn FnMut(Vec<u8>)) -> Result<()>;
+    /// Passe la liaison par le Wi-Fi, pour libérer le port USB.
+    fn free_cable(&self, serial: &str) -> Result<()>;
+    /// Ferme la liaison par Wi-Fi et l'oublie.
+    fn forget(&self) -> Result<()>;
     fn release(&self);
 }
 

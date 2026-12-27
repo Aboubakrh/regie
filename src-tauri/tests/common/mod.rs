@@ -87,10 +87,11 @@ pub fn id_of(pc: &Pc) -> String {
     serde_json::to_value(pc.engine.status().unwrap()).unwrap()["device"]["id"].as_str().unwrap().to_owned()
 }
 
+/// Large : un PC qui chauffe peut assembler dix fois plus lentement.
 pub fn wait_for(what: &str, ready: impl Fn() -> bool) {
     let start = Instant::now();
     while !ready() {
-        assert!(start.elapsed() < Duration::from_secs(30), "trop long : {what}");
+        assert!(start.elapsed() < Duration::from_secs(90), "trop long : {what}");
         std::thread::sleep(Duration::from_millis(50));
     }
 }

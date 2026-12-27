@@ -135,6 +135,15 @@ impl Filming {
         self.phone.tap(&self.serial()?, x, y, landscape)
     }
 
+    /// Passe par le Wi-Fi : le port USB du téléphone peut servir au micro.
+    pub fn free_cable(&self) -> Result<()> {
+        self.phone.free_cable(&self.serial()?)
+    }
+
+    pub fn forget_phone(&self) -> Result<()> {
+        self.phone.forget()
+    }
+
     fn current(&self) -> Result<Arc<Session>> {
         lock(&self.session).clone().ok_or_else(|| Error::Invalid("Le tournage est fermé".into()))
     }
@@ -180,12 +189,12 @@ impl Filming {
             if lock(&session.state).phone != link {
                 self.change(session, |s| s.phone = link.clone());
             }
-            if let PhoneLink::Ready { serial, .. } = link
+            if let PhoneLink::Ready { serial, id, .. } = link
                 && let Ok(clips) = self.phone.clips(&serial)
             {
-                match known.as_mut().filter(|(phone, _)| *phone == serial) {
+                match known.as_mut().filter(|(phone, _)| *phone == id) {
                     None => {
-                        known = Some((serial.clone(), clips.into_iter().map(|c| (c.name, c.size)).collect()));
+                        known = Some((id, clips.into_iter().map(|c| (c.name, c.size)).collect()));
                         if let Err(e) = self.phone.open_camera(&serial) {
                             self.change(session, |s| s.error = Some(e.to_string()));
                         }
@@ -203,7 +212,7 @@ impl Filming {
                             if session.ended.load(Ordering::Relaxed) {
                                 break;
                             }
-                            // Un câble qui bouge coupe la copie : on réessaie avant d'abandonner.
+                            // Un câble retiré ou un Wi-Fi faible coupe la copie : on réessaie avant d'abandonner.
                             failures = if taken.is_ok() { 0 } else { failures + 1 };
                             if failures == 0 || failures == ATTEMPTS {
                                 known.insert(clip.name, clip.size);

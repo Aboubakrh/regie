@@ -16,7 +16,7 @@ Le mode d'emploi complet est dans le [guide d'utilisation](docs/GUIDE.md), aussi
 
 Le script se lit aussi en plein écran, comme un livre ou un prompteur, et la voix s'enregistre au micro pendant qu'il défile. La voix peut être traitée sans toucher à l'original, et Régie compose elle-même des musiques libres d'usage (techno, house, afro, trap, lo-fi, ambiance).
 
-Un téléphone Android branché en USB filme les plans : son image s'affiche dans Régie, et chaque prise se place sur le plan choisi, sans rien installer sur le téléphone.
+Un téléphone Android, en USB ou par Wi-Fi, filme les plans : son image s'affiche dans Régie, et chaque prise se place sur le plan choisi, sans rien installer sur le téléphone.
 
 On peut dicter le script au lieu de l'écrire, en plusieurs langues, et créer les sous-titres d'une voix. La transcription utilise [Whisper](https://github.com/ggml-org/whisper.cpp) sur le PC, sans envoyer le son ailleurs. Son modèle (574 Mo) se télécharge depuis l'application, une seule fois.
 

@@ -107,6 +107,8 @@ pub fn run() {
             commands::filming_picture,
             commands::filming_shutter,
             commands::filming_camera,
+            commands::filming_free_cable,
+            commands::filming_forget_phone,
             commands::filming_tap,
             commands::speech_status,
             commands::install_speech,
@@ -187,7 +189,7 @@ fn compose(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(MediaServer::start(vault.clone(), studio.clone())?);
     let handle = app.clone();
     app.manage(Filming::new(
-        Arc::new(Android::default()),
+        Arc::new(Android::new(dir.join("telephone.json"))),
         vault.clone(),
         studio.clone(),
         std::time::Duration::from_secs(1),

@@ -248,6 +248,16 @@ pub fn filming_camera(filming: Camera) -> Result<()> {
 }
 
 #[tauri::command(async)]
+pub fn filming_free_cable(filming: Camera) -> Result<()> {
+    filming.free_cable()
+}
+
+#[tauri::command(async)]
+pub fn filming_forget_phone(filming: Camera) -> Result<()> {
+    filming.forget_phone()
+}
+
+#[tauri::command(async)]
 pub fn filming_tap(filming: Camera, x: f64, y: f64, landscape: bool) -> Result<()> {
     filming.tap(x, y, landscape)
 }

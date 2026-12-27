@@ -381,7 +381,7 @@ fn render_args(montage: &Montage, target: &Path, live: &Path, envelopes: &[PathB
     graph.push("[vue]fps=2,scale=360:-2[apercu]".into());
     let end = seconds(total);
     if mixed.is_empty() {
-        graph.push(format!("anullsrc=r=48000:cl=stereo,atrim=duration={end}[son]"));
+        graph.push(format!("anullsrc=r=48000:cl=stereo:d={end}[son]"));
     } else {
         // Un silence de longueur exacte : sans fin, ffmpeg ne s'arrête parfois jamais.
         graph.push(format!(

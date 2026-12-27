@@ -34,9 +34,23 @@ Prépare le téléphone une seule fois :
 2. Reviens dans **Paramètres**, ouvre **Options de développement** et active **Débogage USB**.
 3. Branche le téléphone au PC et touche **Autoriser** quand il le demande.
 
-Ensuite, dans l'atelier, choisis un plan et clique sur **Filmer**. Régie ouvre la caméra du téléphone et montre son image à côté du texte à dire. Lance et arrête la prise depuis le PC ou avec le bouton du téléphone : la vidéo est copiée par le câble, en pleine qualité, et se place sur le plan. Passe au plan suivant, ou refais la prise.
+Ensuite, dans l'atelier, choisis un plan et clique sur **Filmer**. Régie ouvre la caméra du téléphone et montre son image à côté du texte à dire. Lance et arrête la prise depuis le PC ou avec le bouton du téléphone : la vidéo est copiée en pleine qualité, et se place sur le plan. Passe au plan suivant, ou refais la prise.
 
 Un clic sur l'image agit comme un doigt sur le téléphone, par exemple pour changer de caméra. La vidéo reste aussi sur le téléphone. Régie ne touche pas à tes autres vidéos ni à tes photos.
+
+### Filmer sans câble, pour brancher un micro
+
+Le téléphone n'a qu'un port USB ? Passe par le Wi-Fi :
+
+1. Mets le téléphone et le PC sur le même Wi-Fi.
+2. Branche le câble, clique sur **Filmer**, puis sur **Filmer sans câble**.
+3. Quand Régie dit que le Wi-Fi est prêt, débranche le câble et mets ton micro à la place.
+
+Régie retrouve ensuite le téléphone toute seule. Refais ces étapes s'il a redémarré ou changé de réseau. Une longue vidéo se copie moins vite que par le câble : reste près de la box.
+
+Fais une prise courte et écoute-la : certaines applications d'appareil photo demandent de choisir le micro USB dans leurs réglages.
+
+**Couper la liaison Wi-Fi** ferme cet accès. Sur un Wi-Fi public, ne l'utilise pas.
 
 Désactive **Débogage USB** quand tu ne t'en sers pas : un PC autorisé peut contrôler le téléphone.
 

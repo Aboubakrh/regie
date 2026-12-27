@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowsClockwise, CaretLeft, CaretRight, Check, DeviceMobile, Record, Stop } from "@phosphor-icons/react";
+import { ArrowsClockwise, CaretLeft, CaretRight, Check, DeviceMobile, Record, Stop, WifiHigh } from "@phosphor-icons/react";
 import { gateway } from "../../data/gateway";
 import { clock, type Placed } from "../../domain/timeline";
 import type { FilmingState, PhoneLink } from "../../domain/types";
@@ -27,7 +27,14 @@ const HELP: Record<Exclude<PhoneLink["state"], "ready">, { title: string; steps:
       "Sous Windows, un Samsung non détecté a besoin du pilote « Samsung USB Driver ».",
     ],
   },
-  unauthorized: { title: "Accepte ce PC sur le téléphone", steps: ["Déverrouille le téléphone, puis touche « Autoriser » dans le message sur le débogage USB."] },
+  away: {
+    title: "Téléphone introuvable sur le Wi-Fi",
+    steps: [
+      "Allume l’écran du téléphone et mets-le sur le même Wi-Fi que ce PC.",
+      "Si le téléphone a redémarré ou changé de réseau, branche le câble et clique à nouveau sur « Filmer sans câble ».",
+    ],
+  },
+  unauthorized: { title: "Accepte ce PC sur le téléphone", steps: ["Déverrouille le téléphone, puis touche « Autoriser » dans le message sur le débogage. Coche aussi « Toujours autoriser »."] },
   forbidden: { title: "Linux bloque l’accès au téléphone", steps: ["Débranche puis rebranche le câble. Si rien ne change, ferme et rouvre ta session."] },
   notool: { title: "L’outil adb manque", steps: ["Réinstalle Régie avec son paquet complet : adb est installé avec."] },
 };
@@ -38,6 +45,7 @@ export function FilmDialog({ contentId, placed, first, onClose }: Props) {
   const [state, setState] = useState<FilmingState>({ phone: { state: "searching" }, copying: null, taken: null, error: null });
   const [sceneId, setSceneId] = useState(first);
   const [filming, setFilming] = useState(false);
+  const [linking, setLinking] = useState(false);
   const opening = useRef(first);
   useEffect(() => {
     const stop = gateway.onFilmingChanged(setState);
@@ -54,7 +62,8 @@ export function FilmDialog({ contentId, placed, first, onClose }: Props) {
 
   const index = Math.max(0, placed.findIndex((p) => p.scene.id === sceneId));
   const current = placed[index];
-  const busy = filming || state.copying !== null;
+  const phone = state.phone;
+  const busy = filming || linking || state.copying !== null;
   const go = (step: number) => {
     const next = placed[index + step];
     if (!next) return;
@@ -66,12 +75,28 @@ export function FilmDialog({ contentId, placed, first, onClose }: Props) {
     setFilming(!filming);
     void attempt(gateway.filmingShutter());
   };
+  const change = (work: Promise<void>) => {
+    setLinking(true);
+    void attempt(work).finally(() => setLinking(false));
+  };
   if (!current) return null;
   const done = state.taken?.sceneId === current.scene.id;
   return (
     <Dialog title="Filmer avec le téléphone" onClose={onClose} wide>
       <div className="film">
-        {state.phone.state === "ready" ? <PhoneScreen name={state.phone.name} /> : <Help link={state.phone.state} />}
+        <div className="film-phone">
+          {phone.state === "ready" ? <PhoneScreen name={phone.wireless ? `${phone.name}, par Wi-Fi` : phone.name} /> : linking ? <Help link="searching" /> : <Help link={phone.state} />}
+          {phone.state === "ready" && !phone.cableFree && (
+            <>
+              <Button icon={WifiHigh} disabled={busy} onClick={() => change(gateway.freeCable())}>{linking ? "Liaison en cours" : "Filmer sans câble"}</Button>
+              <p className="muted">Passe par le Wi-Fi et libère le port USB, pour un micro par exemple.</p>
+            </>
+          )}
+          {phone.state === "ready" && phone.cableFree && !phone.wireless && <p role="status">Le Wi-Fi est prêt : débranche le câble et mets ton micro.</p>}
+          {(phone.state === "away" || (phone.state === "ready" && phone.wireless)) && (
+            <button type="button" className="link muted" disabled={busy} onClick={() => change(gateway.forgetPhone())}>Couper la liaison Wi-Fi</button>
+          )}
+        </div>
         <div className="film-plan">
           <div className="line">
             <IconButton label="Plan précédent" icon={CaretLeft} disabled={busy || index === 0} onClick={() => go(-1)} />
@@ -92,11 +117,11 @@ export function FilmDialog({ contentId, placed, first, onClose }: Props) {
             {state.error && <p className="form-error" role="alert">{state.error}</p>}
           </div>
           <div className="buttons">
-            <Button variant="primary" icon={filming ? Stop : Record} disabled={state.phone.state !== "ready" || state.copying !== null} onClick={shoot}>
+            <Button variant="primary" icon={filming ? Stop : Record} disabled={phone.state !== "ready" || linking || state.copying !== null} onClick={shoot}>
               {filming ? "Arrêter" : done || current.asset ? "Refaire ce plan" : "Filmer ce plan"}
             </Button>
             {done && index < placed.length - 1 && <Button icon={CaretRight} disabled={busy} onClick={() => go(1)}>Plan suivant</Button>}
-            {state.phone.state === "ready" && <Button icon={ArrowsClockwise} disabled={busy} onClick={() => void attempt(gateway.filmingCamera())}>Rouvrir la caméra</Button>}
+            {phone.state === "ready" && <Button icon={ArrowsClockwise} disabled={busy} onClick={() => void attempt(gateway.filmingCamera())}>Rouvrir la caméra</Button>}
           </div>
           <p className="muted">Tu peux aussi filmer avec le bouton du téléphone : la vidéo arrive ici de la même façon.</p>
         </div>

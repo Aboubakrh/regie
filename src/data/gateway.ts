@@ -46,6 +46,8 @@ export const gateway = {
   filmingPicture: () => invoke<ArrayBuffer>("filming_picture"),
   filmingShutter: () => invoke<void>("filming_shutter"),
   filmingCamera: () => invoke<void>("filming_camera"),
+  freeCable: () => invoke<void>("filming_free_cable"),
+  forgetPhone: () => invoke<void>("filming_forget_phone"),
   filmingTap: (x: number, y: number, landscape: boolean) => invoke<void>("filming_tap", { x, y, landscape }),
   onFilmingChanged: (run: (state: FilmingState) => void) => listen<FilmingState>("filming-changed", (e) => run(e.payload)),
 

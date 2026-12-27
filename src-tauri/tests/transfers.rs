@@ -3,12 +3,8 @@ mod common;
 
 use std::{fs, path::PathBuf, time::Duration};
 
-use common::{Pc, paired, wait_for};
+use common::{Pc, id_of, link, paired, pc, wait_for};
 use serde_json::Value;
-
-fn id_of(pc: &Pc) -> String {
-    serde_json::to_value(pc.engine.status().unwrap()).unwrap()["device"]["id"].as_str().unwrap().to_owned()
-}
 
 fn list(pc: &Pc) -> Vec<Value> {
     serde_json::to_value(pc.transfers.list().unwrap()).unwrap().as_array().unwrap().clone()
@@ -131,4 +127,38 @@ fn un_fichier_disparu_est_signale() {
     assert!(a.transfers.send(&id_of(&b), &[a.dir.path().join("absent.txt")]).is_err());
     assert!(a.transfers.send("inconnu", &[a.dir.path().to_owned()]).is_err());
     assert!(list(&a).is_empty());
+}
+
+#[test]
+fn chaque_envoi_va_au_pc_choisi_meme_sans_partage() {
+    let (a, b, c) = (pc("Bureau"), pc("Portable"), pc("Ami"));
+    link(&a, &b, true);
+    link(&a, &c, false);
+    let [for_b, for_c] = ["pour-b.txt", "pour-c.txt"].map(|n| a.dir.path().join(n));
+    fs::write(&for_b, "b").unwrap();
+    fs::write(&for_c, "c").unwrap();
+    a.transfers.send(&id_of(&b), &[for_b]).unwrap();
+    a.transfers.send(&id_of(&c), &[for_c]).unwrap();
+    wait_for("deux arrivées", || all_in(&a, "done", 2));
+    assert!(received(&b).join("pour-b.txt").exists() && !received(&b).join("pour-c.txt").exists());
+    assert!(received(&c).join("pour-c.txt").exists() && !received(&c).join("pour-b.txt").exists());
+}
+
+#[test]
+fn le_dossier_de_reception_se_change() {
+    let (a, b) = paired();
+    let elsewhere = b.dir.path().join("Ailleurs");
+    let mut settings = b.preferences.get();
+    settings.received_dir = Some(elsewhere.clone());
+    b.transfers.leave_inbox().unwrap();
+    b.preferences.save(settings.clone()).unwrap();
+    let file = a.dir.path().join("note.txt");
+    fs::write(&file, "note").unwrap();
+    a.transfers.send(&id_of(&b), &[file]).unwrap();
+    wait_for("arrivée", || all_in(&b, "done", 1));
+    assert_eq!(fs::read(elsewhere.join("note.txt")).unwrap(), b"note");
+
+    settings.received_dir = Some("relatif".into());
+    assert!(b.preferences.save(settings).is_err());
+    assert_eq!(b.preferences.received_dir(), elsewhere, "un réglage refusé ne change rien");
 }

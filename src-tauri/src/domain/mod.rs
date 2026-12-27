@@ -9,3 +9,4 @@ pub mod media;
 pub mod montage;
 pub mod storyboard;
 pub mod transfer;
+pub mod settings;

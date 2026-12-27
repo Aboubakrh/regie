@@ -37,6 +37,7 @@ pub trait PeerStore: Send + Sync {
     fn peers(&self) -> Result<Vec<Peer>>;
     fn save_peer(&self, peer: &Peer) -> Result<()>;
     fn mark_synced(&self, id: &str, cursor: i64, address: Option<&str>) -> Result<()>;
+    fn set_peer_shares(&self, id: &str, shares: bool) -> Result<()>;
     fn remove_peer(&self, id: &str) -> Result<()>;
 }
 

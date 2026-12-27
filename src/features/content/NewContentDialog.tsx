@@ -4,6 +4,7 @@ import { formatLabel, platformLabel } from "../../domain/labels";
 import type { Format, Platform } from "../../domain/types";
 import { Button, Input, Select } from "../../ui/controls";
 import { DateInput } from "../../ui/DateInput";
+import { usePreferences } from "../../ui/preferences";
 import { Dialog } from "../../ui/Dialog";
 
 interface Props {
@@ -14,14 +15,15 @@ interface Props {
 
 export function NewContentDialog({ date, onClose, onCreated }: Props) {
   const save = useSave("content");
+  const defaults = usePreferences();
   const [title, setTitle] = useState("");
   const [scheduledFor, setScheduledFor] = useState<string | null>(date || null);
-  const [platform, setPlatform] = useState<Platform>("tiktok");
-  const [format, setFormat] = useState<Format>("video");
+  const [platform, setPlatform] = useState<Platform>(defaults.platform);
+  const [format, setFormat] = useState<Format>(defaults.format);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     save.mutate(
-      { id: null, patch: { title: title.trim(), platform, format, scheduledFor } },
+      { id: null, patch: { title: title.trim(), platform, format, style: defaults.style, scheduledFor } },
       { onSuccess: (content) => onCreated(content.id) },
     );
   };

@@ -113,6 +113,10 @@ export interface Device {
 export interface PeerStatus extends Device {
   online: boolean;
   syncedAt: string | null;
+  /** Partager les contenus, et pas seulement des fichiers. */
+  shares: boolean;
+  /** Choix fait sur l’autre PC, inconnu avant le premier échange. */
+  sharedBack: boolean | null;
   error: string | null;
 }
 
@@ -158,4 +162,22 @@ export interface Transfer {
   active: boolean;
   done: number;
   bytesPerSecond: number;
+}
+
+export type Section = "production" | "week" | "contents" | "tasks" | "routines" | "resources" | "transfers" | "devices" | "guide" | "settings";
+
+export type Quality = "light" | "standard" | "high";
+
+/** Réglages de ce PC gardés par Rust. */
+export interface Settings {
+  background: boolean;
+  notifications: boolean;
+  receivedDir: string | null;
+  projectsDir: string | null;
+  wordsPerMinute: number;
+  fps: number;
+  quality: Quality;
+  /** Dossiers réellement utilisés, en lecture seule. */
+  receivedPath: string;
+  projectsPath: string;
 }

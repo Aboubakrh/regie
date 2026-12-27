@@ -1,7 +1,7 @@
 //! Deux instances réelles : deux bases SQLite, de vraies connexions TCP.
 mod common;
 
-use common::{Pc, pc, paired};
+use common::{Pc, id_of, link, pc, paired};
 use regie_lib::domain::entity::Kind;
 use serde_json::{Map, Value, json};
 
@@ -67,12 +67,12 @@ fn un_gros_script_passe_en_plusieurs_morceaux() {
 #[test]
 fn un_mauvais_code_est_refuse_puis_bloque() {
     let (a, b) = (pc("Linux"), pc("Intrus"));
-    let code = a.engine.open_pairing();
+    let code = a.engine.open_pairing(true);
     let wrong = if code == "000000" { "000001" } else { "000000" };
     for _ in 0..5 {
-        assert!(b.engine.pair(&a.address, wrong).is_err());
+        assert!(b.engine.pair(&a.address, wrong, true).is_err());
     }
-    assert!(b.engine.pair(&a.address, &code).is_err(), "le code doit être épuisé");
+    assert!(b.engine.pair(&a.address, &code, true).is_err(), "le code doit être épuisé");
 }
 
 #[test]
@@ -111,6 +111,39 @@ fn les_champs_invalides_sont_refuses() {
     }
 }
 
+#[test]
+fn trois_pc_partagent_les_memes_contenus() {
+    let (a, b, c) = (pc("Bureau"), pc("Portable"), pc("Salon"));
+    link(&a, &b, true);
+    link(&b, &c, true);
+    save(&a, None, json!({"title": "Depuis le bureau"}));
+    save(&c, None, json!({"title": "Depuis le salon"}));
+    // A et C ne se connaissent pas : B fait le relais.
+    a.engine.sync_all();
+    b.engine.sync_all();
+    a.engine.sync_all();
+    assert_eq!(contents(&a).len(), 2);
+    assert_eq!(contents(&a), contents(&b));
+    assert_eq!(contents(&a), contents(&c));
+}
+
+#[test]
+fn un_pc_reserve_aux_transferts_ne_voit_aucun_contenu() {
+    let (a, b) = (pc("Linux"), pc("Ami"));
+    save(&a, None, json!({"title": "Privé"}));
+    save(&b, None, json!({"title": "À l'ami"}));
+    link(&a, &b, false);
+    a.engine.sync_all();
+    b.engine.sync_all();
+    assert_eq!((contents(&a).len(), contents(&b).len()), (1, 1));
+
+    // Le partage rétabli rattrape tout, dans les deux sens.
+    a.engine.set_shares(&id_of(&b), true).unwrap();
+    a.engine.sync_all();
+    assert_eq!(contents(&a).len(), 2);
+    assert_eq!(contents(&a), contents(&b));
+}
+
 /// Dépend du réseau de la machine : `cargo test -- --ignored`.
 #[test]
 #[ignore = "utilise le vrai réseau local"]
@@ -123,7 +156,7 @@ fn deux_pc_se_trouvent_et_s_associent_sans_adresse() {
         status["nearby"].as_array().unwrap().iter().any(|d| d["id"] == id.as_str())
     });
     assert!(found, "PC non détecté en 10 s");
-    a.engine.pair(&id, &b.engine.open_pairing()).unwrap();
+    a.engine.pair(&id, &b.engine.open_pairing(true), true).unwrap();
     save(&a, None, json!({"title": "Trouvé tout seul"}));
     a.engine.sync_all();
     assert_eq!(contents(&b).len(), 1);

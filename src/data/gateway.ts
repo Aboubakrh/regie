@@ -3,7 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
-import type { Device, EntityMap, Job, Kind, Library, Patch, SyncStatus, Transfer } from "../domain/types";
+import { getVersion } from "@tauri-apps/api/app";
+import type { Device, EntityMap, Job, Kind, Library, Patch, Settings, SyncStatus, Transfer } from "../domain/types";
 
 export const gateway = {
   list: <K extends Kind>(kind: K) => invoke<EntityMap[K][]>("list_records", { kind }),
@@ -35,14 +36,19 @@ export const gateway = {
   showTransfer: (id: string) => invoke<void>("show_transfer", { id }),
   openInbox: () => invoke<void>("open_inbox"),
 
-  runsInBackground: () => invoke<boolean>("runs_in_background"),
-  setBackground: (enabled: boolean) => invoke<void>("set_background", { enabled }),
+  settings: () => invoke<Settings>("settings"),
+  saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
+  chooseFolder: () => open({ directory: true, title: "Choisir un dossier" }),
+  fonts: () => invoke<string[]>("list_fonts"),
+  version: () => getVersion(),
+  setZoom: (zoom: number) => getCurrentWebview().setZoom(zoom),
 
   syncStatus: () => invoke<SyncStatus>("sync_status"),
   syncNow: () => invoke<void>("sync_now"),
-  openPairing: () => invoke<string>("open_pairing"),
+  openPairing: (shares: boolean) => invoke<string>("open_pairing", { shares }),
   closePairing: () => invoke<void>("close_pairing"),
-  pair: (target: string, code: string) => invoke<Device>("pair_device", { target, code }),
+  pair: (target: string, code: string, shares: boolean) => invoke<Device>("pair_device", { target, code, shares }),
+  setPeerShares: (id: string, shares: boolean) => invoke<void>("set_peer_shares", { id, shares }),
   forget: (id: string) => invoke<void>("forget_device", { id }),
   rename: (name: string) => invoke<void>("rename_device", { name }),
 

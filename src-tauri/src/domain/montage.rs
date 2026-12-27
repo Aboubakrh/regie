@@ -1,9 +1,10 @@
 //! Description complète d'une vidéo à assembler, indépendante de l'outil.
 use std::path::PathBuf;
 
-use super::entity::{Aspect, Fit};
-
-pub const FPS: u64 = 30;
+use super::{
+    entity::{Aspect, Fit},
+    settings::Quality,
+};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Source {
@@ -38,6 +39,8 @@ pub struct Sound {
 pub struct Montage {
     pub aspect: Aspect,
     pub draft: bool,
+    pub fps: u64,
+    pub quality: Quality,
     pub clips: Vec<Clip>,
     pub sounds: Vec<Sound>,
 }
@@ -59,9 +62,9 @@ impl Montage {
         self.clips
             .iter()
             .map(|c| {
-                let start = to_frames(elapsed);
+                let start = to_frames(elapsed, self.fps);
                 elapsed += c.duration_ms;
-                (to_frames(elapsed) - start).max(1)
+                (to_frames(elapsed, self.fps) - start).max(1)
             })
             .collect()
     }
@@ -76,8 +79,8 @@ impl Montage {
     }
 }
 
-fn to_frames(ms: u64) -> u64 {
-    (ms * FPS + 500) / 1_000
+fn to_frames(ms: u64, fps: u64) -> u64 {
+    (ms * fps + 500) / 1_000
 }
 
 #[cfg(test)]
@@ -88,7 +91,7 @@ mod tests {
     fn les_arrondis_ne_s_accumulent_pas() {
         let clip = Clip { source: Source::Missing, in_ms: 0, duration_ms: 1_015, fit: Fit::Cover, volume: 0.0 };
         let montage =
-            Montage { aspect: Aspect::Portrait, draft: false, clips: vec![clip; 60], sounds: vec![] };
-        assert_eq!(montage.frames().iter().sum::<u64>(), to_frames(60 * 1_015));
+            Montage { aspect: Aspect::Portrait, draft: false, fps: 30, quality: Quality::High, clips: vec![clip; 60], sounds: vec![] };
+        assert_eq!(montage.frames().iter().sum::<u64>(), to_frames(60 * 1_015, 30));
     }
 }

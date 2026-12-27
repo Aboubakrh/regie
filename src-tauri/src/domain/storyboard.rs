@@ -1,7 +1,5 @@
 //! Découpage d'un script en plans et calage sur la voix.
 
-/// 150 mots par minute, le même rythme que l'estimation de durée affichée.
-const MILLIS_PER_WORD: u64 = 400;
 const SHORTEST: u64 = 1_500;
 const WORDS_PER_SCENE: usize = 7;
 
@@ -13,7 +11,7 @@ pub struct Beat {
 
 /// Un plan par phrase. Les phrases très courtes rejoignent la suivante ;
 /// un saut de ligne impose toujours un nouveau plan.
-pub fn split_script(script: &str) -> Vec<Beat> {
+pub fn split_script(script: &str, words_per_minute: u64) -> Vec<Beat> {
     let mut beats = Vec::new();
     for paragraph in script.lines().map(str::trim).filter(|l| !l.is_empty()) {
         let mut current: Vec<&str> = Vec::new();
@@ -22,20 +20,20 @@ pub fn split_script(script: &str) -> Vec<Beat> {
             let ends = word.trim_end_matches(['"', '»', ')', '”']).ends_with(['.', '!', '?', '…']);
             // « ! » et « ? » sont précédés d'une espace en français.
             if ends && current.len() >= WORDS_PER_SCENE {
-                beats.push(beat(&current));
+                beats.push(beat(&current, words_per_minute));
                 current.clear();
             }
         }
         if !current.is_empty() {
-            beats.push(beat(&current));
+            beats.push(beat(&current, words_per_minute));
         }
     }
     beats
 }
 
-fn beat(words: &[&str]) -> Beat {
+fn beat(words: &[&str], words_per_minute: u64) -> Beat {
     let spoken = words.iter().filter(|w| w.chars().any(char::is_alphanumeric)).count() as u64;
-    Beat { narration: words.join(" "), duration_ms: (spoken * MILLIS_PER_WORD).max(SHORTEST) }
+    Beat { narration: words.join(" "), duration_ms: (spoken * 60_000 / words_per_minute).max(SHORTEST) }
 }
 
 /// Étire ou resserre les plans pour que leur somme soit exactement `target`.
@@ -62,7 +60,7 @@ mod tests {
 
     #[test]
     fn decoupe_par_phrases_et_par_paragraphes() {
-        let beats = split_script("Ton code est bon. C’est ton ordinateur qui te ment !\n\nRegarde.");
+        let beats = split_script("Ton code est bon. C’est ton ordinateur qui te ment !\n\nRegarde.", 150);
         let texts: Vec<_> = beats.iter().map(|b| b.narration.as_str()).collect();
         assert_eq!(texts, ["Ton code est bon. C’est ton ordinateur qui te ment !", "Regarde."]);
         assert_eq!(beats[0].duration_ms, 10 * 400);

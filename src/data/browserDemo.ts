@@ -51,7 +51,7 @@ export function startDemo() {
   };
   const status = {
     device: { id: "a", name: "PC Linux" }, address: "192.168.1.20:47615", discovery: true,
-    peers: [{ id: "b", name: "PC Windows", online: true, syncedAt: new Date().toISOString(), error: null }],
+    peers: [{ id: "b", name: "PC Windows", online: true, syncedAt: new Date().toISOString(), shares: true, sharedBack: true, error: null }, { id: "d", name: "PC du salon", online: false, syncedAt: null, shares: false, sharedBack: null, error: "PC éteint ou sur un autre réseau" }],
     nearby: [{ id: "c", name: "Portable" }],
   };
 
@@ -90,7 +90,9 @@ export function startDemo() {
       case "waveform": return Array.from({ length: 725 }, (_, i) => Math.round(120 + 110 * Math.sin(i / 3) * Math.sin(i / 17)));
       case "list_jobs": return [{ id: "w", kind: "writing", contentId: "demo-0", label: "plan-04.mp4", progress: null, bytes: 31_000_000 }];
       case "list_transfers": return transfers;
-      case "runs_in_background": return true;
+      case "settings": return { background: true, notifications: true, receivedDir: null, projectsDir: "/home/demo/Projets", wordsPerMinute: 150, fps: 30, quality: "high", receivedPath: "/home/demo/Téléchargements/Régie", projectsPath: "/home/demo/Projets" };
+      case "list_fonts": return ["Cantarell", "DejaVu Serif", "Georgia", "Noto Sans"];
+      case "plugin:app|version": return "démo";
       case "sync_status": return status;
       case "open_pairing": return "482915";
       case "pair_device": throw "Code incorrect ou expiré";

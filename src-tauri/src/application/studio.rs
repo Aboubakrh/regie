@@ -18,6 +18,7 @@ use serde_json::{Map, Value, json};
 use super::{
     jobs::{Job, JobKind, Jobs},
     ports::{MediaExchange, MediaTools, MediaVault, Need, Preview, Store},
+    preferences::Preferences,
     workspace::Workspace,
 };
 use crate::domain::{
@@ -59,7 +60,7 @@ pub struct Studio {
     vault: Arc<dyn MediaVault>,
     tools: Arc<dyn MediaTools>,
     pub jobs: Arc<Jobs>,
-    projects: PathBuf,
+    preferences: Arc<Preferences>,
     previews: Sender<Asset>,
     renders: Mutex<HashMap<String, Arc<AtomicBool>>>,
     claimed: Mutex<HashSet<String>>,
@@ -90,7 +91,7 @@ impl Studio {
         vault: Arc<dyn MediaVault>,
         tools: Arc<dyn MediaTools>,
         jobs: Arc<Jobs>,
-        projects: PathBuf,
+        preferences: Arc<Preferences>,
         notify: impl Fn(Notice) + Send + Sync + 'static,
     ) -> Result<Arc<Self>> {
         let (previews, queue) = mpsc::channel();
@@ -100,7 +101,7 @@ impl Studio {
             vault,
             tools,
             jobs,
-            projects,
+            preferences,
             previews,
             renders: Mutex::default(),
             claimed: Mutex::default(),
@@ -282,7 +283,7 @@ impl Studio {
         if !self.scenes(content_id)?.is_empty() {
             return Err(Error::Invalid("Cette vidéo a déjà des plans".into()));
         }
-        let beats = split_script(&self.content(content_id)?.script);
+        let beats = split_script(&self.content(content_id)?.script, self.preferences.get().words_per_minute);
         if beats.is_empty() {
             return Err(Error::Invalid("Le script est vide".into()));
         }
@@ -333,9 +334,10 @@ impl Studio {
             return Ok(path.clone());
         }
         let name = folder_name(&self.content(content_id)?.title);
+        let projects = self.preferences.projects_dir();
         let path = (1..)
             .map(|n| if n == 1 { name.clone() } else { format!("{name} {n}") })
-            .map(|n| self.projects.join(n))
+            .map(|n| projects.join(n))
             .find(|p| !p.exists() && folders.iter().all(|(_, used)| used != p))
             .ok_or(Error::NotFound)?;
         fs::create_dir_all(&path).map_err(failed)?;
@@ -408,7 +410,11 @@ impl Studio {
                 });
             }
         }
-        Ok(Montage { aspect: self.content(content_id)?.aspect, draft, clips, sounds })
+        let settings = self.preferences.get();
+        // Un brouillon doit sortir vite : 30 images par seconde suffisent.
+        let fps = if draft { 30 } else { settings.fps };
+        let aspect = self.content(content_id)?.aspect;
+        Ok(Montage { aspect, draft, fps, quality: settings.quality, clips, sounds })
     }
 
     /// Lance l'assemblage en arrière-plan.

@@ -1,22 +1,25 @@
 //! Points d'entrée appelés par React. Aucune règle métier ici.
 use std::{
+    collections::BTreeSet,
     path::{Path, PathBuf},
     sync::Arc,
 };
 
+use serde::Serialize;
 use serde_json::{Map, Value};
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::{open_path, reveal_item_in_dir};
 
-use super::background::Background;
+use super::background;
 use crate::{
     application::{
         jobs::Job,
+        preferences::Preferences,
         studio::{Library, Studio},
         transfers::{TransferView, Transfers},
         workspace::Workspace,
     },
-    domain::{entity::Kind, error::{Error, Result}, peer::Device},
+    domain::{entity::Kind, error::{Error, Result}, peer::Device, settings::Settings},
     infrastructure::{
         media_server::MediaServer,
         sync_engine::{SyncEngine, SyncStatus},
@@ -73,8 +76,8 @@ pub fn sync_now(engine: Engine) {
 }
 
 #[tauri::command(async)]
-pub fn open_pairing(engine: Engine) -> String {
-    engine.open_pairing()
+pub fn open_pairing(engine: Engine, shares: bool) -> String {
+    engine.open_pairing(shares)
 }
 
 #[tauri::command(async)]
@@ -83,8 +86,8 @@ pub fn close_pairing(engine: Engine) {
 }
 
 #[tauri::command(async)]
-pub fn pair_device(engine: Engine, target: String, code: String) -> Result<Device> {
-    engine.pair(target.trim(), code.trim())
+pub fn pair_device(engine: Engine, target: String, code: String, shares: bool) -> Result<Device> {
+    engine.pair(target.trim(), code.trim(), shares)
 }
 
 #[tauri::command(async)]
@@ -193,12 +196,74 @@ pub fn open_inbox(transfers: Courier) -> Result<()> {
     open_path(transfers.inbox()?, None::<&str>).map_err(|e| Error::File(e.to_string()))
 }
 
-#[tauri::command(async)]
-pub fn runs_in_background(background: State<Background>) -> bool {
-    background.enabled()
+/// Réglages, avec les dossiers réellement utilisés.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsView {
+    #[serde(flatten)]
+    settings: Settings,
+    received_path: PathBuf,
+    projects_path: PathBuf,
 }
 
 #[tauri::command(async)]
-pub fn set_background(app: AppHandle, background: State<Background>, enabled: bool) -> Result<()> {
-    background.set(&app, enabled)
+pub fn settings(preferences: State<Arc<Preferences>>) -> SettingsView {
+    SettingsView {
+        settings: preferences.get(),
+        received_path: preferences.received_dir(),
+        projects_path: preferences.projects_dir(),
+    }
+}
+
+#[tauri::command(async)]
+pub fn save_settings(
+    app: AppHandle,
+    preferences: State<Arc<Preferences>>,
+    transfers: Courier,
+    settings: Settings,
+) -> Result<()> {
+    settings.check()?;
+    let before = preferences.get();
+    if settings.received_dir != before.received_dir {
+        transfers.leave_inbox()?;
+    }
+    if settings.background != before.background {
+        background::start_with_session(&app, settings.background)?;
+    }
+    preferences.save(settings)
+}
+
+/// Polices installées sur ce PC, par ordre alphabétique.
+#[tauri::command(async)]
+pub fn list_fonts() -> BTreeSet<String> {
+    if let Some(names) = indexed_fonts() {
+        return names;
+    }
+    let mut fonts = fontdb::Database::new();
+    fonts.load_system_fonts();
+    // Les noms cachés commencent par un point (macOS) ou une arobase (Windows).
+    let names = fonts.faces().filter_map(|f| f.families.first().map(|(name, _)| name.clone()));
+    names.filter(|n| !n.starts_with(['.', '@'])).collect()
+}
+
+/// Sous Linux, le système tient déjà un index : ouvrir des milliers de
+/// fichiers un par un prendrait plusieurs secondes.
+#[cfg(target_os = "linux")]
+fn indexed_fonts() -> Option<BTreeSet<String>> {
+    let output = std::process::Command::new("fc-list").args([":", "family"]).output().ok()?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    // Une ligne liste les traductions d'un même nom, séparées par des virgules.
+    let names: BTreeSet<String> =
+        text.lines().filter_map(|l| l.split(',').next()).map(|n| n.replace('\\', "")).filter(|n| !n.is_empty()).collect();
+    (output.status.success() && !names.is_empty()).then_some(names)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn indexed_fonts() -> Option<BTreeSet<String>> {
+    None
+}
+
+#[tauri::command(async)]
+pub fn set_peer_shares(engine: Engine, id: String, shares: bool) -> Result<()> {
+    engine.set_shares(&id, shares)
 }

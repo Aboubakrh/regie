@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowsClockwise, Desktop, LinkBreak, WifiSlash } from "@phosphor-icons/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { gateway } from "../../data/gateway";
 import { useSyncStatus } from "../../data/hooks";
 import { relativeTime } from "../../domain/dates";
@@ -64,34 +64,18 @@ function ThisDevice({ status, onShowCode }: { status: SyncStatus; onShowCode: ()
         </div>
         <Button onClick={onShowCode}>Afficher un code</Button>
       </div>
-      <BackgroundChoice />
     </section>
   );
 }
 
-function BackgroundChoice() {
-  const toast = useToast();
-  const client = useQueryClient();
-  const key = ["background"];
-  const { data } = useQuery({ queryKey: key, queryFn: gateway.runsInBackground });
-  const change = useMutation({
-    mutationFn: gateway.setBackground,
-    onError: (e) => toast({ text: String(e), tone: "error" }),
-    onSettled: () => client.invalidateQueries({ queryKey: key }),
-  });
-  if (data === undefined) return <SkeletonRows count={1} />;
-  return (
-    <label className="row">
-      <input type="checkbox" checked={change.isPending ? change.variables : data} disabled={change.isPending} onChange={(e) => change.mutate(e.target.checked)} />
-      <span className="grow">
-        <strong>Rester active en arrière-plan</strong>
-        <span className="muted block">Régie démarre avec ta session et continue à synchroniser quand tu fermes la fenêtre.</span>
-      </span>
-    </label>
-  );
-}
-
 function Peers({ peers, onForget }: { peers: PeerStatus[]; onForget: (peer: PeerStatus) => void }) {
+  const client = useQueryClient();
+  const toast = useToast();
+  const share = useMutation({
+    mutationFn: ({ id, shares }: { id: string; shares: boolean }) => gateway.setPeerShares(id, shares),
+    onError: (e) => toast({ text: String(e), tone: "error" }),
+    onSettled: () => client.invalidateQueries({ queryKey: ["sync"] }),
+  });
   if (peers.length === 0) return null;
   return (
     <section className="section">
@@ -103,9 +87,15 @@ function Peers({ peers, onForget }: { peers: PeerStatus[]; onForget: (peer: Peer
             <strong>{p.name}</strong>
             <div className="muted">
               {p.online ? "Relié" : (p.error ?? "Recherche en cours")}
-              {p.syncedAt && `, à jour ${relativeTime(p.syncedAt)}`}
+              {p.syncedAt && p.shares && p.sharedBack !== false && `, à jour ${relativeTime(p.syncedAt)}`}
+              {!p.shares && ", fichiers seulement"}
+              {p.shares && p.sharedBack === false && ". Le partage des contenus est désactivé sur ce PC"}
             </div>
           </div>
+          <label className="check">
+            <input type="checkbox" checked={p.shares} disabled={share.isPending} onChange={(e) => share.mutate({ id: p.id, shares: e.target.checked })} />
+            Partager mes contenus
+          </label>
           <IconButton label={`Dissocier ${p.name}`} icon={LinkBreak} onClick={() => onForget(p)} />
         </div>
       ))}
@@ -138,21 +128,36 @@ function Nearby({ status, onPair }: { status: SyncStatus; onPair: (target: Devic
   );
 }
 
+/** Demandé avant d'associer : un PC tiers ne doit jamais recevoir les contenus par surprise. */
+function ShareChoice({ value, onChange }: { value: boolean; onChange: (value: boolean) => void }) {
+  return (
+    <label className="check top">
+      <input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} />
+      <span>
+        Partager aussi mes contenus
+        <span className="muted block">Coche si c’est ton propre PC. Sinon, il servira seulement à échanger des fichiers.</span>
+      </span>
+    </label>
+  );
+}
+
 function ShowCode({ peerCount, onClose }: { peerCount: number; onClose: () => void }) {
+  const [shares, setShares] = useState(false);
   const [code, setCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [initialCount] = useState(peerCount);
   const toast = useToast();
   useEffect(() => {
     let active = true;
-    gateway.openPairing().then(
+    setCode(null);
+    gateway.openPairing(shares).then(
       (value) => active && setCode(value),
       (e) => active && setError(String(e)),
     );
     return () => {
       active = false;
     };
-  }, []);
+  }, [shares]);
   const close = () => {
     void gateway.closePairing();
     onClose();
@@ -176,6 +181,7 @@ function ShowCode({ peerCount, onClose }: { peerCount: number; onClose: () => vo
         ) : (
           <Skeleton height={54} width={294} />
         )}
+        <ShareChoice value={shares} onChange={setShares} />
         <p className="muted">Valable 3 minutes, tant que cette fenêtre reste ouverte.</p>
       </div>
     </Dialog>
@@ -187,8 +193,9 @@ function EnterCode({ target, onClose }: { target: Device | null; onClose: () => 
   const toast = useToast();
   const [address, setAddress] = useState("");
   const [code, setCode] = useState("");
+  const [shares, setShares] = useState(false);
   const pair = useMutation({
-    mutationFn: () => gateway.pair(target?.id ?? address, code),
+    mutationFn: () => gateway.pair(target?.id ?? address, code, shares),
     onSuccess: (device) => {
       toast({ text: `${device.name} est associé` });
       void client.invalidateQueries({ queryKey: ["sync"] });
@@ -216,6 +223,7 @@ function EnterCode({ target, onClose }: { target: Device | null; onClose: () => 
             onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
           />
         </div>
+        <ShareChoice value={shares} onChange={setShares} />
         {pair.isError && <p className="form-error">{String(pair.error)}</p>}
         <div className="form-actions">
           <Button onClick={onClose}>Annuler</Button>

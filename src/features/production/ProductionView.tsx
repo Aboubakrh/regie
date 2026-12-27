@@ -1,7 +1,7 @@
 import { FilmSlate, Plus } from "@phosphor-icons/react";
-import { useJobs, useLibrary, useMediaUrls, useRecords, type MediaUrls } from "../../data/hooks";
+import { useJobs, useLibrary, useMediaUrls, useRecords, type MediaUrls, useScriptStats } from "../../data/hooks";
 import { shortDate, today } from "../../domain/dates";
-import { aspectRatio, isLate, jobLabel, scriptStats, statusLabel } from "../../domain/labels";
+import { aspectRatio, isLate, jobLabel, statusLabel } from "../../domain/labels";
 import { clock, fileSize, isPicture, nextStep, productionOf, type Production } from "../../domain/timeline";
 import type { Job } from "../../domain/types";
 import { Button, Progress } from "../../ui/controls";
@@ -21,6 +21,7 @@ export function ProductionView({ onOpen, onCreate }: Props) {
   const { data: library } = useLibrary();
   const urls = useMediaUrls();
   const jobs = useJobs();
+  const scriptStats = useScriptStats();
   const failed = [contents, scenes, cues, assets].find((q) => q.isError);
   const ready = contents.data && scenes.data && cues.data && assets.data;
 
@@ -104,7 +105,7 @@ function ProductionRow({ production, jobs, urls, onOpen }: RowProps) {
         <header>
           <h2><button type="button" className="link" onClick={onOpen}>{content.title}</button></h2>
           {content.scheduledFor && (
-            <span className={isLate(content, today()) ? "late" : "muted"}>{shortDate(content.scheduledFor)}</span>
+            <span className={`nowrap ${isLate(content, today()) ? "late" : "muted"}`}>{shortDate(content.scheduledFor)}</span>
           )}
         </header>
         <p>

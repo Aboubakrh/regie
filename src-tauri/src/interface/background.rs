@@ -1,6 +1,6 @@
 //! Vie de l'application sans fenêtre : icône près de l'horloge, démarrage avec
 //! la session, et une seule Régie à la fois.
-use std::{fs, path::PathBuf, thread};
+use std::{fs, path::Path, sync::Arc, thread};
 
 use tauri::{
     AppHandle, Emitter, Manager, WebviewWindowBuilder,
@@ -10,42 +10,43 @@ use tauri::{
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_notification::NotificationExt;
 
-use crate::domain::error::{Error, Result};
+use crate::{
+    application::preferences::Preferences,
+    domain::error::{Error, Result},
+};
 
 /// Passé par le démarrage automatique : aucune fenêtre ne s'ouvre.
 pub const QUIET: &str = "--discret";
 const WINDOW: &str = "main";
 
-/// Choix de l'utilisateur, propre à ce PC.
-pub struct Background {
-    choice: PathBuf,
+/// Actif dès la première ouverture. Ensuite, seul le réglage décide : un
+/// démarrage désactivé dans le système n'est pas rétabli dans son dos.
+/// `former` est le réglage de la version 0.4.0, repris une fois.
+pub fn first_start(app: &AppHandle, preferences: &Preferences, former: &Path) {
+    // Une version de développement ne doit pas s'inscrire au démarrage.
+    if preferences.exists() || cfg!(debug_assertions) {
+        return;
+    }
+    let mut settings = preferences.get();
+    match fs::read_to_string(former) {
+        Ok(text) => settings.background = text.trim() != "non",
+        Err(_) => settings.background = start_with_session(app, true).is_ok(),
+    }
+    if preferences.save(settings).is_ok() {
+        let _ = fs::remove_file(former);
+    }
 }
 
-impl Background {
-    /// Actif dès la première ouverture. Ensuite, seul le réglage décide : un
-    /// démarrage désactivé dans le système n'est pas rétabli dans son dos.
-    pub fn start(app: &AppHandle, choice: PathBuf) -> Self {
-        let background = Self { choice };
-        // Une version de développement ne doit pas s'inscrire au démarrage.
-        if !background.choice.exists() && !cfg!(debug_assertions) {
-            let _ = background.set(app, true);
-        }
-        background
-    }
-
-    pub fn enabled(&self) -> bool {
-        fs::read_to_string(&self.choice).map_or(true, |text| text.trim() != "non")
-    }
-
-    pub fn set(&self, app: &AppHandle, enabled: bool) -> Result<()> {
-        let launch = app.autolaunch();
-        if enabled {
-            launch.enable().map_err(|e| Error::File(e.to_string()))?;
-        } else if launch.is_enabled().unwrap_or(false) {
-            launch.disable().map_err(|e| Error::File(e.to_string()))?;
-        }
-        fs::write(&self.choice, if enabled { "oui" } else { "non" }).map_err(|e| Error::File(e.to_string()))
-    }
+pub fn start_with_session(app: &AppHandle, enabled: bool) -> Result<()> {
+    let launch = app.autolaunch();
+    let done = if enabled {
+        launch.enable()
+    } else if launch.is_enabled().unwrap_or(false) {
+        launch.disable()
+    } else {
+        Ok(())
+    };
+    done.map_err(|e| Error::File(e.to_string()))
 }
 
 /// Ouvre la fenêtre, ou ramène devant celle qui existe. Sous Windows, créer
@@ -92,7 +93,7 @@ pub fn add_tray(app: &AppHandle) -> tauri::Result<()> {
 pub fn tell(app: &AppHandle, text: String) {
     if app.get_webview_window(WINDOW).is_some() {
         let _ = app.emit("message", text);
-    } else {
+    } else if app.state::<Arc<Preferences>>().get().notifications {
         let _ = app.notification().builder().title("Régie").body(text).show();
     }
 }

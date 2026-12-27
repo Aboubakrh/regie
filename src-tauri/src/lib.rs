@@ -8,6 +8,7 @@ use std::{path::PathBuf, sync::Arc, thread, time::Duration};
 use application::{
     jobs::Jobs,
     ports::{MediaTools, MediaVault, Store},
+    preferences::Preferences,
     studio::{Notice, Studio},
     transfers::{self, Transfers},
     workspace::Workspace,
@@ -21,8 +22,7 @@ use infrastructure::{
     vault::FileVault,
 };
 use interface::{
-    background::{self, Background},
-    commands,
+    background, commands,
 };
 use tauri::{AppHandle, Emitter, Manager, RunEvent};
 
@@ -78,15 +78,17 @@ pub fn run() {
             commands::clear_transfers,
             commands::show_transfer,
             commands::open_inbox,
-            commands::runs_in_background,
-            commands::set_background,
+            commands::settings,
+            commands::save_settings,
+            commands::list_fonts,
+            commands::set_peer_shares,
         ])
         .build(tauri::generate_context!())
         .expect("impossible de démarrer l'application")
         .run(|app, event| {
             // Sans code, c'est la dernière fenêtre qui se ferme, pas « Quitter ».
             if let RunEvent::ExitRequested { code: None, api, .. } = event
-                && app.state::<Background>().enabled()
+                && app.state::<Arc<Preferences>>().get().background
             {
                 api.prevent_exit();
             }
@@ -111,7 +113,10 @@ fn compose(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         None => app.path().app_data_dir()?,
     };
     std::fs::create_dir_all(&dir)?;
-    app.manage(Background::start(app, dir.join("arriere-plan")));
+    let preferences =
+        Arc::new(Preferences::open(dir.join("reglages.json"), received_dir(app)?, projects_dir(app)?));
+    background::first_start(app, &preferences, &dir.join("arriere-plan"));
+    app.manage(preferences.clone());
     let store: Arc<dyn Store> = Arc::new(SqliteStore::open(&dir.join("regie.db"), &computer_name())?);
 
     let workspace = Arc::new(Workspace::new(store.clone()));
@@ -125,7 +130,7 @@ fn compose(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     }));
     let handle = app.clone();
     let studio =
-        Studio::start(workspace, store.clone(), vault.clone(), tools, jobs, projects_dir(app)?, move |notice| {
+        Studio::start(workspace, store.clone(), vault.clone(), tools, jobs, preferences.clone(), move |notice| {
             let _ = match notice {
                 Notice::Records => {
                     if let Some(engine) = handle.try_state::<Arc<SyncEngine>>() {
@@ -145,7 +150,7 @@ fn compose(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     Inbox::start(store.clone(), studio.clone());
 
     let handle = app.clone();
-    let transfers = Transfers::new(store.clone(), received_dir(app)?, move |notice| {
+    let transfers = Transfers::new(store.clone(), preferences, move |notice| {
         let _ = match notice {
             transfers::Notice::Changed => handle.emit("transfers-changed", ()),
             transfers::Notice::Message(text) => {

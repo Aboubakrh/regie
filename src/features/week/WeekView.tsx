@@ -1,8 +1,8 @@
 import { useState, type DragEvent } from "react";
 import { CaretLeft, CaretRight, Plus } from "@phosphor-icons/react";
-import { useRecords } from "../../data/hooks";
+import { useRecords, useScriptStats } from "../../data/hooks";
 import { addDays, dayName, dayNumber, longDate, shortDate, today, weekOf } from "../../domain/dates";
-import { isLate, platformLabel, scriptStats, statusLabel } from "../../domain/labels";
+import { isLate, platformLabel, statusLabel } from "../../domain/labels";
 import type { Content } from "../../domain/types";
 import { Button, IconButton } from "../../ui/controls";
 import { LoadError, Skeleton } from "../../ui/feedback";
@@ -109,6 +109,7 @@ function Day({ day, isToday, contents, skeletons, onOpen, onCreate }: DayProps) 
 }
 
 function Slot({ content, onOpen }: { content: Content; onOpen: (id: string) => void }) {
+  const scriptStats = useScriptStats();
   const { words, duration } = scriptStats(content.script);
   const published = content.status === "published";
   return (

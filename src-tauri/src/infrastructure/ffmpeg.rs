@@ -15,7 +15,8 @@ use crate::{
     domain::{
         entity::{Category, Fit},
         error::{Error, Result},
-        montage::{FPS, Montage, Source},
+        montage::{Montage, Source},
+        settings::Quality,
     },
 };
 
@@ -209,6 +210,7 @@ impl MediaTools for Ffmpeg {
 
 fn render_args(montage: &Montage, target: &Path, live: &Path) -> Vec<String> {
     let (w, h) = montage.size();
+    let fps = montage.fps;
     let total = montage.total_ms();
     let mut inputs: Vec<String> = Vec::new();
     let mut graph: Vec<String> = Vec::new();
@@ -223,10 +225,10 @@ fn render_args(montage: &Montage, target: &Path, live: &Path) -> Vec<String> {
                 inputs.extend(args!["-ss", seconds(clip.in_ms), "-t", length, "-i", path.display()]);
             }
             Source::Image(path) => {
-                inputs.extend(args!["-loop", 1, "-framerate", FPS, "-t", length, "-i", path.display()]);
+                inputs.extend(args!["-loop", 1, "-framerate", fps, "-t", length, "-i", path.display()]);
             }
             Source::Missing => inputs.extend(args![
-                "-f", "lavfi", "-t", length, "-i", format!("color=c={BACKGROUND}:s={w}x{h}:r={FPS}")
+                "-f", "lavfi", "-t", length, "-i", format!("color=c={BACKGROUND}:s={w}x{h}:r={fps}")
             ]),
         }
         let frame = match clip.fit {
@@ -237,7 +239,7 @@ fn render_args(montage: &Montage, target: &Path, live: &Path) -> Vec<String> {
         };
         // Une source trop courte garde sa dernière image jusqu'à la fin du plan.
         graph.push(format!(
-            "[{i}:v:0]{frame},setsar=1,fps={FPS},format=yuv420p,tpad=stop=-1:stop_mode=clone,trim=end_frame={frames},setpts=PTS-STARTPTS[v{i}]"
+            "[{i}:v:0]{frame},setsar=1,fps={fps},format=yuv420p,tpad=stop=-1:stop_mode=clone,trim=end_frame={frames},setpts=PTS-STARTPTS[v{i}]"
         ));
         if clip.volume > 0.0 && matches!(clip.source, Source::Video(_)) {
             graph.push(sound_filter(i, clip.duration_ms, clip.volume, start, &format!("a{i}")));
@@ -271,12 +273,17 @@ fn render_args(montage: &Montage, target: &Path, live: &Path) -> Vec<String> {
         ));
     }
 
-    let (preset, crf) = if montage.draft { ("veryfast", 28) } else { ("medium", 18) };
+    let (preset, crf) = match montage.quality {
+        _ if montage.draft => ("veryfast", 28),
+        Quality::Light => ("medium", 26),
+        Quality::Standard => ("medium", 22),
+        Quality::High => ("medium", 18),
+    };
     let mut all = inputs;
     all.extend(args![
         "-filter_complex", graph.join(";"),
         "-map", "[film]", "-map", "[son]",
-        "-c:v", "libx264", "-preset", preset, "-crf", crf, "-pix_fmt", "yuv420p", "-r", FPS,
+        "-c:v", "libx264", "-preset", preset, "-crf", crf, "-pix_fmt", "yuv420p", "-r", fps,
         "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-f", "mp4", target.display(),
         "-map", "[apercu]", "-c:v", "mjpeg", "-q:v", 5, "-pix_fmt", "yuvj420p",
         "-f", "image2", "-update", 1, "-atomic_writing", 1, live.display(),

@@ -178,3 +178,25 @@ fn le_lecteur_lit_une_plage_et_accepte_un_fichier_glisse() {
     wait_for("aperçus", || serde_json::to_value(pc.studio.library().unwrap()).unwrap()["proxies"][0] == hash);
     assert!(!pc.studio.waveform(hash).is_empty());
 }
+
+#[test]
+fn l_assemblage_suit_les_reglages() {
+    let pc = pc("Linux");
+    let mut settings = pc.preferences.get();
+    settings.fps = 60;
+    settings.words_per_minute = 100;
+    pc.preferences.save(settings).unwrap();
+    let content = save(&pc, Kind::Content, None, json!({"title": "Réglages", "script": "un deux trois quatre cinq."}));
+    pc.studio.split_script(&content).unwrap();
+    assert_eq!(list(&pc, Kind::Scene)[0]["durationMs"], 3_000);
+    pc.studio.import(Some(&content), &video(&pc, "plan-1.mp4", "red", "3"), "plan-1.mp4").unwrap();
+    pc.studio.render(&content, false).unwrap();
+    wait_for("assemblage", || list(&pc, Kind::Asset).iter().any(|a| a["origin"] == "render"));
+    let film = pc.studio.folder(&content).unwrap().join("Montages/Réglages v1.mp4");
+    let probe = std::process::Command::new("ffprobe")
+        .args(["-v", "error", "-select_streams", "v", "-show_entries", "stream=r_frame_rate", "-of", "csv=p=0"])
+        .arg(film)
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&probe.stdout).trim(), "60/1");
+}

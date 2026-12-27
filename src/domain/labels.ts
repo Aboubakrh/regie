@@ -1,4 +1,4 @@
-import type { Aspect, Content, Fit, Format, Job, Platform, Resource, SceneState, Status, Style, Track } from "./types";
+import type { Aspect, Content, Fit, Format, Job, Platform, Resource, SceneState, Section, Status, Style, Track } from "./types";
 
 export const STATUSES: Status[] = ["idea", "script", "production", "ready", "published"];
 export const statusLabel: Record<Status, string> = {
@@ -54,11 +54,22 @@ export const DERIVATIONS: { platform: Platform; format: Format; label: string }[
   { platform: "x", format: "thread", label: "Fil X" },
 ];
 
-const WORDS_PER_MINUTE = 150;
+export const sectionLabel: Record<Section, string> = {
+  production: "Production",
+  week: "Semaine",
+  contents: "Contenus",
+  tasks: "Tâches",
+  routines: "Routines",
+  resources: "Revenus",
+  transfers: "Transferts",
+  devices: "Appareils",
+  guide: "Guide",
+  settings: "Paramètres",
+};
 
-export function scriptStats(script: string) {
+export function scriptStats(script: string, wordsPerMinute: number) {
   const words = script.trim() ? script.trim().split(/\s+/).length : 0;
-  const seconds = Math.round((words / WORDS_PER_MINUTE) * 60);
+  const seconds = Math.round((words / wordsPerMinute) * 60);
   const duration = `${Math.floor(seconds / 60)} min ${String(seconds % 60).padStart(2, "0")}`;
   return { words, duration };
 }

@@ -10,6 +10,7 @@ use std::{
 use regie_lib::{
     application::{
         jobs::Jobs,
+        preferences::Preferences,
         ports::{MediaVault, Store},
         studio::{Notice, Studio},
         transfers::Transfers,
@@ -27,6 +28,7 @@ pub struct Pc {
     pub engine: Arc<SyncEngine>,
     pub studio: Arc<Studio>,
     pub transfers: Arc<Transfers>,
+    pub preferences: Arc<Preferences>,
     pub vault: Arc<dyn MediaVault>,
     pub server: MediaServer,
     pub address: String,
@@ -39,6 +41,11 @@ pub fn pc(name: &str) -> Pc {
     let store: Arc<dyn Store> = Arc::new(SqliteStore::open(&dir.path().join("regie.db"), name).unwrap());
     let workspace = Arc::new(Workspace::new(store.clone()));
     let vault: Arc<dyn MediaVault> = Arc::new(FileVault::open(dir.path().join("medias")).unwrap());
+    let preferences = Arc::new(Preferences::open(
+        dir.path().join("reglages.json"),
+        dir.path().join("recus"),
+        dir.path().join("projets"),
+    ));
     let messages: Arc<Mutex<Vec<String>>> = Arc::default();
     let sink = messages.clone();
     let studio = Studio::start(
@@ -47,7 +54,7 @@ pub fn pc(name: &str) -> Pc {
         vault.clone(),
         Arc::new(Ffmpeg::detect()),
         Arc::new(Jobs::new(|| {})),
-        dir.path().join("projets"),
+        preferences.clone(),
         move |notice| {
             if let Notice::Message(text) = notice {
                 sink.lock().unwrap().push(text);
@@ -57,18 +64,27 @@ pub fn pc(name: &str) -> Pc {
     .unwrap();
     Inbox::start(store.clone(), studio.clone());
     let server = MediaServer::start(vault.clone(), studio.clone()).unwrap();
-    let transfers = Transfers::new(store.clone(), dir.path().join("recus"), |_| {});
+    let transfers = Transfers::new(store.clone(), preferences.clone(), |_| {});
     let engine = SyncEngine::start(store, studio.clone(), transfers.clone(), |_| {}).unwrap();
     let status = serde_json::to_value(engine.status().unwrap()).unwrap();
     let port = status["address"].as_str().unwrap().rsplit(':').next().unwrap().to_owned();
-    Pc { workspace, engine, studio, transfers, vault, server, address: format!("127.0.0.1:{port}"), messages, dir }
+    Pc { workspace, engine, studio, transfers, preferences, vault, server, address: format!("127.0.0.1:{port}"), messages, dir }
 }
 
 pub fn paired() -> (Pc, Pc) {
     let (a, b) = (pc("Linux"), pc("Windows"));
-    let code = b.engine.open_pairing();
-    a.engine.pair(&b.address, &code).unwrap();
+    link(&a, &b, true);
     (a, b)
+}
+
+/// `b` affiche le code, `a` le saisit et choisit de partager ou non.
+pub fn link(a: &Pc, b: &Pc, shares: bool) {
+    let code = b.engine.open_pairing(true);
+    a.engine.pair(&b.address, &code, shares).unwrap();
+}
+
+pub fn id_of(pc: &Pc) -> String {
+    serde_json::to_value(pc.engine.status().unwrap()).unwrap()["device"]["id"].as_str().unwrap().to_owned()
 }
 
 pub fn wait_for(what: &str, ready: impl Fn() -> bool) {

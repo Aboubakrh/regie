@@ -1,12 +1,11 @@
 import { Fragment, useDeferredValue, useState } from "react";
 import { FilmStrip, MagnifyingGlass, Plus } from "@phosphor-icons/react";
-import { useRecords, useSave } from "../../data/hooks";
+import { useRecords, useScriptStats } from "../../data/hooks";
 import { shortDate, today } from "../../domain/dates";
-import { STATUSES, formatLabel, isLate, platformLabel, scriptStats, statusLabel } from "../../domain/labels";
+import { STATUSES, formatLabel, isLate, platformLabel, statusLabel } from "../../domain/labels";
 import type { Content, Platform } from "../../domain/types";
 import { Button, Input, Select } from "../../ui/controls";
-import { Empty, LoadError, SkeletonRows, useToast } from "../../ui/feedback";
-import { STARTER_IDEAS } from "./starterIdeas";
+import { Empty, LoadError, SkeletonRows } from "../../ui/feedback";
 
 const PLATFORM_FILTER: Record<Platform | "all", string> = { all: "Toutes les plateformes", ...platformLabel };
 const fold = (text: string) => text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
@@ -58,6 +57,7 @@ export function ContentsView({ onOpen, onCreate }: { onOpen: (id: string) => voi
 
 function ContentTable({ contents, onOpen }: { contents: Content[]; onOpen: (id: string) => void }) {
   const now = today();
+  const scriptStats = useScriptStats();
   return (
     <table className="table">
       <thead>
@@ -107,20 +107,5 @@ function ContentTable({ contents, onOpen }: { contents: Content[]; onOpen: (id: 
 }
 
 function NoContent() {
-  const { mutateAsync, isPending } = useSave("content");
-  const toast = useToast();
-  const addIdeas = async () => {
-    try {
-      for (const patch of STARTER_IDEAS) await mutateAsync({ id: null, patch });
-    } catch (e) {
-      toast({ text: String(e), tone: "error" });
-    }
-  };
-  return (
-    <Empty icon={FilmStrip} title="Aucun contenu pour l’instant" text="Crée le premier, ou pars de dix idées de vidéos tech avec leur accroche.">
-      <Button onClick={() => void addIdeas()} disabled={isPending}>
-        Ajouter dix idées
-      </Button>
-    </Empty>
-  );
+  return <Empty icon={FilmStrip} title="Aucun contenu pour l’instant" text="Note ici tes idées, même sans date. Tu les transformeras en vidéos plus tard." />;
 }

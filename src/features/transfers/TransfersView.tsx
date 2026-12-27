@@ -1,15 +1,16 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import { ArrowCounterClockwise, ArrowDown, ArrowUp, ArrowsLeftRight, Files, Folder, FolderOpen, X } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, ArrowDown, ArrowUp, ArrowsLeftRight, Desktop, Devices, Files, Folder, FolderOpen, WifiSlash, X } from "@phosphor-icons/react";
 import { useMutation } from "@tanstack/react-query";
 import type { DragDropEvent } from "@tauri-apps/api/webview";
 import { gateway } from "../../data/gateway";
 import { useSyncStatus, useTransfers } from "../../data/hooks";
 import { relativeTime } from "../../domain/dates";
 import { fileSize } from "../../domain/timeline";
-import type { PeerStatus, Transfer } from "../../domain/types";
-import { Button, IconButton, Progress, Select } from "../../ui/controls";
+import type { Transfer } from "../../domain/types";
+import { Button, IconButton, Progress } from "../../ui/controls";
 import { Empty, LoadError, SkeletonRows, useToast } from "../../ui/feedback";
 
+const EVERYONE = "tous";
 /** Sous Windows, la fenêtre ne reçoit pas l'emplacement des fichiers glissés. */
 const canDrop = !navigator.userAgent.includes("Windows");
 
@@ -20,22 +21,25 @@ export function TransfersView({ onPair }: { onPair: () => void }) {
   const peers = sync.data?.peers ?? [];
   const [chosen, setChosen] = useState<string | null>(null);
   const target = peers.find((p) => p.id === chosen) ?? peers.find((p) => p.online) ?? peers[0];
+  const targets = chosen === EVERYONE ? peers : target ? [target] : [];
   const fail = (error: unknown) => toast({ text: String(error), tone: "error" });
 
   const send = useMutation({
-    mutationFn: ({ peer, paths }: { peer: PeerStatus; paths: string[] }) => gateway.sendFiles(peer.id, paths),
+    mutationFn: async (paths: string[]) => {
+      for (const peer of targets) await gateway.sendFiles(peer.id, paths);
+    },
     onError: fail,
   });
   const choose = async (folder: boolean) => {
     const paths = await gateway.chooseToSend(folder);
-    if (paths && target) send.mutate({ peer: target, paths });
+    if (paths) send.mutate(paths);
   };
 
   const [over, setOver] = useState(false);
   const onFileDrag = useEffectEvent((event: DragDropEvent) => {
     if (event.type === "enter") setOver(event.paths.length > 0 && target !== undefined);
     if (event.type === "leave" || event.type === "drop") setOver(false);
-    if (event.type === "drop" && event.paths.length > 0 && target) send.mutate({ peer: target, paths: event.paths });
+    if (event.type === "drop" && event.paths.length > 0 && target) send.mutate(event.paths);
   });
   useEffect(() => {
     const stop = gateway.onFileDrag(onFileDrag);
@@ -74,15 +78,31 @@ export function TransfersView({ onPair }: { onPair: () => void }) {
               <Button variant="primary" onClick={onPair}>Associer un PC</Button>
             </Empty>
           )}
-          {ready && target && peers.length > 1 && (
-            <div className="toolbar">
-              <Select label="Envoyer vers" value={target.id} options={Object.fromEntries(peers.map((p) => [p.id, p.name]))} onChange={setChosen} />
-            </div>
+          {ready && target && (
+            <section className="section">
+              <header><h2>Envoyer vers</h2></header>
+              <div className="targets" role="radiogroup" aria-label="Envoyer vers">
+                {peers.map((p) => (
+                  <label className="target" key={p.id}>
+                    <input type="radio" name="target" className="sr-only" checked={chosen !== EVERYONE && p.id === target.id} onChange={() => setChosen(p.id)} />
+                    {p.online ? <Desktop size={20} aria-hidden /> : <WifiSlash size={20} aria-hidden />}
+                    <span><strong>{p.name}</strong><span className="muted block">{p.online ? "Relié" : "Hors ligne"}</span></span>
+                  </label>
+                ))}
+                {peers.length > 1 && (
+                  <label className="target">
+                    <input type="radio" name="target" className="sr-only" checked={chosen === EVERYONE} onChange={() => setChosen(EVERYONE)} />
+                    <Devices size={20} aria-hidden />
+                    <span><strong>Tous les PC</strong><span className="muted block">Une copie pour chacun</span></span>
+                  </label>
+                )}
+              </div>
+            </section>
           )}
           {ready && target && current.length + finished.length === 0 && (
             <Empty
               icon={ArrowsLeftRight}
-              title={`Prêt à envoyer vers ${target.name}`}
+              title="Rien envoyé pour l’instant"
               text={`${canDrop ? "Glisse des fichiers ou des dossiers ici, ou choisis-les avec les boutons." : "Choisis des fichiers ou un dossier avec les boutons."} Si l’autre PC est éteint, l’envoi partira quand il sera de retour.`}
             />
           )}

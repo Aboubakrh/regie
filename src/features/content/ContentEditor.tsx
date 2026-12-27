@@ -1,7 +1,7 @@
 import { ArrowLeft, Copy, FilmSlate, FilmStrip, Plus, Trash } from "@phosphor-icons/react";
 import { gateway } from "../../data/gateway";
-import { useJobs, useRecords, useSave } from "../../data/hooks";
-import { DERIVATIONS, STATUSES, formatLabel, platformLabel, scriptStats, statusLabel, styleLabel } from "../../domain/labels";
+import { useJobs, useRecords, useSave, useScriptStats } from "../../data/hooks";
+import { DERIVATIONS, STATUSES, formatLabel, platformLabel, statusLabel, styleLabel } from "../../domain/labels";
 import type { Content, Status } from "../../domain/types";
 import { Button, DraftArea, IconButton, Select, Tabs } from "../../ui/controls";
 import { DateInput } from "../../ui/DateInput";
@@ -23,6 +23,7 @@ interface Props {
 
 export function ContentEditor({ id, tab, onTab, onOpen, onBack }: Props) {
   const { data, isError, error, refetch } = useRecords("content");
+  const scriptStats = useScriptStats();
   const patch = usePatch("content");
   const remove = useUndoableRemove("content");
   const content = data?.find((c) => c.id === id);

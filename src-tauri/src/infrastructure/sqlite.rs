@@ -44,6 +44,8 @@ const MIGRATIONS: &[&str] = &["
     CREATE TABLE stamps (path TEXT PRIMARY KEY, size INTEGER NOT NULL, modified_ms INTEGER NOT NULL) STRICT;
 ", "
     CREATE TABLE transfers (id TEXT PRIMARY KEY, summary TEXT NOT NULL, manifest TEXT NOT NULL) STRICT;
+", "
+    ALTER TABLE peers ADD COLUMN shares INTEGER NOT NULL DEFAULT 1;
 "];
 
 pub struct SqliteStore {
@@ -193,7 +195,7 @@ impl PeerStore for SqliteStore {
     fn peers(&self) -> Result<Vec<Peer>> {
         let db = self.db();
         let mut query =
-            db.prepare_cached("SELECT id, name, key, address, cursor, synced_at FROM peers ORDER BY name")?;
+            db.prepare_cached("SELECT id, name, key, address, cursor, synced_at, shares FROM peers ORDER BY name")?;
         let peers = query
             .query_map([], |r| {
                 Ok(Peer {
@@ -202,6 +204,7 @@ impl PeerStore for SqliteStore {
                     address: r.get(3)?,
                     cursor: r.get(4)?,
                     synced_at: r.get::<_, Option<String>>(5)?.and_then(|d| d.parse().ok()),
+                    shares: r.get(6)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
@@ -210,8 +213,8 @@ impl PeerStore for SqliteStore {
 
     fn save_peer(&self, p: &Peer) -> Result<()> {
         self.db().execute(
-            "INSERT OR REPLACE INTO peers (id, name, key, address, cursor) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![p.device.id, p.device.name, p.key, p.address, p.cursor],
+            "INSERT OR REPLACE INTO peers (id, name, key, address, cursor, shares) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![p.device.id, p.device.name, p.key, p.address, p.cursor, p.shares],
         )?;
         Ok(())
     }
@@ -221,6 +224,11 @@ impl PeerStore for SqliteStore {
             "UPDATE peers SET cursor = ?2, address = COALESCE(?3, address), synced_at = ?4 WHERE id = ?1",
             params![id, cursor, address, Utc::now().to_rfc3339()],
         )?;
+        Ok(())
+    }
+
+    fn set_peer_shares(&self, id: &str, shares: bool) -> Result<()> {
+        self.db().execute("UPDATE peers SET shares = ?2 WHERE id = ?1", params![id, shares])?;
         Ok(())
     }
 

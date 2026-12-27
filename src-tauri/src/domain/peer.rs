@@ -18,5 +18,7 @@ pub struct Peer {
     pub address: Option<String>,
     /// Dernière modification reçue de ce PC.
     pub cursor: i64,
+    /// Partager les contenus et leurs vidéos. Sinon, ce PC ne sert qu'aux transferts.
+    pub shares: bool,
     pub synced_at: Option<DateTime<Utc>>,
 }

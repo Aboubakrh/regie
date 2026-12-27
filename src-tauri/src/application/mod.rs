@@ -4,3 +4,4 @@ pub mod workspace;
 pub mod jobs;
 pub mod studio;
 pub mod transfers;
+pub mod preferences;

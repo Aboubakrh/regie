@@ -2,6 +2,8 @@
 
 Studio de production vidéo pour créateur de contenu : script, plans, fichiers, montage et assemblage au même endroit, avec le planning et les tâches. Les données et les vidéos restent sur tes PC et se synchronisent directement entre eux, sans cloud.
 
+Le mode d'emploi complet est dans le [guide d'utilisation](docs/GUIDE.md), aussi disponible dans l'application.
+
 ## Produire une vidéo
 
 1. Écris le script dans **Texte**, puis ouvre **Atelier** et clique sur « Découper le script » : un plan par phrase, avec sa durée estimée.
@@ -45,14 +47,14 @@ Une fois les PC associés, ouvre **Transferts** et choisis des fichiers ou un do
 
 ## En arrière-plan
 
-Fermer la fenêtre n'arrête pas Régie : elle continue à synchroniser, à transférer et à assembler. Elle démarre aussi avec la session, sans fenêtre. L'icône près de l'horloge permet de l'ouvrir ou de la quitter, et relancer l'application rouvre la fenêtre. Le réglage « Rester active en arrière-plan » se trouve dans **Appareils**. Les deux PC doivent être allumés, session ouverte et hors veille.
+Fermer la fenêtre n'arrête pas Régie : elle continue à synchroniser, à transférer et à assembler. Elle démarre aussi avec la session, sans fenêtre. L'icône près de l'horloge permet de l'ouvrir ou de la quitter, et relancer l'application rouvre la fenêtre. Le réglage « Rester active en arrière-plan » se trouve dans **Paramètres**. Les deux PC doivent être allumés, session ouverte et hors veille.
 
 ## Architecture
 
 ```
 src-tauri/src
   domain/          règles métier pures (fusion, plans, montage, routines, validation)
-  application/     cas d'usage (espace de travail, studio, transferts) et interfaces
+  application/     cas d'usage (espace de travail, studio, transferts, réglages) et interfaces
   infrastructure/  SQLite, coffre de fichiers, ffmpeg, dossiers surveillés, réseau
   interface/       commandes appelées par React
 src
@@ -62,7 +64,7 @@ src
   features/        un dossier par écran
 ```
 
-**Synchronisation.** Chaque PC a sa base SQLite complète. Chaque champ porte une horloge logique : des champs différents modifiés hors ligne sont tous conservés, et le plus récent gagne sur un même champ. L'association utilise SPAKE2 avec un code à usage unique, les échanges sont chiffrés avec Noise.
+**Synchronisation.** On peut relier autant de PC que voulu, deux à deux. Pour chacun, le partage des contenus se coupe séparément : il ne reste alors que l'envoi de fichiers. Chaque PC a sa base SQLite complète. Chaque champ porte une horloge logique : des champs différents modifiés hors ligne sont tous conservés, et le plus récent gagne sur un même champ. L'association utilise SPAKE2 avec un code à usage unique, les échanges sont chiffrés avec Noise.
 
 **Fichiers.** Chaque fichier est rangé une seule fois, sous son empreinte SHA-256. Les textes se synchronisent d'abord, les vidéos ensuite sur une connexion séparée, avec reprise après une coupure et vérification de l'empreinte. Un fichier supprimé reste 30 jours dans une corbeille interne.
 

@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from "react";
 import { QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { scriptStats } from "../domain/labels";
 import type { EntityMap, Job, Kind, Patch } from "../domain/types";
 import { gateway } from "./gateway";
 
@@ -12,6 +13,7 @@ const recordsKey = (kind: Kind) => ["records", kind] as const;
 const syncKey = ["sync"] as const;
 const libraryKey = ["library"] as const;
 const jobsKey = ["jobs"] as const;
+export const settingsKey = ["settings"] as const;
 const transfersKey = ["transfers"] as const;
 
 export function useRecords<K extends Kind>(kind: K) {
@@ -48,6 +50,17 @@ export function useRemove(kind: Kind) {
 
 export function useSyncStatus() {
   return useQuery({ queryKey: syncKey, queryFn: gateway.syncStatus });
+}
+
+export const useSettings = () => useQuery({ queryKey: settingsKey, queryFn: gateway.settings });
+
+/** Demandé dès l'ouverture des paramètres : la première lecture peut être longue. */
+export const useFonts = () => useQuery({ queryKey: ["fonts"], queryFn: gateway.fonts });
+
+/** Mots et durée à l'oral, selon la vitesse de parole choisie. */
+export function useScriptStats() {
+  const rate = useSettings().data?.wordsPerMinute ?? 150;
+  return (script: string) => scriptStats(script, rate);
 }
 
 export const useTransfers = () => useQuery({ queryKey: transfersKey, queryFn: gateway.transfers });

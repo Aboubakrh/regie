@@ -71,6 +71,9 @@ pub struct PeerStatus {
     device: Device,
     online: bool,
     synced_at: Option<DateTime<Utc>>,
+    shares: bool,
+    /// Choix fait sur l'autre PC. `None` avant le premier échange.
+    shared_back: Option<bool>,
     error: Option<String>,
 }
 
@@ -88,6 +91,13 @@ pub struct SyncStatus {
 struct Hello {
     device: Device,
     since: i64,
+    /// Absent des versions qui partageaient toujours tout.
+    #[serde(default = "always")]
+    contents: bool,
+}
+
+fn always() -> bool {
+    true
 }
 
 #[derive(Serialize, Deserialize)]
@@ -107,6 +117,7 @@ struct PairingCode {
     code: String,
     expires: Instant,
     attempts: u8,
+    shares: bool,
 }
 
 pub struct SyncEngine {
@@ -122,13 +133,18 @@ pub struct SyncEngine {
     pairing: Mutex<Option<PairingCode>>,
     /// Résultat de la dernière tentative : `None` si elle a réussi.
     outcomes: Mutex<HashMap<String, Option<String>>>,
+    shared_back: Mutex<HashMap<String, bool>>,
     wake: Sender<()>,
     notify: Box<dyn Fn(Event) + Send + Sync>,
 }
 
 impl From<io::Error> for Error {
     fn from(e: io::Error) -> Self {
-        Error::Unreachable(e.to_string())
+        Error::Unreachable(match e.kind() {
+            std::io::ErrorKind::ConnectionRefused => "Régie n'y est pas ouverte".into(),
+            std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => "il ne répond pas".into(),
+            _ => e.to_string(),
+        })
     }
 }
 
@@ -163,6 +179,7 @@ impl SyncEngine {
             port,
             pairing: Mutex::default(),
             outcomes: Mutex::default(),
+            shared_back: Mutex::default(),
             wake,
             notify: Box::new(notify),
         });
@@ -205,6 +222,7 @@ impl SyncEngine {
     pub fn status(&self) -> Result<SyncStatus> {
         let nearby = self.discovery.as_ref().map(Discovery::nearby).unwrap_or_default();
         let outcomes = lock(&self.outcomes);
+        let shared_back = lock(&self.shared_back);
         let peers: Vec<_> = self
             .store
             .peers()?
@@ -215,6 +233,8 @@ impl SyncEngine {
                     online: outcome.is_some_and(Option::is_none),
                     error: outcome.cloned().flatten(),
                     synced_at: p.synced_at,
+                    shares: p.shares,
+                    shared_back: shared_back.get(&p.device.id).copied(),
                     device: p.device,
                 }
             })
@@ -246,10 +266,10 @@ impl SyncEngine {
     }
 
     /// Ouvre l'association et renvoie le code à saisir sur l'autre PC.
-    pub fn open_pairing(&self) -> String {
+    pub fn open_pairing(&self, shares: bool) -> String {
         let code = format!("{:06}", rand::random_range(0..1_000_000));
         *lock(&self.pairing) =
-            Some(PairingCode { code: code.clone(), expires: Instant::now() + CODE_LIFETIME, attempts: CODE_ATTEMPTS });
+            Some(PairingCode { code: code.clone(), expires: Instant::now() + CODE_LIFETIME, attempts: CODE_ATTEMPTS, shares });
         code
     }
 
@@ -258,10 +278,10 @@ impl SyncEngine {
     }
 
     /// `target` est l'identifiant d'un PC détecté, ou une adresse `ip:port`.
-    pub fn pair(&self, target: &str, code: &str) -> Result<Device> {
+    pub fn pair(&self, target: &str, code: &str, shares: bool) -> Result<Device> {
         let mut last = Error::Unreachable("aucune adresse".into());
         for address in self.addresses_of(target, None) {
-            match self.pair_at(&address, code) {
+            match self.pair_at(&address, code, shares) {
                 Ok(device) => {
                     self.request_sync();
                     return Ok(device);
@@ -278,6 +298,14 @@ impl SyncEngine {
         self.transfers.forget_peer(id)?;
         lock(&self.outcomes).remove(id);
         (self.notify)(Event::Status);
+        Ok(())
+    }
+
+    /// Coupé, plus rien de nouveau ne circule ; les copies déjà faites restent.
+    pub fn set_shares(&self, id: &str, shares: bool) -> Result<()> {
+        self.store.set_peer_shares(id, shares)?;
+        (self.notify)(Event::Status);
+        self.request_sync();
         Ok(())
     }
 
@@ -308,7 +336,7 @@ impl SyncEngine {
     }
 
     pub fn exchange_files(&self) {
-        for peer in self.store.peers().unwrap_or_default() {
+        for peer in self.store.peers().unwrap_or_default().into_iter().filter(|p| p.shares) {
             for address in self.addresses_of(&peer.device.id, peer.address.as_deref()) {
                 if self.exchange_files_at(&address, &peer).is_ok() {
                     break;
@@ -385,7 +413,7 @@ impl SyncEngine {
 
     // Côté client
 
-    fn pair_at(&self, address: &str, code: &str) -> Result<Device> {
+    fn pair_at(&self, address: &str, code: &str, shares: bool) -> Result<Device> {
         let mut stream = connect(address)?;
         stream.write_all(&[MODE_PAIR])?;
         let key = agree_on_key(&mut stream, code, Role::Client)?;
@@ -393,7 +421,7 @@ impl SyncEngine {
         let mut channel = SecureChannel::establish(stream, &key, Role::Client).map_err(|_| Error::WrongCode)?;
         channel.send(&self.store.device()?)?;
         let device: Device = channel.receive()?;
-        self.remember(device.clone(), key, Some(address.to_owned()))?;
+        self.remember(device.clone(), key, Some(address.to_owned()), shares)?;
         Ok(device)
     }
 
@@ -403,11 +431,12 @@ impl SyncEngine {
         stream.write_all(self.store.device()?.id.as_bytes())?;
         let mut channel = SecureChannel::establish(stream, &peer.key, Role::Client).map_err(|_| Error::Rejected)?;
 
-        channel.send(&Hello { device: self.store.device()?, since: peer.cursor })?;
+        channel.send(&self.hello(peer)?)?;
         let theirs: Hello = channel.receive()?;
+        let share = self.agree(peer, &theirs);
         let incoming: Batch = channel.receive()?;
-        self.absorb(&peer.device.id, incoming, Some(address))?;
-        self.send_changes(&mut channel, theirs.since)?;
+        self.absorb(peer, incoming, share, Some(address))?;
+        self.send_changes(&mut channel, theirs.since, share)?;
         channel.receive::<bool>()?;
         Ok(())
     }
@@ -441,11 +470,11 @@ impl SyncEngine {
     }
 
     fn serve_pairing(&self, mut stream: TcpStream) -> Result<()> {
-        let code = self.take_attempt().ok_or(Error::WrongCode)?;
+        let (code, shares) = self.take_attempt().ok_or(Error::WrongCode)?;
         let key = agree_on_key(&mut stream, &code, Role::Server)?;
         let mut channel = SecureChannel::establish(stream, &key, Role::Server).map_err(|_| Error::WrongCode)?;
         let device: Device = channel.receive()?;
-        self.remember(device, key, None)?;
+        self.remember(device, key, None, shares)?;
         self.close_pairing();
         channel.send(&self.store.device()?)?;
         (self.notify)(Event::Status);
@@ -453,11 +482,11 @@ impl SyncEngine {
     }
 
     /// Chaque connexion consomme un essai, même si elle est interrompue.
-    fn take_attempt(&self) -> Option<String> {
+    fn take_attempt(&self) -> Option<(String, bool)> {
         let mut pairing = lock(&self.pairing);
         let current = pairing.as_mut().filter(|p| p.attempts > 0 && p.expires > Instant::now())?;
         current.attempts -= 1;
-        Some(current.code.clone())
+        Some((current.code.clone(), current.shares))
     }
 
     /// Reconnaît un PC déjà associé et ouvre le canal avec sa clé.
@@ -472,7 +501,10 @@ impl SyncEngine {
 
     fn serve_media(&self, stream: TcpStream) -> Result<()> {
         prepare_for_files(&stream)?;
-        let (_, mut channel) = self.welcome(stream)?;
+        let (peer, mut channel) = self.welcome(stream)?;
+        if !peer.shares {
+            return Err(Error::Rejected);
+        }
         let theirs: Vec<Need> = channel.receive()?;
         let ours = Claim::new(&*self.media);
         channel.send(&ours.needs)?;
@@ -497,10 +529,11 @@ impl SyncEngine {
         let (peer, mut channel) = self.welcome(stream)?;
 
         let theirs: Hello = channel.receive()?;
-        channel.send(&Hello { device: self.store.device()?, since: peer.cursor })?;
-        self.send_changes(&mut channel, theirs.since)?;
+        channel.send(&self.hello(&peer)?)?;
+        let share = self.agree(&peer, &theirs);
+        self.send_changes(&mut channel, theirs.since, share)?;
         let incoming: Batch = channel.receive()?;
-        self.absorb(&peer.device.id, incoming, None)?;
+        self.absorb(&peer, incoming, share, None)?;
         channel.send(&true)?;
         lock(&self.outcomes).insert(peer.device.id, None);
         (self.notify)(Event::Status);
@@ -553,26 +586,44 @@ impl SyncEngine {
         Ok(())
     }
 
-    fn send_changes(&self, channel: &mut SecureChannel, since: i64) -> Result<()> {
+    fn hello(&self, peer: &Peer) -> Result<Hello> {
+        Ok(Hello { device: self.store.device()?, since: peer.cursor, contents: peer.shares })
+    }
+
+    /// Les contenus ne circulent que si les deux PC le veulent.
+    fn agree(&self, peer: &Peer, theirs: &Hello) -> bool {
+        lock(&self.shared_back).insert(peer.device.id.clone(), theirs.contents);
+        peer.shares && theirs.contents
+    }
+
+    fn send_changes(&self, channel: &mut SecureChannel, since: i64, share: bool) -> Result<()> {
+        if !share {
+            // Position inchangée : rien ne manquera si le partage est rétabli.
+            channel.send(&Batch { head: since, records: Vec::new() })?;
+            return Ok(());
+        }
         let changes = self.store.changes_since(since)?;
         channel.send(&Batch { head: changes.head, records: changes.records })?;
         Ok(())
     }
 
-    fn absorb(&self, peer_id: &str, batch: Batch, address: Option<&str>) -> Result<()> {
+    fn absorb(&self, peer: &Peer, batch: Batch, share: bool, address: Option<&str>) -> Result<()> {
+        if !share {
+            return self.store.mark_synced(&peer.device.id, peer.cursor, address);
+        }
         let changed = self.store.merge(batch.records)?;
-        self.store.mark_synced(peer_id, batch.head, address)?;
+        self.store.mark_synced(&peer.device.id, batch.head, address)?;
         if changed > 0 {
             (self.notify)(Event::Records);
         }
         Ok(())
     }
 
-    fn remember(&self, device: Device, key: [u8; 32], address: Option<String>) -> Result<()> {
+    fn remember(&self, device: Device, key: [u8; 32], address: Option<String>, shares: bool) -> Result<()> {
         if device.id.len() != ID_LENGTH || device.id == self.store.device()?.id {
             return Err(Error::Rejected);
         }
-        self.store.save_peer(&Peer { device, key, address, cursor: 0, synced_at: None })
+        self.store.save_peer(&Peer { device, key, address, cursor: 0, shares, synced_at: None })
     }
 }
 

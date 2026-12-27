@@ -15,7 +15,7 @@ use chrono::Utc;
 use serde::Serialize;
 use uuid::Uuid;
 
-use super::ports::Store;
+use super::{ports::Store, preferences::Preferences};
 use crate::domain::{
     error::{Error, Result},
     peer::Device,
@@ -57,7 +57,7 @@ pub struct TransferView {
 
 pub struct Transfers {
     store: Arc<dyn Store>,
-    inbox: PathBuf,
+    preferences: Arc<Preferences>,
     live: Mutex<HashMap<String, Live>>,
     changed: Condvar,
     notify: Box<dyn Fn(Notice) + Send + Sync>,
@@ -132,8 +132,12 @@ fn manifest_of(roots: &[Root]) -> Result<Vec<Entry>> {
 }
 
 impl Transfers {
-    pub fn new(store: Arc<dyn Store>, inbox: PathBuf, notify: impl Fn(Notice) + Send + Sync + 'static) -> Arc<Self> {
-        Arc::new(Self { store, inbox, live: Mutex::default(), changed: Condvar::new(), notify: Box::new(notify) })
+    pub fn new(
+        store: Arc<dyn Store>,
+        preferences: Arc<Preferences>,
+        notify: impl Fn(Notice) + Send + Sync + 'static,
+    ) -> Arc<Self> {
+        Arc::new(Self { store, preferences, live: Mutex::default(), changed: Condvar::new(), notify: Box::new(notify) })
     }
 
     fn live(&self) -> MutexGuard<'_, HashMap<String, Live>> {
@@ -141,7 +145,7 @@ impl Transfers {
     }
 
     fn partial_dir(&self, id: &str) -> PathBuf {
-        self.inbox.join(format!("{PARTIAL_PREFIX}{id}"))
+        self.preferences.received_dir().join(format!("{PARTIAL_PREFIX}{id}"))
     }
 
     /// Prévient l'écran et les connexions qui attendent du travail.
@@ -153,9 +157,25 @@ impl Transfers {
     // Demandes de l'utilisateur
 
     /// Dossier de réception, créé au besoin.
-    pub fn inbox(&self) -> Result<&Path> {
-        fs::create_dir_all(&self.inbox).map_err(failed)?;
-        Ok(&self.inbox)
+    pub fn inbox(&self) -> Result<PathBuf> {
+        let inbox = self.preferences.received_dir();
+        fs::create_dir_all(&inbox).map_err(failed)?;
+        Ok(inbox)
+    }
+
+    /// Avant de changer de dossier : une réception interrompue recommencera
+    /// dans le nouveau, une réception en cours doit d'abord finir.
+    pub fn leave_inbox(&self) -> Result<()> {
+        let live = self.live();
+        for t in self.store.transfers()? {
+            if t.direction == Direction::Received && t.state == TransferState::Waiting {
+                if live.contains_key(&t.id) {
+                    return Err(Error::Invalid("Un fichier arrive en ce moment : change de dossier après".into()));
+                }
+                self.discard_partial(&t.id);
+            }
+        }
+        Ok(())
     }
 
     pub fn list(&self) -> Result<Vec<TransferView>> {
@@ -499,10 +519,11 @@ impl Reception {
     pub fn finish(&self) -> Result<()> {
         let transfers = &self.lease.transfers;
         let transfer = transfers.store.transfer(&self.lease.id)?.ok_or(Error::NotFound)?;
+        let inbox = transfers.preferences.received_dir();
         let mut roots = Vec::new();
         for root in transfer.roots {
-            let name = free_name(&root.name, |n| transfers.inbox.join(n).symlink_metadata().is_ok());
-            let path = transfers.inbox.join(&name);
+            let name = free_name(&root.name, |n| inbox.join(n).symlink_metadata().is_ok());
+            let path = inbox.join(&name);
             fs::rename(&root.path, &path).map_err(failed)?;
             roots.push(Root { name, path });
         }

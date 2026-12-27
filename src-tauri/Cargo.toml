@@ -1,6 +1,6 @@
 [package]
 name = "regie"
-version = "0.4.0"
+version = "0.5.0"
 description = "Régie de contenu locale, synchronisée entre deux PC"
 authors = ["Aboubakrh développement"]
 edition = "2024"
@@ -34,6 +34,7 @@ rand = "0.10.5"
 uuid = { version = "1.30.0", features = ["v5", "v7"] }
 chrono = { version = "0.4.46", features = ["serde"] }
 tiny_http = "0.12"
+fontdb = "0.24"
 tauri-plugin-dialog = "2"
 tauri-plugin-autostart = "2"
 tauri-plugin-notification = "2"

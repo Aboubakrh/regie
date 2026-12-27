@@ -4,19 +4,23 @@ import { ContentEditor, type EditorTab } from "../features/content/ContentEditor
 import { ContentsView } from "../features/content/ContentsView";
 import { NewContentDialog } from "../features/content/NewContentDialog";
 import { DevicesView } from "../features/devices/DevicesView";
+import { GuideView } from "../features/guide/GuideView";
 import { ProductionView } from "../features/production/ProductionView";
 import { ResourcesView } from "../features/resources/ResourcesView";
 import { RoutinesView } from "../features/routines/RoutinesView";
+import { SettingsView } from "../features/settings/SettingsView";
 import { TasksView } from "../features/tasks/TasksView";
 import { TransfersView } from "../features/transfers/TransfersView";
 import { WeekView } from "../features/week/WeekView";
 import { useToast } from "../ui/feedback";
-import { Sidebar, type Section } from "./Sidebar";
+import { startPage } from "../ui/preferences";
+import type { Section } from "../domain/types";
+import { Sidebar } from "./Sidebar";
 
 export function App() {
   const toast = useToast();
   useLiveUpdates(useCallback((text) => toast({ text }), [toast]));
-  const [section, setSection] = useState<Section>("production");
+  const [section, setSection] = useState<Section>(startPage);
   const [contentId, setContentId] = useState<string | null>(null);
   const [tab, setTab] = useState<EditorTab>("text");
   /** Date préremplie, "" sans date, `null` quand la fenêtre est fermée. */
@@ -60,6 +64,8 @@ export function App() {
             resources: <ResourcesView />,
             transfers: <TransfersView onPair={() => go("devices")} />,
             devices: <DevicesView />,
+            guide: <GuideView />,
+            settings: <SettingsView />,
           }[section]
         )}
       </main>

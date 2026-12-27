@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { ArrowClockwise, ArrowCounterClockwise, BookmarkSimple, ImageSquare, Intersect, MagnifyingGlassMinus, MagnifyingGlassPlus, PencilLine, Plus, Scissors, SpeakerHigh, SpeakerSlash, TextT, type Icon } from "@phosphor-icons/react";
 import { useWaveform, type MediaUrls } from "../../data/hooks";
-import { trackLabel, transitionLabel } from "../../domain/labels";
+import { effectLabel, entranceLabel, filterLabel, idleLabel, modeLabel, trackLabel, transitionLabel } from "../../domain/labels";
 import { clock, coverKind, coverNames, coverTitle, laneVolume, lanesOf, type CoverKind, type Placed } from "../../domain/timeline";
 import { gainAt } from "../../domain/mix";
 import { shiftFraming } from "../../domain/picture";
 import type { Asset, Cue, Lane, Layer, Marker, Patch, Span, Track } from "../../domain/types";
 import { Button, IconButton } from "../../ui/controls";
+import { usePanel } from "../../ui/panels";
 import { history, useHistory } from "../history";
 import { crossingMs } from "./crossing";
 import type { Playback } from "./playback";
@@ -25,8 +26,10 @@ const parseDrag = (e: DragEvent) => {
 const WAVE_RATE = 25;
 const SHORTEST = 300;
 const ROW = 34;
+/** Hauteur des pistes d'images : toutes la même, plans compris. */
+const TALL = { min: 52, max: 96 };
 /** Distance à laquelle un bord s'aimante, en pixels. */
-const MAGNET = 8;
+const MAGNET = 10;
 /** Zoom le plus fort, en pixels par milliseconde : une image occupe alors 13 pixels. */
 const CLOSEST = 0.4;
 /** Pas du morceau dessiné autour de ce qui est visible, en pixels. */
@@ -79,6 +82,12 @@ export function Timeline(props: Props) {
   // Le calque du dessus est aussi en haut de la ligne de temps.
   // Une piste libre attend toujours au-dessus des autres.
   const covers = Array.from({ length: Math.max(0, ...layers.map((l) => l.lane)) + 2 }, (_, i) => i).reverse();
+  const { size } = usePanel("timeline");
+  const spare = size - 13 - 26 - (markers.length > 0 ? 24 : 0) - ROW * (rows.length + 1);
+  const tall = Math.min(TALL.max, Math.max(TALL.min, Math.floor(spare / covers.length)));
+  const coverTop = (row: number) => (row === 0 ? 0 : ROW + (row - 1) * tall);
+  const activeCover = selection?.type === "layer" ? (layers.find((l) => l.id === selection.id)?.lane ?? -1) : -1;
+  const chosenCue = selection?.type === "cue" ? cues.find((c) => c.id === selection.id) : undefined;
   const names = coverTracks(layers, covers.length - 1);
   const { undo, redo } = useHistory();
   const scroller = useRef<HTMLDivElement>(null);
@@ -175,7 +184,7 @@ export function Timeline(props: Props) {
   const edges = (except?: string) => [0, playback.time, ...placed.map((p) => p.end), ...markers.filter((m) => m.id !== except).flatMap((m) => [m.startMs, m.startMs + m.durationMs]), ...[...cues, ...layers].filter((c) => c.id !== except).flatMap((c) => [c.startMs, c.startMs + c.durationMs])];
 
   return (
-    <section className="timeline" aria-label="Ligne de temps" style={{ "--rows": rows.length, "--covers": covers.length, "--marks": markers.length > 0 ? "24px" : "0px" } as CSSProperties}>
+    <section className="timeline" aria-label="Ligne de temps" style={{ "--rows": rows.length, "--covers": covers.length - 1, "--tall": `${tall}px`, "--marks": markers.length > 0 ? "24px" : "0px" } as CSSProperties}>
       <div className="track-names">
         <div className="ruler-tools">
           <IconButton label="Annuler (Ctrl Z)" icon={ArrowCounterClockwise} disabled={!undo} onClick={() => void history.undo()} />
@@ -190,9 +199,9 @@ export function Timeline(props: Props) {
           <Button icon={PencilLine} title="Poser une flèche, un cadre ou un pictogramme au curseur" onClick={() => props.onAddCard("drawing")}>Dessin</Button>
         </div>
         {covers.slice(1).map((lane) => (
-          <div className="track-name" key={lane} title="Une piste plus haute passe par-dessus les autres"><span className="ellipsis">{names[lane]}</span></div>
+          <div className={`track-name tall ${lane === activeCover ? "active" : ""}`} key={lane} title="Une piste plus haute passe par-dessus les autres"><span className="ellipsis">{names[lane]}</span></div>
         ))}
-        <div className="track-name plans">
+        <div className={`track-name plans ${selection?.type === "scene" ? "active" : ""}`}>
           Plans
           <Button icon={Plus} onClick={props.onAddScene}>Plan</Button>
         </div>
@@ -239,7 +248,7 @@ export function Timeline(props: Props) {
           </div>
           {covers.map((lane, row) => (
             <div
-              className="track covers"
+              className={`track covers ${row > 0 ? "tall" : ""} ${lane === activeCover ? "active" : ""}`}
               key={lane}
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => {
@@ -254,6 +263,7 @@ export function Timeline(props: Props) {
                 const asset = assets.find((a) => a.id === layer.assetId);
                 const [kind, name] = [coverKind(layer), coverTitle(layer)];
                 const Glyph = COVER_ICONS[kind];
+                const last = layer.repeat ? 0 : layer.inMs + layer.durationMs;
                 return (
                   <Block
                     key={layer.id}
@@ -270,19 +280,33 @@ export function Timeline(props: Props) {
                     }}
                     snap={(time) => snapped(time, edges(layer.id))}
                     rowAt={(dy) => {
-                      const target = Math.min(covers.length - 1, Math.max(0, row + Math.round(dy / ROW)));
-                      return { offset: target - row, place: { lane: covers.length - 1 - target } };
+                      const y = coverTop(row) + tall / 2 + dy;
+                      const target = y < ROW ? 0 : Math.min(covers.length - 1, 1 + Math.floor((y - ROW) / tall));
+                      return { shift: coverTop(target) - coverTop(row), place: { lane: covers.length - 1 - target } };
                     }}
                     onChange={(change) => props.onChangeLayer(layer.id, change)}
                   >
-                    {() => <span className="ellipsis">{urls.poster(asset?.hash) ? <img src={urls.poster(asset?.hash)} alt="" draggable={false} /> : <Glyph size={15} aria-hidden />}{name}</span>}
+                    {(_, width) => (
+                      <Footage
+                        asset={asset}
+                        poster={urls.poster(asset?.hash)}
+                        first={asset?.category === "video" ? urls.moment(asset.hash, layer.inMs) : undefined}
+                        last={asset?.category === "video" ? urls.moment(asset.hash, lastFrame(asset, last)) : undefined}
+                        width={width}
+                        height={tall}
+                        icon={kind === "media" ? undefined : Glyph}
+                        name={name}
+                        note={[entranceLabel[layer.entrance], layer.idle !== "none" && idleLabel[layer.idle], ...looksOf(layer)].filter((t) => t && t !== entranceLabel.none).join(" / ")}
+                        mode={layer.mode === "normal" ? undefined : modeLabel[layer.mode]}
+                      />
+                    )}
                   </Block>
                 );
               })}
             </div>
           ))}
           <div
-            className="track plans"
+            className={`track plans ${selection?.type === "scene" ? "active" : ""}`}
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => {
               e.preventDefault();
@@ -296,7 +320,8 @@ export function Timeline(props: Props) {
                 key={p.scene.id}
                 placed={p}
                 scale={scale}
-                poster={urls.poster(p.asset?.hash)}
+                urls={urls}
+                tall={tall}
                 selected={selection?.type === "scene" && selection.id === p.scene.id}
                 onSelect={() => {
                   onSelect({ type: "scene", id: p.scene.id });
@@ -315,7 +340,7 @@ export function Timeline(props: Props) {
           </div>
           {rows.map((lane, row) => (
             <div
-              className={`track ${laneVolume(lanes, lane.track, lane.index) === 0 ? "muted-lane" : ""}`}
+              className={`track ${chosenCue?.track === lane.track && chosenCue.lane === lane.index ? "active" : ""} ${laneVolume(lanes, lane.track, lane.index) === 0 ? "muted-lane" : ""}`}
               key={laneId(lane)}
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => {
@@ -337,7 +362,7 @@ export function Timeline(props: Props) {
                   snap={(time) => snapped(time, edges(cue.id))}
                   rowAt={(dy) => {
                     const target = rows[Math.min(rows.length - 1, Math.max(0, row + Math.round(dy / ROW)))];
-                    return { offset: rows.indexOf(target) - row, place: { track: target.track, lane: target.index } };
+                    return { shift: (rows.indexOf(target) - row) * ROW, place: { track: target.track, lane: target.index } };
                   }}
                   onChange={(change) => props.onChangeCue(cue.id, change)}
                 />
@@ -348,6 +373,41 @@ export function Timeline(props: Props) {
         </div>
       </div>
     </section>
+  );
+}
+
+/** L'image juste avant la coupe, sans dépasser la fin du fichier. */
+const lastFrame = (asset: Asset, endMs: number) => Math.max(0, Math.min(endMs, asset.durationMs - 100) - 100);
+const looksOf = ({ grade, effects }: Pick<Layer, "grade" | "effects">) => [grade.filter !== "none" && filterLabel[grade.filter], ...effects.map((e) => effectLabel[e.kind])];
+
+interface FootageProps {
+  asset: Asset | undefined;
+  poster: string | undefined;
+  first: string | undefined;
+  last: string | undefined;
+  width: number;
+  height: number;
+  icon?: Icon;
+  name: string;
+  /** Effets posés dessus. */
+  note: string;
+  mode?: string;
+}
+
+/** Un bloc d'images : la première et la dernière à chaque bout, son nom et ses effets en haut, son mélange en bas. */
+function Footage({ asset, poster, first, last, width, height, icon: Glyph, name, note, mode }: FootageProps) {
+  // Une image pas encore faite laisse voir celle du dessous.
+  const paint = (url: string | undefined) => ({ backgroundImage: [url, poster].filter(Boolean).map((u) => `url("${u}")`).join(", ") || undefined });
+  const wide = Math.round(height * (asset && asset.height > 0 ? Math.min(2, asset.width / asset.height) : 9 / 16));
+  const both = width >= wide * 2;
+  return (
+    <span className="footage">
+      {poster && <span className="frame" style={{ width: both ? wide : "100%", ...paint(first) }} />}
+      {poster && both && <span className="frame end" style={{ width: wide, ...paint(last) }} />}
+      {width >= 24 && <span className="footage-name">{Glyph && <Glyph size={12} aria-hidden />}<span>{name}</span></span>}
+      {width >= 24 && note && <span className="footage-note">{note}</span>}
+      {width >= 24 && mode && <span className="footage-mode">{mode}</span>}
+    </span>
   );
 }
 
@@ -511,7 +571,8 @@ function usePointerDrag(onEnd: (dx: number, dy: number) => void) {
 interface SceneBlockProps {
   placed: Placed;
   scale: number;
-  poster: string | undefined;
+  urls: MediaUrls;
+  tall: number;
   selected: boolean;
   onSelect: () => void;
   onCrossing: () => void;
@@ -520,7 +581,7 @@ interface SceneBlockProps {
   onDropItem: (type: string, id: string, after: boolean) => void;
 }
 
-function SceneBlock({ placed, scale, poster, selected, snap, onSelect, onCrossing, onTrim, onDropItem }: SceneBlockProps) {
+function SceneBlock({ placed, scale, urls, tall, selected, snap, onSelect, onCrossing, onTrim, onDropItem }: SceneBlockProps) {
   const { scene, asset, number, start } = placed;
   const [over, setOver] = useState(false);
   const trimmedEnd = (dx: number) => ({ durationMs: Math.max(SHORTEST, snap(start + scene.durationMs + dx / scale) - start) });
@@ -537,7 +598,7 @@ function SceneBlock({ placed, scale, poster, selected, snap, onSelect, onCrossin
   return (
     <div
       className={`plan ${scene.state} ${placed.asset ? "filled" : scene.narration ? "" : "vacant"} ${over ? "over" : ""}`}
-      style={{ left: (left.dx ? start + scene.durationMs - durationMs : start) * scale, width: Math.max(10, durationMs * scale - 2) }}
+      style={{ left: (left.dx ? start + scene.durationMs - durationMs : start) * scale, width: Math.max(8, durationMs * scale) }}
       onDragOver={(e) => {
         e.preventDefault();
         setOver(true);
@@ -564,8 +625,20 @@ function SceneBlock({ placed, scale, poster, selected, snap, onSelect, onCrossin
         }}
         onClick={onSelect}
       >
-        <span className="plan-image" style={poster ? { backgroundImage: `url("${poster}")` } : undefined} />
-        <span className="plan-text">{number}{scene.narration && `. ${scene.narration}`}</span>
+        {asset ? (
+          <Footage
+            asset={asset}
+            poster={urls.poster(asset.hash)}
+            first={asset.category === "video" ? urls.moment(asset.hash, scene.inMs) : undefined}
+            last={asset.category === "video" ? urls.moment(asset.hash, lastFrame(asset, scene.inMs + scene.durationMs * scene.speed)) : undefined}
+            width={durationMs * scale}
+            height={tall}
+            name={`${number}. ${scene.narration || asset.title}`}
+            note={[scene.speed !== 1 && `Vitesse ${String(scene.speed).replace(".", ",")}`, ...looksOf(scene)].filter(Boolean).join(" / ")}
+          />
+        ) : (
+          <span className="plan-text">{number}{scene.narration && `. ${scene.narration}`}</span>
+        )}
       </button>
       {crossing > 0 && <span className="plan-crossing" title={transitionLabel[scene.transition]} style={{ width: Math.min(durationMs, crossing) * scale }} />}
       {number > 1 && (
@@ -589,7 +662,7 @@ interface CueBlockProps {
   voice: Span[];
   snap: (time: number) => number;
   /** Piste visée par un déplacement vertical. */
-  rowAt: (dy: number) => { offset: number; place: { track: Track; lane: number } };
+  rowAt: (dy: number) => { shift: number; place: { track: Track; lane: number } };
   onSelect: () => void;
   onChange: (change: Patch<"cue">) => void;
 }
@@ -622,7 +695,8 @@ interface BlockProps<T extends Clip, P> {
   selected: boolean;
   tone?: string;
   snap: (time: number) => number;
-  rowAt: (dy: number) => { offset: number; place: P };
+  /** Décalage à l'écran, en pixels, et piste visée. */
+  rowAt: (dy: number) => { shift: number; place: P };
   onSelect: () => void;
   onChange: (change: Partial<Clip> & Partial<P>) => void;
   children: (shown: T, width: number) => ReactNode;
@@ -647,8 +721,8 @@ function Block<T extends Clip, P>({ item, label, title, file, scale, selected, t
     durationMs: Math.round(Math.min(item.repeat ? Infinity : file - item.inMs, Math.max(SHORTEST, snap(item.startMs + item.durationMs + dx / scale) - item.startMs))),
   });
   const body = usePointerDrag((dx, dy) => {
-    const { offset, place } = rowAt(dy);
-    const change = { ...moved(dx), ...(offset ? place : {}) } as Partial<Clip> & Partial<P>;
+    const { shift, place } = rowAt(dy);
+    const change = { ...moved(dx), ...(shift ? place : {}) } as Partial<Clip> & Partial<P>;
     if (Object.keys(change).length > 0) onChange(change);
   });
   const left = usePointerDrag((dx) => dx && onChange(trimmedStart(dx) as Partial<Clip> & Partial<P>));
@@ -656,7 +730,7 @@ function Block<T extends Clip, P>({ item, label, title, file, scale, selected, t
   const shown: T = { ...item, ...(body.dx ? moved(body.dx) : left.dx ? trimmedStart(left.dx) : right.dx ? trimmedEnd(right.dx) : {}) };
   const width = Math.max(8, shown.durationMs * scale);
   return (
-    <div className="cue-box" style={{ left: shown.startMs * scale, width, transform: body.dy ? `translateY(${rowAt(body.dy).offset * ROW}px)` : undefined, zIndex: body.dy ? 1 : undefined }}>
+    <div className="cue-box" style={{ left: shown.startMs * scale, width, transform: body.dy ? `translateY(${rowAt(body.dy).shift}px)` : undefined, zIndex: body.dy ? 1 : undefined }}>
       <button type="button" className="cue" data-tone={tone} aria-pressed={selected} aria-label={label} title={title} onClick={onSelect} {...body.handlers}>
         {children(shown, width)}
       </button>
@@ -666,7 +740,7 @@ function Block<T extends Clip, P>({ item, label, title, file, scale, selected, t
   );
 }
 
-const HEIGHT = 28;
+const HEIGHT = 32;
 
 /** Un trait tous les 3 pixels. */
 const PITCH = 3;

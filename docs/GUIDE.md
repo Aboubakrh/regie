@@ -165,6 +165,14 @@ Les effets internes de CapCut, Premiere ou After Effects (`.mogrt`, `.prproj`, `
 - **Maj + molette** avance ou recule.
 - Tire le curseur rouge, la règle ou un endroit vide pour parcourir la vidéo. Près d'un bord, la ligne de temps défile toute seule.
 
+Les pistes d'images ont toutes la même hauteur, plans compris. Chaque bloc montre sa première et sa dernière image, son nom, puis ses effets. En bas du bloc, un bandeau violet indique un mélange avec l'image du dessous. Le bloc choisi est entouré d'orange et sa piste s'éclaire.
+
+Pour voir les images en plus grand, tire vers le haut le bord de la ligne de temps.
+
+### Aligner les blocs entre eux
+
+En glissant un bloc, ses bords s'aimantent à ceux des autres pistes. Pour donner à un calque le début et la durée du plan qu'il recouvre, choisis-le, puis clique sur **Caler sur le plan** dans ses réglages. Une vidéo plus courte que le plan garde sa propre durée.
+
 ### Marquer un moment pour y revenir
 
 Place le curseur, puis appuie sur **M** ou clique sur le marque-page sous la vidéo. Tu peux aussi le faire pendant la lecture.

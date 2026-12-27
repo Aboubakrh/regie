@@ -645,6 +645,7 @@ function Workshop({ content, data, page, onPage, onRecord, asked, onShown }: Pro
             frame={frame}
             total={total}
             playback={playback}
+            placed={placed}
             onDraft={(change) => setDraft(change && { kind: "layer", id: layer.id, change })}
             onSave={(change) => commit({ kind: "layer", id: layer.id, change })}
             onArrange={arrangeLayer}

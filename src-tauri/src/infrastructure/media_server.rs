@@ -106,6 +106,10 @@ impl Context {
                 Some((self.vault.strip(hash, key), "image/png"))
             }
             "image" => Some((self.vault.preview(id, Preview::Poster), "image/jpeg")),
+            "instant" => {
+                let (hash, at) = id.split_once('.')?;
+                Some((self.studio.moment(hash, at.parse().ok()?).ok()?, "image/jpeg"))
+            }
             "bruit" => Some((self.studio.effect_file(id).ok()?, "audio/wav")),
             // Seulement ce qu'une recherche a trouvé : jamais une adresse venue de la page.
             "ligne" => typed(self.finder.preview(id).ok()?),

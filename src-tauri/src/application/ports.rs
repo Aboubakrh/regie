@@ -97,6 +97,8 @@ pub trait MediaVault: Send + Sync {
     fn treated(&self, hash: &str, key: &str) -> PathBuf;
     /// Images d'un modèle de transition, pour le jouer dans l'atelier.
     fn strip(&self, hash: &str, key: &str) -> PathBuf;
+    /// Petite image d'une vidéo à cet instant, pour la ligne de temps.
+    fn moment(&self, hash: &str, at_ms: u64) -> PathBuf;
     /// Ne garde que les derniers essais de réglage d'un fichier.
     fn trim_treated(&self, hash: &str);
 }
@@ -129,6 +131,8 @@ pub trait MediaTools: Send + Sync {
     fn available(&self) -> bool;
     fn probe(&self, path: &Path, category: Category) -> Result<MediaInfo>;
     fn poster(&self, source: &Path, at_ms: u64, target: &Path) -> Result<()>;
+    /// Toute petite image d'une version légère.
+    fn moment(&self, proxy: &Path, at_ms: u64, target: &Path) -> Result<()>;
     fn proxy(&self, source: &Path, duration_ms: u64, target: &Path, progress: OnProgress) -> Result<()>;
     /// Niveaux sonores de 0 à 255, `WAVE_RATE` par seconde.
     fn waveform(&self, source: &Path, target: &Path) -> Result<()>;

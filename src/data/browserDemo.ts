@@ -91,7 +91,7 @@ export function startDemo() {
       }
       case "restore_record": return void rows.push(trash.get(args.id!)!);
       case "media_url": return "/demo";
-      case "library": return { available: ["h1", "h2", "h3", "h4"], posters: [], proxies: [], usedBytes: 51_000_000, tools: true };
+      case "library": return { available: ["h1", "h2", "h3", "h4"], posters: ["h1", "h2", "h3"], proxies: ["h1", "h2", "h3"], usedBytes: 51_000_000, tools: true };
       case "waveform": return Array.from({ length: 725 }, (_, i) => Math.round(120 + 110 * Math.sin(i / 3) * Math.sin(i / 17)));
       case "list_jobs": return [{ id: "w", kind: "writing", contentId: "demo-0", label: "plan-04.mp4", progress: null, bytes: 31_000_000 }];
       case "list_transfers": return transfers;

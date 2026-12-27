@@ -194,6 +194,11 @@ impl MediaVault for FileVault {
         self.root.join("apercus").join(format!("{name}.png"))
     }
 
+    fn moment(&self, hash: &str, at_ms: u64) -> PathBuf {
+        let name = if is_hash(hash) { format!("{hash}.{at_ms}") } else { "invalide".into() };
+        self.root.join("apercus").join(format!("{name}.jpg"))
+    }
+
     fn trim_treated(&self, hash: &str) {
         let Ok(entries) = fs::read_dir(self.root.join("apercus")) else {
             return;

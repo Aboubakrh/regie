@@ -157,6 +157,8 @@ export function useMediaUrls() {
       voice: (name: string) => (base ? `${base}/voix/${name}` : undefined),
       strip: (name: string | undefined) => (base && name ? `${base}/modele/${name}` : undefined),
       poster: (hash: string | undefined) => (hash && posters.has(hash) ? url("image", hash) : undefined),
+      /** Image d'une vidéo à cet instant, dès que sa version légère existe. */
+      moment: (hash: string | undefined, atMs: number) => (hash && proxies.has(hash) ? url("instant", hash)?.concat(`.${Math.max(0, Math.floor(atMs / 200) * 200)}`) : undefined),
       live: (contentId: string, step: number) => (base ? `${base}/direct/${contentId}?${step}` : undefined),
       effect: (id: string) => (base ? `${base}/bruit/${id}` : undefined),
       online: (id: string) => (base ? `${base}/ligne/${id}` : undefined),

@@ -1,8 +1,9 @@
-import { PaintBrush, Trash, X } from "@phosphor-icons/react";
+import { AlignLeft, PaintBrush, Trash, X } from "@phosphor-icons/react";
 import { arrange, arrangementLabel, type Arrangement, type Size } from "../../domain/picture";
 import { entranceLabel, idleLabel, keyLabel, modeLabel, shapeLabel } from "../../domain/labels";
 import { coverTitle } from "../../domain/timeline";
 import type { Asset, Entrance, Layer, Patch, Shape } from "../../domain/types";
+import type { Placed } from "../../domain/timeline";
 import { Button, IconButton, RangeField, SecondsField, Select, Tabs, VolumeField } from "../../ui/controls";
 import { CardSettings } from "./CardSettings";
 import { pace } from "./figures";
@@ -14,6 +15,7 @@ interface Props {
   frame: Size;
   total: number;
   playback: Playback;
+  placed: Placed[];
   onDraft: (change: Patch<"layer"> | null) => void;
   onSave: (change: Patch<"layer">) => void;
   /** Place le calque et les plans qu'il recouvre. */
@@ -28,11 +30,14 @@ const percent = (v: number) => `${Math.round(v * 100)} %`;
 const only = (labels: Record<Entrance, string>, kept: (key: Entrance) => boolean) =>
   Object.fromEntries(Object.entries(labels).filter(([key]) => kept(key as Entrance))) as Record<Entrance, string>;
 
-export function LayerSettings({ layer, asset, frame, total, playback, onDraft, onSave: set, onArrange, onLook, onDelete, onClose }: Props) {
+export function LayerSettings({ layer, asset, frame, total, playback, placed, onDraft, onSave: set, onArrange, onLook, onDelete, onClose }: Props) {
   const { card } = layer;
   const name = coverTitle(layer);
   const film = asset?.category === "video";
   const longest = film && !layer.repeat ? Math.max(300, asset.durationMs - layer.inMs) : undefined;
+  /** Le plan que ce calque recouvre le plus. */
+  const shared = (p: Placed) => Math.min(p.end, layer.startMs + layer.durationMs) - Math.max(p.start, layer.startMs);
+  const under = placed.reduce<Placed | undefined>((best, p) => (shared(p) > (best ? shared(best) : 0) ? p : best), undefined);
   /** Garde les proportions du calque. */
   const sized = (w: number): Patch<"layer"> => ({ w, h: (layer.h * w) / layer.w });
   const arrivals = only(entranceLabel, (key) => (key !== "write" || card !== null) && (key !== "words" || card?.figure === "text"));
@@ -92,6 +97,7 @@ export function LayerSettings({ layer, asset, frame, total, playback, onDraft, o
       )}
       {asset?.hasAudio && <VolumeField label="Son du calque" value={layer.volume} onSave={(volume) => set({ volume })} />}
       <div className="buttons">
+        {under && <Button icon={AlignLeft} title="Même début et même fin que le plan en dessous" onClick={() => set({ startMs: under.start, durationMs: Math.min(under.end - under.start, longest ?? Infinity) })}>Caler sur le plan {under.number}</Button>}
         <Button onClick={() => set({ startMs: Math.round(playback.time) })}>Placer au curseur</Button>
         <Button icon={Trash} variant="danger" onClick={onDelete}>Supprimer</Button>
       </div>

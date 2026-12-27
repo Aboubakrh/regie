@@ -343,6 +343,29 @@ impl MediaTools for Ffmpeg {
         result
     }
 
+    fn moment(&self, proxy: &Path, at_ms: u64, target: &Path) -> Result<()> {
+        atomically(target, |out| {
+            self.quick(args![
+                "-ss",
+                seconds(at_ms),
+                "-i",
+                proxy.display(),
+                "-frames:v",
+                1,
+                "-an",
+                "-vf",
+                "scale=-2:120",
+                "-q:v",
+                5,
+                "-f",
+                "mjpeg",
+                out.display()
+            ])?;
+            // Au-delà de la fin, ffmpeg réussit sans rien écrire.
+            if fs::metadata(out).map_or(0, |m| m.len()) == 0 { Err(Error::NotFound) } else { Ok(()) }
+        })
+    }
+
     fn proxy(&self, source: &Path, duration_ms: u64, target: &Path, progress: OnProgress) -> Result<()> {
         atomically(target, |out| {
             let args = args![

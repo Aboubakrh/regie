@@ -76,6 +76,7 @@ pub struct Studio {
     importing: Mutex<()>,
     /// Deux lectures du même réglage n'en fabriquent qu'un fichier.
     treating: Mutex<()>,
+    moments: Mutex<()>,
     notify: Box<dyn Fn(Notice) + Send + Sync>,
 }
 
@@ -123,6 +124,7 @@ impl Studio {
             claimed: Mutex::default(),
             importing: Mutex::default(),
             treating: Mutex::default(),
+            moments: Mutex::default(),
             notify: Box::new(notify),
         });
         let assets = studio.live_assets()?;
@@ -475,6 +477,25 @@ impl Studio {
     }
 
     // Aperçus
+
+    /// Image d'une vidéo à un instant, faite à la première demande depuis sa version légère.
+    pub fn moment(&self, hash: &str, at_ms: u64) -> Result<PathBuf> {
+        const STEP: u64 = 200;
+        let at_ms = at_ms / STEP * STEP;
+        let target = self.vault.moment(hash, at_ms);
+        if !target.exists() {
+            // Une à la fois : un long montage en demande des dizaines d'un coup.
+            let _guard = lock(&self.moments);
+            let proxy = self.vault.preview(hash, Preview::Proxy);
+            if !proxy.exists() {
+                return Err(Error::NotFound);
+            }
+            if !target.exists() {
+                self.tools.moment(&proxy, at_ms, &target)?;
+            }
+        }
+        Ok(target)
+    }
 
     fn make_previews(&self, queue: Receiver<Asset>) {
         for asset in queue {

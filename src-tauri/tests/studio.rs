@@ -24,7 +24,11 @@ fn list(pc: &Pc, kind: Kind) -> Vec<Value> {
 fn video(pc: &Pc, name: &str, color: &str, seconds: &str) -> std::path::PathBuf {
     let source = format!("color=c={color}:s=320x240:r=30:d={seconds}");
     let tone = format!("sine=frequency=440:duration={seconds}");
-    make(pc.dir.path(), name, &["-f", "lavfi", "-i", &source, "-f", "lavfi", "-i", &tone, "-pix_fmt", "yuv420p", "-shortest"])
+    make(
+        pc.dir.path(),
+        name,
+        &["-f", "lavfi", "-i", &source, "-f", "lavfi", "-i", &tone, "-pix_fmt", "yuv420p", "-shortest"],
+    )
 }
 
 fn voice(pc: &Pc, name: &str, seconds: &str) -> std::path::PathBuf {
@@ -46,10 +50,15 @@ fn color_at(path: &std::path::Path, second: &str) -> [u8; 3] {
 #[test]
 fn du_script_a_la_video_assemblee() {
     let pc = pc("Linux");
-    let content = save(&pc, Kind::Content, None, json!({
-        "title": "Docker : la suite",
-        "script": "Ton code est bon et il marche chez toi.\nRegarde.\nVoici la vraie solution en trois étapes simples.",
-    }));
+    let content = save(
+        &pc,
+        Kind::Content,
+        None,
+        json!({
+            "title": "Docker : la suite",
+            "script": "Ton code est bon et il marche chez toi.\nRegarde.\nVoici la vraie solution en trois étapes simples.",
+        }),
+    );
     // Un fichier arrivé avant le découpage doit trouver son plan ensuite.
     pc.studio.import(Some(&content), &video(&pc, "plan-02.mp4", "lime", "1"), "plan-02.mp4").unwrap();
     assert_eq!(pc.studio.split_script(&content).unwrap(), 3);
@@ -160,7 +169,8 @@ fn le_lecteur_lit_une_plage_et_accepte_un_fichier_glisse() {
         (String::from_utf8_lossy(&out[..split]).into_owned(), out[split + 4..].to_vec())
     };
 
-    let post = format!("POST /{token}/import/{content}?nom=sc%C3%A8ne%201.mp4 HTTP/1.1\r\nContent-Length: {}", bytes.len());
+    let post =
+        format!("POST /{token}/import/{content}?nom=sc%C3%A8ne%201.mp4 HTTP/1.1\r\nContent-Length: {}", bytes.len());
     let (head, body) = ask(post, &bytes);
     assert!(head.starts_with("HTTP/1.1 200"), "{head}");
     let asset: Value = serde_json::from_slice(&body).unwrap();
@@ -199,4 +209,25 @@ fn l_assemblage_suit_les_reglages() {
         .output()
         .unwrap();
     assert_eq!(String::from_utf8_lossy(&probe.stdout).trim(), "60/1");
+}
+
+#[test]
+fn la_ligne_de_temps_montre_le_debut_et_la_fin_de_chaque_bloc() {
+    let pc = pc("Linux");
+    let content = save(&pc, Kind::Content, None, json!({"title": "Blocs"}));
+    let source = "color=red:s=320x568:d=1[a];color=blue:s=320x568:d=1[b];[a][b]concat";
+    let file = make(pc.dir.path(), "bloc.mp4", &["-f", "lavfi", "-i", source, "-pix_fmt", "yuv420p"]);
+    let asset = pc.studio.import(Some(&content), &file, "bloc.mp4").unwrap();
+    let hash = asset["hash"].as_str().unwrap();
+    wait_for("la version légère", || pc.vault.preview(hash, regie_lib::application::ports::Preview::Proxy).exists());
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+    let ask = |at: &str| agent.get(format!("{}/instant/{hash}.{at}", pc.server.base_url)).call().unwrap();
+    for (at, main) in [("0", 0), ("1700", 2)] {
+        let image = pc.dir.path().join(format!("{at}.jpg"));
+        std::fs::write(&image, ask(at).into_body().read_to_vec().unwrap()).unwrap();
+        assert!(color_at(&image, "0")[main] > 180, "à {at} ms : {:?}", color_at(&image, "0"));
+    }
+    for wrong in ["60000", "abc"] {
+        assert_eq!(ask(wrong).status().as_u16(), 404, "{wrong}");
+    }
 }

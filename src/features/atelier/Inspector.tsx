@@ -1,0 +1,148 @@
+import { ArrowsHorizontal, CopySimple, FilmStrip, Plus, Trash, X } from "@phosphor-icons/react";
+import { gateway } from "../../data/gateway";
+import { aspectLabel, fitLabel, sceneStateLabel, trackLabel } from "../../domain/labels";
+import { clock, nextStep, productionOf, type Placed } from "../../domain/timeline";
+import type { Asset, Content, Cue, Patch, SceneState } from "../../domain/types";
+import { Button, DraftArea, IconButton, SecondsField, Select, Tabs, VolumeField } from "../../ui/controls";
+import { useToast } from "../../ui/feedback";
+import { usePatch } from "../usePatch";
+import { usePlaybackValue, type Playback } from "./playback";
+
+interface Props {
+  content: Content;
+  scene: Placed | undefined;
+  cue: Cue | undefined;
+  placed: Placed[];
+  cues: Cue[];
+  assets: Asset[];
+  playback: Playback;
+  onAddAfter: () => void;
+  onDuplicate: () => void;
+  onDelete: () => void;
+  onClose: () => void;
+}
+
+export function Inspector(props: Props) {
+  const { scene, cue } = props;
+  return (
+    <aside className="inspector" aria-label="Réglages">
+      {scene ? <SceneSettings key={scene.scene.id} {...props} scene={scene} /> : cue ? <CueSettings key={cue.id} {...props} cue={cue} /> : <Overview {...props} />}
+    </aside>
+  );
+}
+
+function SceneSettings({ scene: placed, onAddAfter, onDuplicate, onDelete, onClose }: Props & { scene: Placed }) {
+  const patch = usePatch("scene");
+  const { scene, asset, number } = placed;
+  const set = (change: Patch<"scene">) => patch(scene.id, change);
+  return (
+    <>
+      <header>
+        <h2>Plan {number}</h2>
+        <IconButton label="Fermer" icon={X} onClick={onClose} />
+      </header>
+      <Tabs<SceneState> label="Avancement du plan" value={scene.state} options={sceneStateLabel} onChange={(state) => set({ state })} />
+      <DraftArea label="Ce qui est dit" value={scene.narration} onSave={(narration) => set({ narration })} />
+      <DraftArea label="Ce qu’on voit" value={scene.direction} placeholder="Action, texte à l’écran, mouvement" onSave={(direction) => set({ direction })} />
+      <div className="field">
+        <span className="legend">Fichier</span>
+        {asset ? (
+          <div className="attached">
+            <span className="ellipsis" title={asset.title}>{asset.title}</span>
+            <IconButton label="Retirer du plan" icon={X} onClick={() => set({ assetId: null, state: "doing" })} />
+          </div>
+        ) : (
+          <p className="muted">Glisse un fichier sur le plan, ou utilise son bouton « Placer ».</p>
+        )}
+      </div>
+      <div className="form-pair">
+        <SecondsField label="Durée (s)" value={scene.durationMs} min={300} onSave={(durationMs) => set({ durationMs })} />
+        {asset?.category === "video" && (
+          <SecondsField label="Commence à (s)" value={scene.inMs} max={Math.max(0, asset.durationMs - 100)} onSave={(inMs) => set({ inMs })} />
+        )}
+      </div>
+      {asset?.category === "video" && scene.inMs + scene.durationMs > asset.durationMs + 50 && (
+        <p className="notice">
+          Le fichier s’arrête avant la fin du plan : sa dernière image reste affichée.{" "}
+          <button type="button" className="link" onClick={() => set({ durationMs: Math.max(300, asset.durationMs - scene.inMs) })}>
+            Ajuster la durée
+          </button>
+        </p>
+      )}
+      {asset && <Select label="Cadrage" value={scene.fit} options={fitLabel} onChange={(fit) => set({ fit })} />}
+      {asset?.hasAudio && <VolumeField label="Son du plan" value={scene.volume} onSave={(volume) => set({ volume })} />}
+      <div className="buttons">
+        <Button icon={Plus} onClick={onAddAfter}>Plan après</Button>
+        <Button icon={CopySimple} onClick={onDuplicate}>Dupliquer</Button>
+        <Button icon={Trash} variant="danger" onClick={onDelete}>Supprimer</Button>
+      </div>
+    </>
+  );
+}
+
+function CueSettings({ cue, playback, onDelete, onClose }: Props & { cue: Cue }) {
+  const patch = usePatch("cue");
+  const set = (change: Patch<"cue">) => patch(cue.id, change);
+  return (
+    <>
+      <header>
+        <h2 className="ellipsis">{cue.title}</h2>
+        <IconButton label="Fermer" icon={X} onClick={onClose} />
+      </header>
+      <Select label="Piste" value={cue.track} options={trackLabel} onChange={(track) => set({ track })} />
+      <VolumeField label="Volume" value={cue.volume} onSave={(volume) => set({ volume })} />
+      <div className="form-pair">
+        <SecondsField label="Début (s)" value={cue.startMs} onSave={(startMs) => set({ startMs })} />
+        <SecondsField label="Durée (s)" value={cue.durationMs} min={100} onSave={(durationMs) => set({ durationMs })} />
+      </div>
+      <SecondsField label="Commence dans le fichier à (s)" value={cue.inMs} onSave={(inMs) => set({ inMs })} />
+      <div className="buttons">
+        <Button onClick={() => set({ startMs: Math.round(playback.time) })}>Placer au curseur</Button>
+        <Button icon={Trash} variant="danger" onClick={onDelete}>Supprimer</Button>
+      </div>
+    </>
+  );
+}
+
+function Overview({ content, placed, cues, assets, playback }: Props) {
+  const patch = usePatch("content");
+  const toast = useToast();
+  const production = productionOf(content, placed.map((p) => p.scene), cues, assets);
+  const current = usePlaybackValue(playback, (p) => placed.find((s) => p.time < s.end)?.number ?? placed.length);
+  const now = placed[current - 1];
+  const voiceEnd = Math.max(0, ...cues.filter((c) => c.track === "voice").map((c) => c.startMs + c.durationMs));
+  const planned = placed.at(-1)?.end ?? 0;
+  const gap = voiceEnd - planned;
+  return (
+    <>
+      <header><h2>Montage</h2></header>
+      <Select label="Format de l’image" value={content.aspect} options={aspectLabel} onChange={(aspect) => patch(content.id, { aspect })} />
+      {placed.length > 0 && (
+        <p>
+          {clock(production.covered)} d’images prêtes sur {clock(production.total)}.
+          <br />
+          {nextStep(production)}.
+        </p>
+      )}
+      {production.hasVoice && placed.length > 0 && Math.abs(gap) > 200 && (
+        <div className="notice">
+          <p>{gap > 0 ? `La voix dure ${clock(gap)} de plus que les plans.` : `Les plans durent ${clock(-gap)} de plus que la voix.`}</p>
+          <Button
+            icon={ArrowsHorizontal}
+            onClick={() => void gateway.fitToVoice(content.id).catch((e) => toast({ text: String(e), tone: "error" }))}
+          >
+            Caler les plans sur la voix
+          </Button>
+        </div>
+      )}
+      {now?.scene.narration && (
+        <div className="field">
+          <span className="legend"><FilmStrip size={15} aria-hidden /> Plan {now.number}</span>
+          <p>{now.scene.narration}</p>
+          {now.scene.direction && <p className="muted">{now.scene.direction}</p>}
+        </div>
+      )}
+      <p className="muted">Choisis un plan ou un son dans la ligne de temps pour le régler. Espace lance la lecture.</p>
+    </>
+  );
+}

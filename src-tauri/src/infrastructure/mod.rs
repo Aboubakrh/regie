@@ -1,0 +1,9 @@
+//! Adaptateurs concrets : SQLite, fichiers, ffmpeg, réseau local, chiffrement.
+pub mod discovery;
+pub mod ffmpeg;
+pub mod inbox;
+pub mod media_server;
+pub mod secure_channel;
+pub mod sqlite;
+pub mod sync_engine;
+pub mod vault;

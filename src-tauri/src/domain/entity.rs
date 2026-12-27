@@ -1,0 +1,345 @@
+//! Forme et règles de validation de chaque type d'élément.
+use chrono::{DateTime, NaiveDate, Utc};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::{Map, Value};
+
+use super::error::{Error, Result};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Content,
+    Task,
+    Routine,
+    Resource,
+    /// Plan d'une vidéo, dans l'ordre du montage.
+    Scene,
+    /// Fichier utilisé en production.
+    Asset,
+    /// Son posé sur la ligne de temps.
+    Cue,
+}
+
+impl Kind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Kind::Content => "content",
+            Kind::Task => "task",
+            Kind::Routine => "routine",
+            Kind::Resource => "resource",
+            Kind::Scene => "scene",
+            Kind::Asset => "asset",
+            Kind::Cue => "cue",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        [Kind::Content, Kind::Task, Kind::Routine, Kind::Resource, Kind::Scene, Kind::Asset, Kind::Cue]
+            .into_iter()
+            .find(|k| k.as_str() == s)
+    }
+
+    /// Complète les champs manquants et refuse les valeurs hors du modèle.
+    pub fn normalize(self, values: Map<String, Value>) -> Result<Map<String, Value>> {
+        match self {
+            Kind::Content => through::<Content>(values),
+            Kind::Task => through::<Task>(values),
+            Kind::Routine => through::<Routine>(values),
+            Kind::Resource => through::<Resource>(values),
+            Kind::Scene => through::<Scene>(values),
+            Kind::Asset => through::<Asset>(values),
+            Kind::Cue => through::<Cue>(values),
+        }
+    }
+}
+
+fn through<T: DeserializeOwned + Serialize>(values: Map<String, Value>) -> Result<Map<String, Value>> {
+    let invalid = |e: serde_json::Error| Error::Invalid(format!("Donnée invalide : {e}"));
+    let typed: T = serde_json::from_value(Value::Object(values)).map_err(invalid)?;
+    match serde_json::to_value(typed).map_err(invalid)? {
+        Value::Object(map) => Ok(map),
+        _ => unreachable!("une structure se sérialise toujours en objet"),
+    }
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Status {
+    #[default]
+    Idea,
+    Script,
+    Production,
+    Ready,
+    Published,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Platform {
+    #[default]
+    Tiktok,
+    Instagram,
+    Linkedin,
+    X,
+    Youtube,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Format {
+    #[default]
+    Video,
+    Carousel,
+    Post,
+    Thread,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Style {
+    #[default]
+    Editorial,
+    Maximalist,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Content {
+    pub title: String,
+    pub hook: String,
+    pub script: String,
+    pub caption: String,
+    pub hashtags: String,
+    pub notes: String,
+    pub status: Status,
+    pub platform: Platform,
+    pub format: Format,
+    pub style: Style,
+    pub aspect: Aspect,
+    pub scheduled_for: Option<NaiveDate>,
+    pub published_at: Option<DateTime<Utc>>,
+    /// Contenu d'origine quand celui-ci est une déclinaison.
+    pub parent_id: Option<String>,
+    pub created_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Task {
+    pub title: String,
+    pub notes: String,
+    pub area: String,
+    pub due: Option<NaiveDate>,
+    pub done: bool,
+    pub created_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RoutineTarget {
+    #[default]
+    Content,
+    Task,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Routine {
+    pub title: String,
+    pub target: RoutineTarget,
+    /// 1 = lundi, 7 = dimanche.
+    pub weekday: u32,
+    pub count: u32,
+    pub active: bool,
+    pub created_at: Option<DateTime<Utc>>,
+}
+
+impl Default for Routine {
+    fn default() -> Self {
+        Self {
+            title: String::new(),
+            target: RoutineTarget::Content,
+            weekday: 1,
+            count: 1,
+            active: true,
+            created_at: None,
+        }
+    }
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ResourceType {
+    #[default]
+    Links,
+    Guide,
+    Mediakit,
+    Offer,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ResourceState {
+    #[default]
+    Todo,
+    Draft,
+    Live,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Resource {
+    pub title: String,
+    #[serde(rename = "type")]
+    pub kind: ResourceType,
+    pub state: ResourceState,
+    pub url: String,
+    pub price: String,
+    pub notes: String,
+    pub created_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Aspect {
+    #[default]
+    Portrait,
+    Square,
+    Landscape,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SceneState {
+    #[default]
+    Todo,
+    Doing,
+    Done,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Fit {
+    #[default]
+    Cover,
+    Contain,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Scene {
+    pub title: String,
+    pub content_id: String,
+    /// Ordre dans le montage. Décimal : un plan se glisse entre deux autres
+    /// sans renuméroter le reste.
+    pub position: f64,
+    /// Ce qui est dit pendant le plan.
+    pub narration: String,
+    /// Ce qu'on voit à l'écran.
+    pub direction: String,
+    pub state: SceneState,
+    pub asset_id: Option<String>,
+    pub in_ms: u64,
+    pub duration_ms: u64,
+    pub fit: Fit,
+    /// Volume du son d'origine du plan, de 0 à 1.
+    pub volume: f64,
+    pub created_at: Option<DateTime<Utc>>,
+}
+
+impl Default for Scene {
+    fn default() -> Self {
+        Self {
+            title: String::new(),
+            content_id: String::new(),
+            position: 0.0,
+            narration: String::new(),
+            direction: String::new(),
+            state: SceneState::Todo,
+            asset_id: None,
+            in_ms: 0,
+            duration_ms: 4_000,
+            fit: Fit::Cover,
+            volume: 0.0,
+            created_at: None,
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Category {
+    Video,
+    Image,
+    Audio,
+    #[default]
+    File,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Origin {
+    #[default]
+    Import,
+    /// Vidéo assemblée par Régie.
+    Render,
+}
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Asset {
+    /// Nom du fichier. Réimporter le même nom remplace la version précédente.
+    pub title: String,
+    /// `None` : bibliothèque commune à toutes les vidéos.
+    pub content_id: Option<String>,
+    pub category: Category,
+    pub origin: Origin,
+    pub hash: String,
+    pub size: u64,
+    pub duration_ms: u64,
+    pub width: u32,
+    pub height: u32,
+    pub has_audio: bool,
+    pub version: u32,
+    pub updated_at: Option<DateTime<Utc>>,
+    pub created_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Track {
+    #[default]
+    Voice,
+    Music,
+    Sfx,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Cue {
+    pub title: String,
+    pub content_id: String,
+    pub asset_id: String,
+    pub track: Track,
+    pub start_ms: u64,
+    pub in_ms: u64,
+    pub duration_ms: u64,
+    pub volume: f64,
+    pub created_at: Option<DateTime<Utc>>,
+}
+
+impl Default for Cue {
+    fn default() -> Self {
+        Self {
+            title: String::new(),
+            content_id: String::new(),
+            asset_id: String::new(),
+            track: Track::Voice,
+            start_ms: 0,
+            in_ms: 0,
+            duration_ms: 0,
+            volume: 1.0,
+            created_at: None,
+        }
+    }
+}

@@ -1,0 +1,148 @@
+pub mod application;
+pub mod domain;
+pub mod infrastructure;
+mod interface;
+
+use std::{path::PathBuf, sync::Arc, thread, time::Duration};
+
+use application::{
+    jobs::Jobs,
+    ports::{MediaTools, MediaVault, Store},
+    studio::{Notice, Studio},
+    workspace::Workspace,
+};
+use infrastructure::{
+    ffmpeg::Ffmpeg,
+    inbox::Inbox,
+    media_server::MediaServer,
+    sqlite::SqliteStore,
+    sync_engine::{Event, SyncEngine},
+    vault::FileVault,
+};
+use interface::commands;
+use tauri::{AppHandle, Emitter, Manager};
+
+const ROUTINE_PERIOD: Duration = Duration::from_secs(15 * 60);
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(stay_in_app())
+        .setup(|app| compose(app.handle()))
+        .invoke_handler(tauri::generate_handler![
+            commands::list_records,
+            commands::save_record,
+            commands::remove_record,
+            commands::restore_record,
+            commands::sync_status,
+            commands::sync_now,
+            commands::open_pairing,
+            commands::close_pairing,
+            commands::pair_device,
+            commands::forget_device,
+            commands::rename_device,
+            commands::media_url,
+            commands::library,
+            commands::waveform,
+            commands::list_jobs,
+            commands::import_files,
+            commands::split_script,
+            commands::fit_to_voice,
+            commands::render,
+            commands::cancel_render,
+            commands::open_folder,
+        ])
+        .run(tauri::generate_context!())
+        .expect("impossible de démarrer l'application");
+}
+
+/// Un fichier lâché sur la fenêtre peut pousser le moteur web à l'ouvrir à la
+/// place de l'interface. Seules les adresses de l'application sont permises.
+fn stay_in_app() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    tauri::plugin::Builder::new("stay-in-app")
+        .on_navigation(|_, url| {
+            url.scheme() == "tauri" || matches!(url.host_str(), Some("tauri.localhost" | "localhost"))
+        })
+        .build()
+}
+
+/// Seul endroit où les couches sont reliées entre elles.
+fn compose(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    // REGIE_DATA_DIR permet de lancer deux instances de test sur un même PC.
+    let dir = match std::env::var_os("REGIE_DATA_DIR") {
+        Some(dir) => PathBuf::from(dir),
+        None => app.path().app_data_dir()?,
+    };
+    std::fs::create_dir_all(&dir)?;
+    let store: Arc<dyn Store> = Arc::new(SqliteStore::open(&dir.join("regie.db"), &computer_name())?);
+
+    let workspace = Arc::new(Workspace::new(store.clone()));
+    app.manage(workspace.clone());
+
+    let vault: Arc<dyn MediaVault> = Arc::new(FileVault::open(dir.join("medias"))?);
+    let tools: Arc<dyn MediaTools> = Arc::new(Ffmpeg::detect());
+    let handle = app.clone();
+    let jobs = Arc::new(Jobs::new(move || {
+        let _ = handle.emit("jobs-changed", ());
+    }));
+    let handle = app.clone();
+    let studio =
+        Studio::start(workspace, store.clone(), vault.clone(), tools, jobs, projects_dir(app)?, move |notice| {
+            let _ = match notice {
+                Notice::Records => {
+                    if let Some(engine) = handle.try_state::<Arc<SyncEngine>>() {
+                        engine.request_sync();
+                    }
+                    handle.emit("records-changed", ())
+                }
+                Notice::Media => handle.emit("media-changed", ()),
+                Notice::Message(text) => handle.emit("message", text),
+            };
+        })?;
+    app.manage(studio.clone());
+    app.manage(MediaServer::start(vault, studio.clone())?);
+    Inbox::start(store.clone(), studio.clone());
+
+    let handle = app.clone();
+    app.manage(SyncEngine::start(store, studio, move |event| {
+        let _ = handle.emit(
+            match event {
+                Event::Records => "records-changed",
+                Event::Status => "sync-changed",
+            },
+            (),
+        );
+    })?);
+
+    let handle = app.clone();
+    thread::spawn(move || {
+        loop {
+            let today = chrono::Local::now().date_naive();
+            if handle.state::<Arc<Workspace>>().run_routines(today).is_ok_and(|n| n > 0) {
+                let _ = handle.emit("records-changed", ());
+            }
+            thread::sleep(ROUTINE_PERIOD);
+        }
+    });
+    Ok(())
+}
+
+/// Dossiers des vidéos, faciles à retrouver dans l'explorateur de fichiers.
+fn projects_dir(app: &AppHandle) -> tauri::Result<PathBuf> {
+    if let Some(dir) = std::env::var_os("REGIE_PROJECTS_DIR") {
+        return Ok(PathBuf::from(dir));
+    }
+    let base = app.path().video_dir().or_else(|_| app.path().home_dir())?;
+    Ok(base.join("Régie"))
+}
+
+fn computer_name() -> String {
+    std::env::var("COMPUTERNAME")
+        .ok()
+        .or_else(|| std::fs::read_to_string("/etc/hostname").ok())
+        .map(|n| n.trim().to_owned())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| "Mon PC".into())
+}

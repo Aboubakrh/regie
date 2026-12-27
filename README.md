@@ -1,0 +1,78 @@
+# Régie
+
+Studio de production vidéo pour créateur de contenu : script, plans, fichiers, montage et assemblage au même endroit, avec le planning et les tâches. Les données et les vidéos restent sur tes PC et se synchronisent directement entre eux, sans cloud.
+
+## Produire une vidéo
+
+1. Écris le script dans **Texte**, puis ouvre **Atelier** et clique sur « Découper le script » : un plan par phrase, avec sa durée estimée.
+2. Clique sur « Dossier ». Tout fichier enregistré dans ce dossier par un autre logiciel rejoint l'atelier dès qu'il est complet, et un rendu en cours s'affiche pendant son écriture.
+   - `plan-03.mp4`, `scène 3.mov` ou `03_intro.png` rejoint seul le plan 3, s'il est vide.
+   - Un son dont le nom contient `voix` devient la voix, s'il n'y en a pas encore.
+   - Réenregistrer sous le même nom remplace l'ancienne version dans le montage.
+3. Lis le montage à tout moment. Les plans qui manquent affichent leur texte.
+4. « Brouillon » assemble vite, même s'il manque des plans. « Assembler la vidéo » produit le fichier final en H.264, rangé dans `Montages`.
+
+Raccourcis : Espace (lecture), flèches (image par image, une seconde avec Maj), Suppr, Ctrl + N.
+
+## Lancer
+
+Régie utilise [ffmpeg](https://ffmpeg.org) pour les miniatures et l'assemblage. Le paquet Linux l'installe, et l'installateur Windows créé par GitHub le contient.
+
+```bash
+npm install
+npm run tauri dev
+```
+
+`npm run dev` seul ouvre l'interface dans un navigateur avec des données d'exemple.
+
+## Créer les paquets
+
+- **Linux** : `npm run tauri build -- --bundles deb`
+- **Windows, sur le PC Windows** : installer Node.js, Rust et les « Outils de génération C++ » de Visual Studio, puis `npm install` et `npm run tauri build -- --bundles nsis`. ffmpeg doit alors être installé à part (`winget install Gyan.FFmpeg`)
+- **Windows, sans rien installer** : GitHub le crée à chaque envoi sur `main` : onglet Actions, « Paquets », fichier `regie-windows`
+
+## Relier deux PC
+
+1. Ouvre Régie sur les deux PC, sur le même réseau. Sous Windows, autorise l'accès aux réseaux privés.
+2. Sur le premier : Appareils, « Afficher un code ».
+3. Sur le second : Appareils, « Associer », puis saisis le code.
+
+Si le PC n'apparaît pas, utilise « Saisir une adresse ». Régie utilise le port TCP 47615, ou un autre s'il est occupé, et le port UDP 5353 pour la détection.
+
+## Architecture
+
+```
+src-tauri/src
+  domain/          règles métier pures (fusion, plans, montage, routines, validation)
+  application/     cas d'usage (espace de travail, studio) et interfaces
+  infrastructure/  SQLite, coffre de fichiers, ffmpeg, dossiers surveillés, réseau
+  interface/       commandes appelées par React
+src
+  domain/          types, dates, libellés
+  data/            seul accès à Rust, cache et mises à jour en direct
+  ui/              composants réutilisables, thème
+  features/        un dossier par écran
+```
+
+**Synchronisation.** Chaque PC a sa base SQLite complète. Chaque champ porte une horloge logique : des champs différents modifiés hors ligne sont tous conservés, et le plus récent gagne sur un même champ. L'association utilise SPAKE2 avec un code à usage unique, les échanges sont chiffrés avec Noise.
+
+**Fichiers.** Chaque fichier est rangé une seule fois, sous son empreinte SHA-256. Les textes se synchronisent d'abord, les vidéos ensuite sur une connexion séparée, avec reprise après une coupure et vérification de l'empreinte. Un fichier supprimé reste 30 jours dans une corbeille interne.
+
+**Lecture.** Un petit serveur, limité à `127.0.0.1` et protégé par un jeton, fournit les vidéos à la fenêtre. Une version légère de chaque vidéo rend la lecture fluide ; l'assemblage utilise toujours l'original.
+
+## Tests
+
+```bash
+cd src-tauri && cargo test -- --include-ignored
+```
+
+Les tests ont besoin de ffmpeg. Celui marqué `ignored` utilise le vrai réseau local.
+
+## Données
+
+- Linux : `~/.local/share/com.aboubakrh.regie/regie.db`
+- Windows : `%APPDATA%\com.aboubakrh.regie\regie.db`
+- Fichiers des vidéos : sous-dossier `medias`, au même endroit
+- Dossiers de travail : `Régie`, dans ton dossier Vidéos
+
+La base et la clé d'association n'y sont pas chiffrées : protège ta session par un mot de passe.

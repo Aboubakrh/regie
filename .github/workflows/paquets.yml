@@ -1,0 +1,33 @@
+name: Paquets
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Préparer ffmpeg, livré avec l'application
+        shell: bash
+        run: |
+          choco install ffmpeg -y --no-progress
+          source="$(find /c/ProgramData/chocolatey/lib/ffmpeg -name ffmpeg.exe | head -1 | xargs dirname)"
+          mkdir -p src-tauri/binaires
+          for outil in ffmpeg ffprobe; do
+            cp "$source/$outil.exe" "src-tauri/binaires/$outil-x86_64-pc-windows-msvc.exe"
+          done
+      - run: npm ci
+      - run: npm run build
+      - run: cargo test --manifest-path src-tauri/Cargo.toml
+      - run: npx tauri build --bundles nsis --config src-tauri/ffmpeg-inclus.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: regie-windows
+          path: src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error

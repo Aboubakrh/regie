@@ -1,0 +1,5 @@
+{
+  "bundle": {
+    "externalBin": ["binaires/ffmpeg", "binaires/ffprobe"]
+  }
+}

@@ -1,0 +1,91 @@
+/** Développement dans un navigateur : imite les commandes Rust en mémoire. Absent de l'app livrée. */
+import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+import { addDays, today } from "../domain/dates";
+import type { Kind } from "../domain/types";
+
+type Row = Record<string, unknown> & { id: string };
+
+const blank: Record<Kind, object> = {
+  content: { hook: "", script: "", caption: "", hashtags: "", notes: "", status: "idea", platform: "tiktok", format: "video", style: "editorial", aspect: "portrait", scheduledFor: null, publishedAt: null, parentId: null },
+  task: { notes: "", area: "", due: null, done: false },
+  routine: { target: "content", weekday: 1, count: 1, active: true },
+  resource: { type: "links", state: "todo", url: "", price: "", notes: "" },
+  scene: { contentId: "", position: 0, narration: "", direction: "", state: "todo", assetId: null, inMs: 0, durationMs: 4000, fit: "cover", volume: 0 },
+  asset: { contentId: null, category: "file", origin: "import", hash: "", size: 0, durationMs: 0, width: 0, height: 0, hasAudio: false, version: 1, updatedAt: null },
+  cue: { contentId: "", assetId: "", track: "voice", startMs: 0, inMs: 0, durationMs: 0, volume: 1 },
+};
+let next = 0;
+const make = (kind: Kind, values: object): Row => ({ ...blank[kind], ...values, id: `demo-${next++}`, createdAt: null }) as Row;
+
+export function startDemo() {
+  const d = (n: number) => addDays(today(), n);
+  const script = "La plupart des fichiers Docker copient tout le projet avant d’installer les dépendances. ".repeat(12);
+  const db: Record<Kind, Row[]> = {
+    content: [
+      make("content", { title: "Pourquoi ton app marche chez toi et pas ailleurs", scheduledFor: d(0), status: "production", script, hook: "Ton code est bon. C’est ton ordinateur qui te ment.", caption: "Trois causes, trois solutions.", hashtags: "#docker #dev" }),
+      make("content", { title: "Un index SQL expliqué avec un livre", scheduledFor: d(-1), status: "published", script }),
+      make("content", { title: "La méthode de Gauss", scheduledFor: d(-2), status: "ready", script }),
+      make("content", { title: "Git : annuler sans tout casser", scheduledFor: d(1), platform: "instagram", format: "carousel", status: "script" }),
+      make("content", { title: "Une API expliquée au restaurant", platform: "linkedin", format: "post" }),
+    ],
+    task: [
+      make("task", { title: "Envoyer la facture", area: "Clients", due: d(0) }),
+      make("task", { title: "Relire le chapitre 4", area: "Études", due: d(-1) }),
+      make("task", { title: "Exporter les sous-titres", area: "Vidéos", due: d(0), done: true }),
+    ],
+    routine: [make("routine", { title: "Idée de vidéo", count: 3 })],
+    resource: [make("resource", { title: "Guide Git pour débuter", type: "guide", state: "draft", price: "5 000 FCFA" })],
+    scene: [
+      "Ton code est bon. C’est ton ordinateur qui te ment.",
+      "Chez toi, tout marche. Sur le serveur, plus rien.",
+      "Première cause : la version de Node n’est pas la même.",
+      "Deuxième cause : un fichier que Git n’a jamais vu.",
+      "Troisième cause : une variable d’environnement oubliée.",
+      "Un conteneur règle les trois d’un coup.",
+    ].map((narration, i) => make("scene", { title: "Plan", contentId: "demo-0", position: i, narration, durationMs: 3500 + i * 700, ...(i < 3 ? { assetId: `file-${i}`, state: "done" } : { state: i === 3 ? "doing" : "todo" }) })),
+    asset: [
+      ...[1, 2, 3].map((n) => ({ ...make("asset", { title: `plan-0${n}.mp4`, contentId: "demo-0", category: "video", hash: `h${n}`, size: 8_400_000 * n, durationMs: 4000 }), id: `file-${n - 1}` })),
+      { ...make("asset", { title: "voix.mp3", contentId: "demo-0", category: "audio", hash: "h4", size: 640_000, durationMs: 29_000, hasAudio: true }), id: "file-3" },
+    ],
+    cue: [make("cue", { title: "voix.mp3", contentId: "demo-0", assetId: "file-3", durationMs: 29_000 })],
+  };
+  const status = {
+    device: { id: "a", name: "PC Linux" }, address: "192.168.1.20:47615", discovery: true,
+    peers: [{ id: "b", name: "PC Windows", online: true, syncedAt: new Date().toISOString(), error: null }],
+    nearby: [{ id: "c", name: "Portable" }],
+  };
+
+  const trash = new Map<string, Row>();
+
+  mockWindows("main");
+  mockIPC(async (command, payload) => {
+    // Laisse voir les skeletons.
+    await new Promise((done) => setTimeout(done, 500));
+    const args = (payload ?? {}) as { kind: Kind; id: string | null; patch: object };
+    const rows = db[args.kind];
+    switch (command) {
+      case "list_records": return [...rows];
+      case "save_record": {
+        const existing = rows.find((r) => r.id === args.id);
+        if (existing) return Object.assign(existing, args.patch);
+        const row = make(args.kind, args.patch);
+        rows.push(row);
+        return row;
+      }
+      case "remove_record": {
+        const row = rows.find((r) => r.id === args.id);
+        if (row) trash.set(row.id, row);
+        db[args.kind] = rows.filter((r) => r !== row);
+        return;
+      }
+      case "restore_record": return void rows.push(trash.get(args.id!)!);
+      case "media_url": return "/demo";
+      case "library": return { available: ["h1", "h2", "h3", "h4"], posters: [], proxies: [], usedBytes: 51_000_000, tools: true };
+      case "waveform": return Array.from({ length: 725 }, (_, i) => Math.round(120 + 110 * Math.sin(i / 3) * Math.sin(i / 17)));
+      case "list_jobs": return [{ id: "w", kind: "writing", contentId: "demo-0", label: "plan-04.mp4", progress: null, bytes: 31_000_000 }];
+      case "sync_status": return status;
+      case "open_pairing": return "482915";
+      case "pair_device": throw "Code incorrect ou expiré";
+    }
+  }, { shouldMockEvents: true });
+}

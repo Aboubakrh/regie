@@ -1,0 +1,237 @@
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ButtonHTMLAttributes,
+  type InputHTMLAttributes,
+  type ReactNode,
+  type TextareaHTMLAttributes,
+} from "react";
+import type { Icon } from "@phosphor-icons/react";
+
+interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  variant?: "primary" | "plain" | "danger";
+  icon?: Icon;
+}
+
+export function Button({ variant = "plain", icon: Glyph, children, ...rest }: ButtonProps) {
+  return (
+    <button type="button" className={`button ${variant}`} {...rest}>
+      {Glyph && <Glyph size={17} aria-hidden />}
+      {children}
+    </button>
+  );
+}
+
+interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  label: string;
+  icon: Icon;
+}
+
+export function IconButton({ label, icon: Glyph, ...rest }: IconButtonProps) {
+  return (
+    <button type="button" className="icon-button" aria-label={label} title={label} {...rest}>
+      <Glyph size={18} aria-hidden />
+    </button>
+  );
+}
+
+interface SelectProps<T extends string> {
+  label: string;
+  value: T;
+  options: Record<T, string>;
+  onChange: (value: T) => void;
+  hideLabel?: boolean;
+}
+
+export function Select<T extends string>({ label, value, options, onChange, hideLabel }: SelectProps<T>) {
+  const id = useId();
+  return (
+    <div className="field">
+      <label htmlFor={id} className={hideLabel ? "sr-only" : undefined}>
+        {label}
+      </label>
+      <select id={id} value={value} onChange={(e) => onChange(e.target.value as T)}>
+        {(Object.entries(options) as [T, string][]).map(([key, text]) => (
+          <option key={key} value={key}>
+            {text}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+type InputProps = InputHTMLAttributes<HTMLInputElement> & { label: string; hideLabel?: boolean };
+
+export function Input({ label, hideLabel, ...rest }: InputProps) {
+  const id = useId();
+  return (
+    <div className="field">
+      <label htmlFor={id} className={hideLabel ? "sr-only" : undefined}>
+        {label}
+      </label>
+      <input id={id} {...rest} />
+    </div>
+  );
+}
+
+const SAVE_DELAY = 600;
+
+/**
+ * Garde la saisie locale et l'enregistre après une courte pause, à la perte
+ * du focus et à la fermeture. Une valeur venue de l'autre PC s'affiche
+ * seulement si rien n'est en cours de frappe.
+ */
+function useDraft(value: string, onSave: (value: string) => void) {
+  const [draft, setDraft] = useState(value);
+  const pending = useRef<string | null>(null);
+  const timer = useRef<number>(undefined);
+  const save = useRef(onSave);
+  useEffect(() => {
+    save.current = onSave;
+  });
+
+  const flush = useRef(() => {
+    window.clearTimeout(timer.current);
+    if (pending.current === null) return;
+    const text = pending.current;
+    pending.current = null;
+    save.current(text);
+  }).current;
+
+  useEffect(() => {
+    if (pending.current === null) setDraft(value);
+  }, [value]);
+  useEffect(() => flush, [flush]);
+
+  const change = (text: string) => {
+    setDraft(text);
+    pending.current = text;
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(flush, SAVE_DELAY);
+  };
+  return { draft, change, flush };
+}
+
+type DraftAreaProps = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "value" | "onChange"> & {
+  label: string;
+  value: string;
+  onSave: (value: string) => void;
+  aside?: (draft: string) => ReactNode;
+  singleLine?: boolean;
+  hideLabel?: boolean;
+};
+
+export function DraftArea({ label, value, onSave, aside, singleLine, hideLabel, ...rest }: DraftAreaProps) {
+  const id = useId();
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const { draft, change, flush } = useDraft(value, onSave);
+  // La zone grandit avec le texte.
+  useEffect(() => {
+    const area = ref.current;
+    if (!area) return;
+    area.style.height = "auto";
+    area.style.height = `${area.scrollHeight + 2}px`;
+  }, [draft]);
+  return (
+    <div className="field">
+      <div className={hideLabel ? "sr-only" : "field-head"}>
+        <label htmlFor={id}>{label}</label>
+        {aside && <span className="muted">{aside(draft)}</span>}
+      </div>
+      <textarea
+        id={id}
+        ref={ref}
+        rows={1}
+        value={draft}
+        onChange={(e) => change(singleLine ? e.target.value.replace(/\n/g, " ") : e.target.value)}
+        onKeyDown={(e) => {
+          if (singleLine && e.key === "Enter") {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+        }}
+        onBlur={flush}
+        {...rest}
+      />
+    </div>
+  );
+}
+
+interface NumberFieldProps {
+  label: string;
+  /** En millisecondes, affiché en secondes. */
+  value: number;
+  min?: number;
+  max?: number;
+  onSave: (value: number) => void;
+}
+
+/** Durée saisie en secondes, enregistrée à la validation. */
+export function SecondsField({ label, value, min = 0, max = 600_000, onSave }: NumberFieldProps) {
+  const text = (value / 1000).toFixed(1).replace(".", ",");
+  const [draft, setDraft] = useState(text);
+  useEffect(() => setDraft(text), [text]);
+  const commit = () => {
+    const parsed = Math.round(Number(draft.replace(",", ".")) * 1000);
+    if (!Number.isFinite(parsed) || draft.trim() === "") return setDraft(text);
+    const next = Math.min(max, Math.max(min, parsed));
+    if (next !== value) onSave(next);
+    else setDraft(text);
+  };
+  return (
+    <Input
+      label={label}
+      inputMode="decimal"
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === "Enter" && commit()}
+    />
+  );
+}
+
+export function VolumeField({ label, value, onSave }: { label: string; value: number; onSave: (value: number) => void }) {
+  const id = useId();
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const commit = () => draft !== value && onSave(draft);
+  return (
+    <div className="field">
+      <div className="field-head">
+        <label htmlFor={id}>{label}</label>
+        <span className="muted">{Math.round(draft * 100)} %</span>
+      </div>
+      <input id={id} type="range" min={0} max={1} step={0.05} value={draft} onChange={(e) => setDraft(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit} />
+    </div>
+  );
+}
+
+interface TabsProps<T extends string> {
+  label: string;
+  value: T;
+  options: Record<T, string>;
+  onChange: (value: T) => void;
+}
+
+export function Tabs<T extends string>({ label, value, options, onChange }: TabsProps<T>) {
+  return (
+    <div className="tabs" role="group" aria-label={label}>
+      {(Object.entries(options) as [T, string][]).map(([key, text]) => (
+        <button type="button" key={key} aria-pressed={key === value} onClick={() => onChange(key)}>
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Progress({ value, label }: { value: number | null; label: string }) {
+  return (
+    <span className={`progress ${value === null ? "unknown" : ""}`} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value === null ? undefined : Math.round(value * 100)}>
+      <span style={{ width: `${(value ?? 0.3) * 100}%` }} />
+    </span>
+  );
+}

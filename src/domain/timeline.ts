@@ -1,0 +1,94 @@
+import type { Asset, Content, Cue, Scene, Track } from "./types";
+
+export interface Placed {
+  scene: Scene;
+  number: number;
+  start: number;
+  end: number;
+  asset: Asset | undefined;
+}
+
+/** Place les plans bout à bout, dans l'ordre du montage. */
+export function placeScenes(contentId: string, scenes: Scene[], assets: Asset[]): Placed[] {
+  const byId = new Map(assets.map((a) => [a.id, a]));
+  let start = 0;
+  return scenes
+    .filter((s) => s.contentId === contentId)
+    .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))
+    .map((scene, i) => {
+      const placed = { scene, number: i + 1, start, end: start + scene.durationMs, asset: scene.assetId ? byId.get(scene.assetId) : undefined };
+      start = placed.end;
+      return placed;
+    });
+}
+
+/** Position qui glisse un plan juste avant l'indice `before`. */
+export function positionBefore(placed: Placed[], before: number): number {
+  const left = placed[before - 1]?.scene.position;
+  const right = placed[before]?.scene.position;
+  if (left === undefined) return right === undefined ? 1 : right - 1;
+  return right === undefined ? left + 1 : (left + right) / 2;
+}
+
+export const isPicture = (asset: Asset | undefined) => asset?.category === "video" || asset?.category === "image";
+
+/** Comme dans l'assemblage : la vidéo attend la fin de la voix. */
+export function totalDuration(placed: Placed[], cues: Cue[]): number {
+  const voice = cues.filter((c) => c.track === "voice").map((c) => c.startMs + c.durationMs);
+  return Math.max(placed.at(-1)?.end ?? 0, ...voice);
+}
+
+export function guessTrack(name: string, cues: Cue[]): Track {
+  const lower = name.toLowerCase();
+  if (/voix|voice|narration|elevenlabs/.test(lower)) return "voice";
+  if (/musi|music|beat|instru|loop/.test(lower)) return "music";
+  if (/sfx|bruit|son|effet|clic|whoosh/.test(lower)) return "sfx";
+  return cues.some((c) => c.track === "voice") ? "sfx" : "voice";
+}
+
+export interface Production {
+  content: Content;
+  placed: Placed[];
+  cues: Cue[];
+  total: number;
+  /** Durée dont l'image existe déjà. */
+  covered: number;
+  missing: number;
+  hasVoice: boolean;
+  lastRender: Asset | undefined;
+}
+
+export function productionOf(content: Content, scenes: Scene[], allCues: Cue[], assets: Asset[]): Production {
+  const placed = placeScenes(content.id, scenes, assets);
+  const cues = allCues.filter((c) => c.contentId === content.id);
+  const filled = placed.filter((p) => isPicture(p.asset));
+  return {
+    content,
+    placed,
+    cues,
+    total: totalDuration(placed, cues),
+    covered: filled.reduce((sum, p) => sum + p.scene.durationMs, 0),
+    missing: placed.length - filled.length,
+    hasVoice: cues.some((c) => c.track === "voice"),
+    lastRender: assets.filter((a) => a.contentId === content.id && a.origin === "render").sort((a, b) => a.id.localeCompare(b.id)).at(-1),
+  };
+}
+
+/** Ce qu'il reste à faire, en une phrase. */
+export function nextStep({ placed, missing, hasVoice, lastRender }: Production): string {
+  if (placed.length === 0) return "À découper en plans";
+  const plans = missing > 0 && (missing === 1 ? "1 plan" : `${missing} plans`);
+  const needs = [plans, !hasVoice && "la voix"].filter(Boolean).join(" et ");
+  if (needs) return `Il manque ${needs}`;
+  return lastRender && !lastRender.title.includes("brouillon") ? "Vidéo assemblée" : "Prêt à assembler";
+}
+
+export function clock(ms: number): string {
+  const seconds = Math.floor(ms / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+export function fileSize(bytes: number): string {
+  const [value, unit] = bytes >= 1e9 ? [bytes / 1e9, "Go"] : bytes >= 1e6 ? [bytes / 1e6, "Mo"] : [bytes / 1e3, "Ko"];
+  return `${value.toLocaleString("fr-FR", { maximumFractionDigits: value < 10 ? 1 : 0 })} ${unit}`;
+}

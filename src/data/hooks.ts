@@ -1,0 +1,99 @@
+import { useEffect, useMemo } from "react";
+import { QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { EntityMap, Job, Kind, Patch } from "../domain/types";
+import { gateway } from "./gateway";
+
+export const queryClient = new QueryClient({
+  // Les données sont locales : Rust prévient quand elles changent.
+  defaultOptions: { queries: { staleTime: Infinity, retry: false, networkMode: "always" }, mutations: { networkMode: "always" } },
+});
+
+const recordsKey = (kind: Kind) => ["records", kind] as const;
+const syncKey = ["sync"] as const;
+const libraryKey = ["library"] as const;
+const jobsKey = ["jobs"] as const;
+
+export function useRecords<K extends Kind>(kind: K) {
+  return useQuery({ queryKey: recordsKey(kind), queryFn: () => gateway.list(kind) });
+}
+
+/** Enregistre avec affichage immédiat, puis retour arrière en cas d'erreur. */
+export function useSave<K extends Kind>(kind: K) {
+  const client = useQueryClient();
+  const key = recordsKey(kind);
+  return useMutation({
+    mutationFn: ({ id, patch }: { id: string | null; patch: Patch<K> }) => gateway.save(kind, id, patch),
+    onMutate: async ({ id, patch }) => {
+      await client.cancelQueries({ queryKey: key });
+      const previous = client.getQueryData<EntityMap[K][]>(key);
+      if (id) {
+        client.setQueryData<EntityMap[K][]>(key, (all) => all?.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+      }
+      return previous;
+    },
+    onError: (_error, _input, previous) => client.setQueryData(key, previous),
+    // Une routine peut créer des contenus ou des tâches.
+    onSettled: () => client.invalidateQueries({ queryKey: kind === "routine" ? ["records"] : key }),
+  });
+}
+
+export function useRemove(kind: Kind) {
+  const client = useQueryClient();
+  const refresh = () => client.invalidateQueries({ queryKey: recordsKey(kind) });
+  const remove = useMutation({ mutationFn: (id: string) => gateway.remove(kind, id), onSettled: refresh });
+  const restore = useMutation({ mutationFn: (id: string) => gateway.restore(kind, id), onSettled: refresh });
+  return { remove, restore };
+}
+
+export function useSyncStatus() {
+  return useQuery({ queryKey: syncKey, queryFn: gateway.syncStatus });
+}
+
+export const useLibrary = () => useQuery({ queryKey: libraryKey, queryFn: gateway.library });
+export const useJobs = () => useQuery({ queryKey: jobsKey, queryFn: gateway.jobs }).data ?? NO_JOBS;
+const NO_JOBS: Job[] = [];
+
+export function useWaveform(hash: string | undefined) {
+  return useQuery({ queryKey: ["waveform", hash], queryFn: () => gateway.waveform(hash!), enabled: hash !== undefined }).data;
+}
+
+/** Adresses des fichiers servis par ce PC, ou `undefined` si le fichier n'y est pas encore. */
+export function useMediaUrls() {
+  const base = useQuery({ queryKey: ["media-url"], queryFn: gateway.mediaUrl }).data;
+  const { data: library } = useLibrary();
+  return useMemo(() => {
+    const available = new Set(library?.available);
+    const proxies = new Set(library?.proxies);
+    const posters = new Set(library?.posters);
+    const url = (kind: string, hash: string | undefined) =>
+      base && hash && available.has(hash) ? `${base}/${kind}/${hash}` : undefined;
+    return {
+      has: (hash: string) => available.has(hash),
+      /** L'adresse change quand la version légère est prête, pour que le lecteur la prenne. */
+      film: (hash: string | undefined) => url("film", hash)?.concat(proxies.has(hash!) ? "?leger" : ""),
+      file: (hash: string | undefined) => url("fichier", hash),
+      poster: (hash: string | undefined) => (hash && posters.has(hash) ? url("image", hash) : undefined),
+      live: (contentId: string, step: number) => (base ? `${base}/direct/${contentId}?${step}` : undefined),
+      upload: (contentId: string, name: string) => `${base}/import/${contentId}?nom=${encodeURIComponent(name)}`,
+    };
+  }, [base, library]);
+}
+export type MediaUrls = ReturnType<typeof useMediaUrls>;
+
+/** À monter une seule fois : relie les événements de Rust au cache. */
+export function useLiveUpdates(onMessage: (text: string) => void) {
+  const client = useQueryClient();
+  useEffect(() => {
+    const stops = [
+      gateway.onRecordsChanged(() => void client.invalidateQueries({ queryKey: ["records"] })),
+      gateway.onMediaChanged(() => {
+        void client.invalidateQueries({ queryKey: libraryKey });
+        void client.invalidateQueries({ queryKey: ["waveform"] });
+      }),
+      gateway.onJobsChanged(() => void client.invalidateQueries({ queryKey: jobsKey })),
+      gateway.onMessage(onMessage),
+      gateway.onSyncChanged(() => void client.invalidateQueries({ queryKey: syncKey })),
+    ];
+    return () => stops.forEach((stop) => void stop.then((off) => off()));
+  }, [client, onMessage]);
+}

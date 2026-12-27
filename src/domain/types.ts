@@ -1,0 +1,143 @@
+export type Status = "idea" | "script" | "production" | "ready" | "published";
+export type Platform = "tiktok" | "instagram" | "linkedin" | "x" | "youtube";
+export type Format = "video" | "carousel" | "post" | "thread";
+export type Style = "editorial" | "maximalist";
+export type Aspect = "portrait" | "square" | "landscape";
+
+interface Entity {
+  id: string;
+  title: string;
+  createdAt: string | null;
+}
+
+export interface Content extends Entity {
+  hook: string;
+  script: string;
+  caption: string;
+  hashtags: string;
+  notes: string;
+  status: Status;
+  platform: Platform;
+  format: Format;
+  style: Style;
+  aspect: Aspect;
+  /** Date locale AAAA-MM-JJ. */
+  scheduledFor: string | null;
+  publishedAt: string | null;
+  parentId: string | null;
+}
+
+export interface Task extends Entity {
+  notes: string;
+  area: string;
+  due: string | null;
+  done: boolean;
+}
+
+export interface Routine extends Entity {
+  target: "content" | "task";
+  /** 1 = lundi, 7 = dimanche. */
+  weekday: number;
+  count: number;
+  active: boolean;
+}
+
+export interface Resource extends Entity {
+  type: "links" | "guide" | "mediakit" | "offer";
+  state: "todo" | "draft" | "live";
+  url: string;
+  price: string;
+  notes: string;
+}
+
+export type SceneState = "todo" | "doing" | "done";
+export type Fit = "cover" | "contain";
+
+export interface Scene extends Entity {
+  contentId: string;
+  position: number;
+  narration: string;
+  direction: string;
+  state: SceneState;
+  assetId: string | null;
+  inMs: number;
+  durationMs: number;
+  fit: Fit;
+  volume: number;
+}
+
+export interface Asset extends Entity {
+  contentId: string | null;
+  category: "video" | "image" | "audio" | "file";
+  origin: "import" | "render";
+  hash: string;
+  size: number;
+  durationMs: number;
+  width: number;
+  height: number;
+  hasAudio: boolean;
+  version: number;
+  updatedAt: string | null;
+}
+
+export type Track = "voice" | "music" | "sfx";
+
+export interface Cue extends Entity {
+  contentId: string;
+  assetId: string;
+  track: Track;
+  startMs: number;
+  inMs: number;
+  durationMs: number;
+  volume: number;
+}
+
+export interface EntityMap {
+  content: Content;
+  task: Task;
+  routine: Routine;
+  resource: Resource;
+  scene: Scene;
+  asset: Asset;
+  cue: Cue;
+}
+
+export type Kind = keyof EntityMap;
+export type Patch<K extends Kind> = Partial<Omit<EntityMap[K], "id" | "createdAt">>;
+
+export interface Device {
+  id: string;
+  name: string;
+}
+
+export interface PeerStatus extends Device {
+  online: boolean;
+  syncedAt: string | null;
+  error: string | null;
+}
+
+export interface SyncStatus {
+  device: Device;
+  address: string | null;
+  discovery: boolean;
+  peers: PeerStatus[];
+  nearby: Device[];
+}
+
+/** Fichiers présents sur ce PC. */
+export interface Library {
+  available: string[];
+  posters: string[];
+  proxies: string[];
+  usedBytes: number;
+  tools: boolean;
+}
+
+export interface Job {
+  id: string;
+  kind: "writing" | "import" | "preview" | "render" | "receive";
+  contentId: string | null;
+  label: string;
+  progress: number | null;
+  bytes: number | null;
+}

@@ -1,0 +1,140 @@
+use std::{
+    fs::File,
+    path::{Path, PathBuf},
+    sync::atomic::AtomicBool,
+};
+
+use serde::{Deserialize, Serialize};
+
+use crate::domain::{
+    clock::Clock,
+    entity::{Category, Kind},
+    error::Result,
+    montage::Montage,
+    peer::{Device, Peer},
+    record::Record,
+};
+
+/// Modifications à transmettre et position atteinte dans le journal.
+pub struct Changes {
+    pub records: Vec<Record>,
+    pub head: i64,
+}
+
+pub trait RecordStore: Send + Sync {
+    fn list(&self, kind: Kind) -> Result<Vec<Record>>;
+    fn get(&self, kind: Kind, id: &str) -> Result<Option<Record>>;
+    fn latest_clock(&self) -> Result<Option<Clock>>;
+    /// Fusionne en une transaction et renvoie le nombre d'éléments modifiés.
+    fn merge(&self, records: Vec<Record>) -> Result<usize>;
+    fn changes_since(&self, cursor: i64) -> Result<Changes>;
+}
+
+pub trait PeerStore: Send + Sync {
+    fn device(&self) -> Result<Device>;
+    fn rename_device(&self, name: &str) -> Result<()>;
+    fn peers(&self) -> Result<Vec<Peer>>;
+    fn save_peer(&self, peer: &Peer) -> Result<()>;
+    fn mark_synced(&self, id: &str, cursor: i64, address: Option<&str>) -> Result<()>;
+    fn remove_peer(&self, id: &str) -> Result<()>;
+}
+
+/// Empreinte d'un fichier déjà traité dans un dossier surveillé.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FileStamp {
+    pub size: u64,
+    pub modified_ms: i64,
+}
+
+/// État propre à ce PC, jamais synchronisé.
+pub trait LocalStore: Send + Sync {
+    fn folders(&self) -> Result<Vec<(String, PathBuf)>>;
+    fn set_folder(&self, content_id: &str, path: &Path) -> Result<()>;
+    fn stamp(&self, path: &Path) -> Result<Option<FileStamp>>;
+    fn set_stamp(&self, path: &Path, stamp: FileStamp) -> Result<()>;
+}
+
+pub trait Store: RecordStore + PeerStore + LocalStore {}
+impl<T: RecordStore + PeerStore + LocalStore> Store for T {}
+
+/// Coffre de fichiers rangés par empreinte SHA-256.
+pub trait MediaVault: Send + Sync {
+    fn store(&self, source: &Path) -> Result<Stored>;
+    fn path(&self, hash: &str) -> Option<PathBuf>;
+    fn hashes(&self) -> Result<Vec<String>>;
+    fn used_bytes(&self) -> u64;
+    /// Met à la corbeille ce qui n'est plus utilisé, puis la vide après un délai.
+    fn sweep(&self, in_use: &[String]) -> Result<()>;
+    /// Fichier temporaire à l'intérieur du coffre.
+    fn temporary(&self, name: &str) -> PathBuf;
+
+    /// Taille déjà reçue d'un fichier incomplet.
+    fn partial_size(&self, hash: &str) -> u64;
+    fn open_partial(&self, hash: &str) -> Result<File>;
+    /// Vérifie l'empreinte avant d'accepter le fichier reçu.
+    fn accept_partial(&self, hash: &str) -> Result<()>;
+
+    fn preview(&self, hash: &str, preview: Preview) -> PathBuf;
+}
+
+pub struct Stored {
+    pub hash: String,
+    pub size: u64,
+}
+
+/// Fichiers dérivés, recréés au besoin.
+#[derive(Clone, Copy)]
+pub enum Preview {
+    Poster,
+    /// Vidéo légère, fluide à lire et à parcourir.
+    Proxy,
+    Waveform,
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct MediaInfo {
+    pub duration_ms: u64,
+    pub width: u32,
+    pub height: u32,
+    pub has_audio: bool,
+}
+
+pub type OnProgress<'a> = &'a (dyn Fn(f64) + Sync);
+
+pub trait MediaTools: Send + Sync {
+    fn available(&self) -> bool;
+    fn probe(&self, path: &Path, category: Category) -> Result<MediaInfo>;
+    fn poster(&self, source: &Path, at_ms: u64, target: &Path) -> Result<()>;
+    fn proxy(&self, source: &Path, duration_ms: u64, target: &Path, progress: OnProgress) -> Result<()>;
+    /// Niveaux sonores de 0 à 255, `WAVE_RATE` par seconde.
+    fn waveform(&self, source: &Path, target: &Path) -> Result<()>;
+    /// `live` reçoit l'image en cours d'assemblage.
+    fn render(
+        &self,
+        montage: &Montage,
+        target: &Path,
+        live: &Path,
+        cancel: &AtomicBool,
+        progress: OnProgress,
+    ) -> Result<()>;
+}
+
+pub const WAVE_RATE: usize = 25;
+
+/// Fichier attendu, et octets déjà reçus.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Need {
+    pub hash: String,
+    pub offset: u64,
+}
+
+/// Ce que la synchronisation demande au studio pour échanger des fichiers.
+pub trait MediaExchange: Send + Sync {
+    /// Réserve les fichiers manquants, pour ne pas les recevoir deux fois.
+    fn claim_missing(&self) -> Vec<Need>;
+    fn release(&self, needs: &[Need]);
+    fn open(&self, hash: &str) -> Option<File>;
+    fn open_partial(&self, hash: &str) -> Result<File>;
+    fn received(&self, hash: &str, progress: f64);
+    fn complete(&self, hash: &str) -> Result<()>;
+}

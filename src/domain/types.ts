@@ -10,6 +10,9 @@ interface Entity {
   createdAt: string | null;
 }
 
+export type CaptionStyle = "none" | "plate" | "outline";
+export type CaptionPlace = "bottom" | "middle" | "top";
+
 export interface Content extends Entity {
   hook: string;
   script: string;
@@ -21,6 +24,8 @@ export interface Content extends Entity {
   format: Format;
   style: Style;
   aspect: Aspect;
+  captionStyle: CaptionStyle;
+  captionPlace: CaptionPlace;
   /** Date locale AAAA-MM-JJ. */
   scheduledFor: string | null;
   publishedAt: string | null;
@@ -66,6 +71,12 @@ export interface Scene extends Entity {
   volume: number;
 }
 
+export interface Caption {
+  startMs: number;
+  endMs: number;
+  text: string;
+}
+
 export interface Asset extends Entity {
   contentId: string | null;
   category: "video" | "image" | "audio" | "file";
@@ -77,6 +88,8 @@ export interface Asset extends Entity {
   height: number;
   hasAudio: boolean;
   version: number;
+  /** Ce qui est dit dans le fichier, en temps du fichier. */
+  captions: Caption[];
   updatedAt: string | null;
 }
 
@@ -122,6 +135,27 @@ export interface Recipe {
   seconds: number;
   energy: number;
   seed: number;
+}
+
+export type PhoneLink = { state: "searching" | "absent" | "unauthorized" | "forbidden" | "notool" } | { state: "ready"; serial: string; name: string };
+
+export interface FilmingState {
+  phone: PhoneLink;
+  copying: number | null;
+  taken: { sceneId: string; assetId: string; title: string } | null;
+  error: string | null;
+}
+
+export interface SpeechStatus {
+  installed: boolean;
+  installing: boolean;
+  size: number;
+}
+
+/** `former` : le script avant l'ajout, pour annuler. */
+export interface Dictation {
+  text: string;
+  former: string;
 }
 
 export interface VoiceLevel {
@@ -178,7 +212,7 @@ export interface Library {
 
 export interface Job {
   id: string;
-  kind: "writing" | "import" | "preview" | "render" | "receive";
+  kind: "writing" | "import" | "preview" | "render" | "receive" | "model" | "transcribe";
   contentId: string | null;
   label: string;
   progress: number | null;
@@ -216,6 +250,9 @@ export interface Settings {
   wordsPerMinute: number;
   fps: number;
   quality: Quality;
+  /** Vide : toutes les langues. */
+  speechLanguages: string[];
+  vocabulary: string;
   /** Dossiers réellement utilisés, en lecture seule. */
   receivedPath: string;
   projectsPath: string;

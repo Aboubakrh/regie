@@ -40,7 +40,7 @@ export function totalDuration(placed: Placed[], cues: Cue[]): number {
 
 export function guessTrack(name: string, cues: Cue[]): Track {
   const lower = name.toLowerCase();
-  if (/voix|voice|narration|elevenlabs/.test(lower)) return "voice";
+  if (/voix|voice|narration|elevenlabs|dictée|vocal|ptt/.test(lower)) return "voice";
   if (/musi|music|beat|instru|loop|techno|house|lo-?fi|trap/.test(lower)) return "music";
   if (/sfx|bruit|son|effet|clic|whoosh/.test(lower)) return "sfx";
   return cues.some((c) => c.track === "voice") ? "sfx" : "voice";

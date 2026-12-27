@@ -16,6 +16,10 @@ Le mode d'emploi complet est dans le [guide d'utilisation](docs/GUIDE.md), aussi
 
 Le script se lit aussi en plein écran, comme un livre ou un prompteur, et la voix s'enregistre au micro pendant qu'il défile. La voix peut être traitée sans toucher à l'original, et Régie compose elle-même des musiques libres d'usage (techno, house, afro, trap, lo-fi, ambiance).
 
+Un téléphone Android branché en USB filme les plans : son image s'affiche dans Régie, et chaque prise se place sur le plan choisi, sans rien installer sur le téléphone.
+
+On peut dicter le script au lieu de l'écrire, en plusieurs langues, et créer les sous-titres d'une voix. La transcription utilise [Whisper](https://github.com/ggml-org/whisper.cpp) sur le PC, sans envoyer le son ailleurs. Son modèle (574 Mo) se télécharge depuis l'application, une seule fois.
+
 Raccourcis : Espace (lecture), flèches (image par image, une seconde avec Maj), S (couper au curseur), Suppr, Ctrl + N.
 
 ## Lancer
@@ -32,7 +36,7 @@ npm run tauri dev
 ## Créer les paquets
 
 - **Linux** : `npm run tauri build -- --bundles deb`
-- **Windows, sur le PC Windows** : installer Node.js, Rust et les « Outils de génération C++ » de Visual Studio, puis `npm install` et `npm run tauri build -- --bundles nsis`. ffmpeg doit alors être installé à part (`winget install Gyan.FFmpeg`)
+- **Windows, sur le PC Windows** : installer Node.js, Rust et les « Outils de génération C++ » de Visual Studio, puis `npm install` et `npm run tauri build -- --bundles nsis`. Il faut aussi CMake et LLVM pour la transcription, et installer à part ffmpeg (`winget install Gyan.FFmpeg`) et adb (`winget install Google.PlatformTools`)
 - **Windows, sans rien installer** : GitHub le crée à chaque envoi sur `main` : onglet Actions, « Paquets », fichier `regie-windows`
 
 ## Relier deux PC
@@ -78,7 +82,7 @@ src
 cd src-tauri && cargo test -- --include-ignored
 ```
 
-Les tests ont besoin de ffmpeg. Celui marqué `ignored` utilise le vrai réseau local.
+Les tests ont besoin de ffmpeg. Ceux marqués `ignored` utilisent le vrai réseau local ou le modèle de transcription.
 
 ## Données
 

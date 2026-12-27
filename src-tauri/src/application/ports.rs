@@ -14,6 +14,7 @@ use crate::domain::{
     peer::{Device, Peer},
     record::Record,
     transfer::{Entry, Transfer},
+    transcript::Word,
     voice::{Span, Treatment},
 };
 
@@ -125,6 +126,8 @@ pub trait MediaTools: Send + Sync {
     fn proxy(&self, source: &Path, duration_ms: u64, target: &Path, progress: OnProgress) -> Result<()>;
     /// Niveaux sonores de 0 à 255, `WAVE_RATE` par seconde.
     fn waveform(&self, source: &Path, target: &Path) -> Result<()>;
+    /// Son en mono, de -1 à 1.
+    fn samples(&self, source: &Path, rate: usize) -> Result<Vec<f32>>;
     fn treat(&self, source: &Path, treatment: &Treatment, target: &Path) -> Result<()>;
     /// Ne garde que ces passages, mis bout à bout.
     fn keep(&self, source: &Path, spans: &[Span], target: &Path) -> Result<()>;
@@ -155,6 +158,60 @@ pub trait Microphone: Send + Sync {
     fn inputs(&self) -> Result<Vec<Input>>;
     /// Transmet le son en mono jusqu'à ce que `stop` passe à vrai.
     fn listen(&self, input: &str, stop: &Arc<AtomicBool>, heard: OnSamples) -> Result<()>;
+}
+
+/// Ce que Régie sait du téléphone branché.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "state", rename_all = "lowercase")]
+pub enum PhoneLink {
+    Searching,
+    Absent,
+    /// Le téléphone attend que l'on accepte ce PC.
+    Unauthorized,
+    /// Linux refuse l'accès USB.
+    Forbidden,
+    NoTool,
+    Ready { serial: String, name: String },
+}
+
+/// Vidéo enregistrée par l'appareil photo du téléphone.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Clip {
+    pub name: String,
+    pub size: u64,
+}
+
+pub trait Phone: Send + Sync {
+    fn link(&self) -> PhoneLink;
+    fn open_camera(&self, serial: &str) -> Result<()>;
+    /// Lance ou arrête l'enregistrement, comme le bouton du téléphone.
+    fn shutter(&self, serial: &str) -> Result<()>;
+    fn tap(&self, serial: &str, x: f64, y: f64, landscape: bool) -> Result<()>;
+    fn clips(&self, serial: &str) -> Result<Vec<Clip>>;
+    fn copy(&self, serial: &str, clip: &Clip, target: &Path, cancel: &AtomicBool, progress: OnProgress) -> Result<()>;
+    /// Transmet l'écran du téléphone en images JPEG, jusqu'à la fin de la diffusion.
+    fn watch(&self, serial: &str, ended: &AtomicBool, seen: &mut dyn FnMut(Vec<u8>)) -> Result<()>;
+    fn release(&self);
+}
+
+pub trait Transcriber: Send + Sync {
+    /// Écoute chaque passage. Sans langue imposée, choisit parmi `languages`, ou parmi toutes.
+    #[allow(clippy::too_many_arguments)]
+    fn transcribe(
+        &self,
+        model: &Path,
+        samples: &[f32],
+        passages: &[Span],
+        languages: &[String],
+        hint: &str,
+        cancel: &Arc<AtomicBool>,
+        progress: OnProgress,
+    ) -> Result<Vec<Word>>;
+}
+
+pub trait ModelSource: Send + Sync {
+    fn size(&self) -> u64;
+    fn fetch(&self, target: &Path, cancel: &AtomicBool, progress: OnProgress) -> Result<()>;
 }
 
 /// Fichier attendu, et octets déjà reçus.

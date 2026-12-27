@@ -1,4 +1,4 @@
-import type { Aspect, Content, Fit, Format, Job, Platform, Resource, SceneState, Section, Status, Style, Track } from "./types";
+import type { CaptionPlace, CaptionStyle, Aspect, Content, Fit, Format, Job, Platform, Resource, SceneState, Section, Status, Style, Track } from "./types";
 
 export const STATUSES: Status[] = ["idea", "script", "production", "ready", "published"];
 export const statusLabel: Record<Status, string> = {
@@ -37,6 +37,8 @@ export const resourceStateLabel: Record<Resource["state"], string> = {
 export const aspectLabel: Record<Aspect, string> = { portrait: "Vertical 9:16", square: "Carré 1:1", landscape: "Horizontal 16:9" };
 export const aspectRatio: Record<Aspect, number> = { portrait: 9 / 16, square: 1, landscape: 16 / 9 };
 export const sceneStateLabel: Record<SceneState, string> = { todo: "À faire", doing: "En cours", done: "Fait" };
+export const captionStyleLabel: Record<CaptionStyle, string> = { none: "Masqués", plate: "Sur une plaque", outline: "Blancs cernés" };
+export const captionPlaceLabel: Record<CaptionPlace, string> = { bottom: "En bas", middle: "Au milieu", top: "En haut" };
 export const fitLabel: Record<Fit, string> = { cover: "Remplir le cadre", contain: "Image entière" };
 export const trackLabel: Record<Track, string> = { voice: "Voix", music: "Musique", sfx: "Bruitages" };
 export const jobLabel: Record<Job["kind"], string> = {
@@ -45,6 +47,8 @@ export const jobLabel: Record<Job["kind"], string> = {
   preview: "Préparation de l’aperçu",
   render: "Assemblage",
   receive: "Réception de l’autre PC",
+  model: "Téléchargement",
+  transcribe: "Transcription",
 };
 
 /** Déclinaisons proposées pour recycler un contenu. */

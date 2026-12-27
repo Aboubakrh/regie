@@ -10,6 +10,7 @@ use std::{
 
 use serde_json::Value;
 
+use super::subtitles::{self, Subtitles};
 use crate::{
     application::ports::{MediaInfo, MediaTools, OnProgress, WAVE_RATE},
     domain::{
@@ -76,7 +77,20 @@ impl Ffmpeg {
 
     /// Lance ffmpeg et suit sa progression jusqu'à la fin.
     fn run(&self, args: Vec<String>, total_ms: u64, cancel: &AtomicBool, progress: OnProgress) -> Result<()> {
+        self.run_in(&std::env::temp_dir(), args, total_ms, cancel, progress)
+    }
+
+    /// `folder` contient les fichiers cités par leur seul nom.
+    fn run_in(
+        &self,
+        folder: &Path,
+        args: Vec<String>,
+        total_ms: u64,
+        cancel: &AtomicBool,
+        progress: OnProgress,
+    ) -> Result<()> {
         let mut child = command(self.ffmpeg.as_deref().ok_or(Error::NoTools)?)
+            .current_dir(folder)
             .args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-progress", "pipe:1", "-nostats"])
             .args(args)
             .stdout(Stdio::piped())
@@ -108,6 +122,20 @@ impl Ffmpeg {
             return Err(failed(errors.lines().last().unwrap_or("ffmpeg a échoué")));
         }
         Ok(())
+    }
+
+    /// Son en mono, seize bits.
+    fn listen(&self, source: &Path, rate: usize) -> Result<Vec<i16>> {
+        let output = command(self.ffmpeg.as_deref().ok_or(Error::NoTools)?)
+            .args(["-v", "error", "-nostdin", "-i"])
+            .arg(source)
+            .args(["-map", "0:a:0", "-ac", "1", "-ar", &rate.to_string(), "-f", "s16le", "pipe:1"])
+            .output()
+            .map_err(failed)?;
+        if !output.status.success() {
+            return Err(failed("son illisible"));
+        }
+        Ok(output.stdout.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect())
     }
 
     fn quick(&self, args: Vec<String>) -> Result<()> {
@@ -179,21 +207,15 @@ impl MediaTools for Ffmpeg {
         })
     }
 
+    fn samples(&self, source: &Path, rate: usize) -> Result<Vec<f32>> {
+        Ok(self.listen(source, rate)?.iter().map(|s| f32::from(*s) / 32_768.0).collect())
+    }
+
     fn waveform(&self, source: &Path, target: &Path) -> Result<()> {
-        let output = command(self.ffmpeg.as_deref().ok_or(Error::NoTools)?)
-            .args(["-v", "error", "-nostdin", "-i"])
-            .arg(source)
-            .args(["-map", "0:a:0", "-ac", "1", "-ar", &SAMPLE_RATE.to_string(), "-f", "s16le", "pipe:1"])
-            .output()
-            .map_err(failed)?;
-        if !output.status.success() {
-            return Err(failed("son illisible"));
-        }
-        let samples: Vec<u16> =
-            output.stdout.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]).unsigned_abs()).collect();
+        let samples = self.listen(source, SAMPLE_RATE)?;
         let peaks: Vec<u8> = samples
             .chunks(SAMPLE_RATE / WAVE_RATE)
-            .map(|c| (c.iter().max().copied().unwrap_or(0) >> 7).min(255) as u8)
+            .map(|c| (c.iter().map(|s| s.unsigned_abs()).max().unwrap_or(0) >> 7).min(255) as u8)
             .collect();
         atomically(target, |out| fs::write(out, peaks).map_err(failed))
     }
@@ -211,7 +233,8 @@ impl MediaTools for Ffmpeg {
             fs::write(path, s.envelope.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>()).map_err(failed)
         });
         let result = written.and_then(|()| {
-            self.run(render_args(montage, target, live, &envelopes), montage.total_ms(), cancel, progress)
+            let folder = Subtitles::write(montage, &target.with_extension("sous-titres"))?;
+            self.run_in(folder.path(), render_args(montage, target, live, &envelopes), montage.total_ms(), cancel, progress)
         });
         for path in &envelopes {
             let _ = fs::remove_file(path);
@@ -350,9 +373,10 @@ fn render_args(montage: &Montage, target: &Path, live: &Path, envelopes: &[PathB
     }
 
     let joined: String = (0..offset).map(|i| format!("[v{i}]")).collect();
+    let written = if montage.captions.is_empty() { String::new() } else { format!(",{}", subtitles::FILTER) };
     let extra = seconds(total - montage.clips_ms());
     graph.push(format!(
-        "{joined}concat=n={offset}:v=1:a=0,tpad=stop_mode=clone:stop_duration={extra},split[film][vue]"
+        "{joined}concat=n={offset}:v=1:a=0,tpad=stop_mode=clone:stop_duration={extra}{written},split[film][vue]"
     ));
     graph.push("[vue]fps=2,scale=360:-2[apercu]".into());
     let end = seconds(total);

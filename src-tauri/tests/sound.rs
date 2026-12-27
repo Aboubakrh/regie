@@ -164,7 +164,7 @@ fn enregistre_la_voix_et_garde_la_prise_si_la_fenetre_se_ferme() {
     });
     let recorded = || levels.lock().unwrap().last().map_or(0, |l| l.recorded_ms);
     assert!(recordings.record().is_err(), "le micro doit être ouvert");
-    recordings.open(&content, "micro").unwrap();
+    recordings.open(&content, "micro", "Voix").unwrap();
     wait_for("niveau", || levels.lock().unwrap().iter().any(|l| (l.level - 0.5).abs() < 0.01));
     assert_eq!(recorded(), 0, "rien n'est enregistré avant la prise");
     assert!(recordings.finish().unwrap().is_none());

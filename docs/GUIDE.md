@@ -26,6 +26,32 @@ Tout ce que tu enregistres dans ce dossier avec un autre logiciel arrive dans l'
 - Un son dont le nom contient `voix` devient la voix.
 - Le même nom de fichier remplace l'ancienne version dans le montage.
 
+### Filmer avec ton téléphone Android
+
+Prépare le téléphone une seule fois :
+
+1. Dans **Paramètres**, **À propos du téléphone**, **Informations sur le logiciel**, touche sept fois **Numéro de version**.
+2. Reviens dans **Paramètres**, ouvre **Options de développement** et active **Débogage USB**.
+3. Branche le téléphone au PC et touche **Autoriser** quand il le demande.
+
+Ensuite, dans l'atelier, choisis un plan et clique sur **Filmer**. Régie ouvre la caméra du téléphone et montre son image à côté du texte à dire. Lance et arrête la prise depuis le PC ou avec le bouton du téléphone : la vidéo est copiée par le câble, en pleine qualité, et se place sur le plan. Passe au plan suivant, ou refais la prise.
+
+Un clic sur l'image agit comme un doigt sur le téléphone, par exemple pour changer de caméra. La vidéo reste aussi sur le téléphone. Régie ne touche pas à tes autres vidéos ni à tes photos.
+
+Désactive **Débogage USB** quand tu ne t'en sers pas : un PC autorisé peut contrôler le téléphone.
+
+### Dicter le script
+
+1. Dans l'onglet **Texte**, clique sur **Dicter**.
+2. La première fois, télécharge le modèle de transcription (574 Mo). Il sert ensuite sans Internet, et ta voix ne quitte pas le PC.
+3. Parle, puis arrête. Régie écrit ce que tu as dit à la fin du script, sans toucher à ce qui y est déjà.
+
+**Choisir un vocal ou une vidéo** fait la même chose avec un fichier : une note vocale WhatsApp, un mémo du téléphone, une vidéo.
+
+Dans **Paramètres**, **Transcription**, choisis les langues que tu parles : Régie reconnaît laquelle tu utilises. Marque une pause d'une seconde quand tu en changes. Ajoute aussi les mots à bien écrire, comme les noms propres et les termes techniques.
+
+Relis toujours le texte. Le français, l'anglais et les autres grandes langues sont bien compris. Beaucoup de langues africaines le sont mal, ou pas du tout.
+
 ### Lire le script
 
 **Lire** ouvre le script en plein écran. En mode **Livre**, tourne les pages avec les flèches du clavier. En mode **Prompteur**, le texte monte tout seul à ta vitesse de parole. Les boutons moins et plus changent la taille du texte.
@@ -46,6 +72,14 @@ Clique sur la voix dans la ligne de temps, puis choisis un style : **Voix off**,
 - Ton enregistrement d'origine n'est jamais modifié : **Brute** le retrouve.
 - **Écouter l'original** permet de comparer pendant la lecture.
 - **Retirer les silences** resserre les pauses trop longues. Tu peux annuler.
+
+### Ajouter des sous-titres
+
+1. Clique sur la voix dans la ligne de temps, ou sur un plan où tu parles.
+2. Ouvre **Texte et sous-titres**, puis clique sur **Créer les sous-titres**.
+3. Corrige une ligne en cliquant dessus. Vide-la pour la supprimer.
+
+Si tu as lu ton script, Régie reprend son orthographe. Les sous-titres suivent la voix quand tu la coupes ou la déplaces, et ils sont dessinés dans la vidéo assemblée. Tu choisis leur style et leur position.
 
 ### Ajouter de la musique
 
@@ -141,6 +175,10 @@ Vérifie que Régie est ouverte sur les deux PC et qu'ils sont sur le même rés
 ### Le micro ne réagit pas
 
 Vérifie qu'il est branché et choisi dans la liste. Sous Windows, ouvre les paramètres de confidentialité du microphone et autorise les applications de bureau.
+
+### Le téléphone n'est pas détecté
+
+Essaie un autre câble : beaucoup ne font que charger. Déverrouille le téléphone et accepte le message sur le débogage USB. Sous Windows, installe le pilote **Samsung USB Driver** depuis le site de Samsung. Si la prise ne se lance pas depuis le PC, utilise le bouton du téléphone.
 
 ### Un transfert reste en attente
 

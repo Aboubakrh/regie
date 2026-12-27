@@ -7,6 +7,7 @@ import type { Asset, Content, Cue, Patch, Scene, Track } from "../../domain/type
 import { Button } from "../../ui/controls";
 import { Splitter, usePanel } from "../../ui/panels";
 import { Empty, LoadError, Skeleton, useToast } from "../../ui/feedback";
+import { FilmDialog } from "../filming/FilmDialog";
 import { usePatch } from "../usePatch";
 import { useUndoableRemove } from "../useUndoableRemove";
 import { Inspector } from "./Inspector";
@@ -63,6 +64,7 @@ function Workshop({ content, data, onRecord }: Props & { data: Data }) {
   const toast = useToast();
   const [selection, setSelection] = useState<Selection>(null);
   const [composing, setComposing] = useState(false);
+  const [filming, setFilming] = useState<string | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
   const [renderHidden, setRenderHidden] = useState(false);
   const importer = useImport(content.id, urls);
@@ -208,6 +210,7 @@ function Workshop({ content, data, onRecord }: Props & { data: Data }) {
       style={{ "--library": `${library.open ? library.size : 0}px`, "--inspector": `${inspector.open ? inspector.size : 0}px`, "--timeline": `${timeline.size}px` } as CSSProperties}
       {...importer.dropZone}
     >
+      {filming && <FilmDialog contentId={content.id} placed={placed} first={filming} onClose={() => setFilming(null)} />}
       {composing && (
         <MusicDialog
           contentId={content.id}
@@ -232,6 +235,13 @@ function Workshop({ content, data, onRecord }: Props & { data: Data }) {
           playback.pause();
           setComposing(true);
         }}
+        onFilm={() => {
+          playback.pause();
+          // Le plan choisi, sinon le premier qui attend une image.
+          const target = scene ?? placed.find((p) => !p.asset) ?? placed[0];
+          if (target) setFilming(target.scene.id);
+          else toast({ text: "Crée d’abord un plan : la vidéo filmée s’y placera", tone: "error" });
+        }}
         onImport={() => void importer.choose()}
         onUse={use}
         onView={(asset) => {
@@ -247,7 +257,7 @@ function Workshop({ content, data, onRecord }: Props & { data: Data }) {
       ) : placed.length === 0 ? (
         <NoScenes content={content} onAdd={() => void addScene(0)} />
       ) : (
-        <Stage aspect={content.aspect} placed={placed} cues={cues} assets={assets} voice={voice} urls={urls} playback={playback} />
+        <Stage content={content} placed={placed} cues={cues} assets={assets} voice={voice} urls={urls} playback={playback} />
       )}
       {inspector.open && <Splitter panel="inspector" />}
       {inspector.open && <Inspector

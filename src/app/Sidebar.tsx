@@ -84,7 +84,7 @@ export function Sidebar({ section, onChange, narrow }: { section: Section; onCha
       </div>
       <div className="sidebar-foot">
         {job && (
-          <button type="button" className="sync-line job" onClick={() => onChange("production")}>
+          <button type="button" className="sync-line job" onClick={() => onChange(job.kind === "model" ? "settings" : "production")}>
             <span className="nav-label">{jobLabel[job.kind]}{jobs.length > 1 && ` et ${jobs.length - 1} autre${jobs.length > 2 ? "s" : ""}`}</span>
             <Progress value={job.progress} label={job.label} />
           </button>

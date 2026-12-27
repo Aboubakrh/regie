@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { getVersion } from "@tauri-apps/api/app";
-import type { Asset, Device, EntityMap, Job, Kind, Library, Patch, Recipe, Settings, Span, SyncStatus, Transfer, Treatment, VoiceLevel } from "../domain/types";
+import type { Asset, Device, Dictation, EntityMap, FilmingState, Job, Kind, Library, Patch, Recipe, Settings, Span, SpeechStatus, SyncStatus, Transfer, Treatment, VoiceLevel } from "../domain/types";
 
 export const gateway = {
   list: <K extends Kind>(kind: K) => invoke<EntityMap[K][]>("list_records", { kind }),
@@ -30,13 +30,37 @@ export const gateway = {
   composeMusic: (contentId: string, recipe: Recipe) => invoke<Asset>("compose_music", { contentId, recipe }),
 
   microphones: () => invoke<Device[]>("list_microphones"),
-  openMicrophone: (contentId: string, input: string) => invoke<void>("open_microphone", { contentId, input }),
+  openMicrophone: (contentId: string, input: string, dictation: boolean) =>
+    invoke<void>("open_microphone", { contentId, input, dictation }),
   closeMicrophone: () => invoke<void>("close_microphone"),
   recordVoice: () => invoke<void>("record_voice"),
   pauseVoice: () => invoke<void>("pause_voice"),
   finishVoice: () => invoke<Asset | null>("finish_voice"),
   discardVoice: () => invoke<void>("discard_voice"),
   onVoiceLevel: (run: (level: VoiceLevel) => void) => listen<VoiceLevel>("voice-level", (e) => run(e.payload)),
+
+  openFilming: (contentId: string, sceneId: string) => invoke<void>("open_filming", { contentId, sceneId }),
+  closeFilming: () => invoke<void>("close_filming"),
+  aimFilming: (sceneId: string) => invoke<void>("aim_filming", { sceneId }),
+  filmingState: () => invoke<FilmingState | null>("filming_state"),
+  filmingPicture: () => invoke<ArrayBuffer>("filming_picture"),
+  filmingShutter: () => invoke<void>("filming_shutter"),
+  filmingCamera: () => invoke<void>("filming_camera"),
+  filmingTap: (x: number, y: number, landscape: boolean) => invoke<void>("filming_tap", { x, y, landscape }),
+  onFilmingChanged: (run: (state: FilmingState) => void) => listen<FilmingState>("filming-changed", (e) => run(e.payload)),
+
+  speech: () => invoke<SpeechStatus>("speech_status"),
+  installSpeech: () => invoke<void>("install_speech"),
+  cancelInstallSpeech: () => invoke<void>("cancel_install_speech"),
+  chooseVoice: () =>
+    open({ title: "Choisir un vocal ou une vidéo", filters: [{ name: "Son ou vidéo", extensions: ["opus", "ogg", "m4a", "mp3", "wav", "aac", "flac", "mp4", "mov", "webm", "mkv", "m4v"] }] }),
+  importVoice: (contentId: string, path: string) => invoke<Asset>("import_voice", { contentId, path }),
+  /** Ajoute ce qui est dit à la fin du script. */
+  dictate: (contentId: string, assetId: string, language: string | null) => invoke<Dictation>("dictate", { contentId, assetId, language }),
+  /** Renvoie le nombre de sous-titres. */
+  caption: (contentId: string, assetId: string, language: string | null) => invoke<number>("caption", { contentId, assetId, language }),
+  cancelTranscription: () => invoke<void>("cancel_transcription"),
+  onSpeechChanged: (run: () => void) => listen("speech-changed", run),
 
   render: (contentId: string, draft: boolean) => invoke<void>("render", { contentId, draft }),
   cancelRender: (contentId: string) => invoke<void>("cancel_render", { contentId }),

@@ -2,8 +2,9 @@
 use std::path::PathBuf;
 
 use super::{
-    entity::{Aspect, Fit},
+    entity::{Aspect, CaptionPlace, CaptionStyle, Fit},
     settings::Quality,
+    transcript::Caption,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -45,6 +46,10 @@ pub struct Montage {
     pub quality: Quality,
     pub clips: Vec<Clip>,
     pub sounds: Vec<Sound>,
+    /// Sous-titres placés dans le temps de la vidéo.
+    pub captions: Vec<Caption>,
+    pub caption_style: CaptionStyle,
+    pub caption_place: CaptionPlace,
 }
 
 impl Montage {
@@ -93,7 +98,7 @@ mod tests {
     fn les_arrondis_ne_s_accumulent_pas() {
         let clip = Clip { source: Source::Missing, in_ms: 0, duration_ms: 1_015, fit: Fit::Cover, volume: 0.0 };
         let montage =
-            Montage { aspect: Aspect::Portrait, draft: false, fps: 30, quality: Quality::High, clips: vec![clip; 60], sounds: vec![] };
+            Montage { aspect: Aspect::Portrait, draft: false, fps: 30, quality: Quality::High, clips: vec![clip; 60], sounds: vec![], captions: vec![], caption_style: CaptionStyle::None, caption_place: CaptionPlace::Bottom };
         assert_eq!(montage.frames().iter().sum::<u64>(), to_frames(60 * 1_015, 30));
     }
 }

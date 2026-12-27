@@ -11,8 +11,18 @@ import { setPreferences, usePreferences } from "../../ui/preferences";
 type State = "ready" | "countdown" | "recording" | "paused" | "saving";
 const SILENT: VoiceLevel = { level: 0, recordedMs: 0, recording: false, error: null };
 
+const ignore = () => {};
+
+interface Props {
+  contentId: string;
+  onRecording?: (recording: boolean) => void;
+  onRedo?: () => void;
+  /** Dictée : la prise part directement à la transcription. */
+  onTake?: (take: Asset) => void;
+}
+
 /** Barre d'enregistrement. Le micro reste ouvert tant qu'elle est affichée. */
-export function Recorder({ contentId, onRecording, onRedo }: { contentId: string; onRecording: (recording: boolean) => void; onRedo: () => void }) {
+export function Recorder({ contentId, onRecording = ignore, onRedo = ignore, onTake }: Props) {
   const { data: inputs, error: missing } = useQuery({ queryKey: ["microphones"], queryFn: gateway.microphones, staleTime: 0 });
   const { microphone } = usePreferences();
   const input = inputs?.find((i) => i.id === microphone) ?? inputs?.[0];
@@ -37,14 +47,15 @@ export function Recorder({ contentId, onRecording, onRedo }: { contentId: string
     });
     return () => void stop.then((off) => off());
   }, []);
+  const dictation = onTake !== undefined;
   const chosen = input?.id;
   useEffect(() => {
     if (!chosen) return;
     setError(null);
-    gateway.openMicrophone(contentId, chosen).catch((e) => setError(String(e)));
+    gateway.openMicrophone(contentId, chosen, dictation).catch((e) => setError(String(e)));
     // Une prise en cours est gardée dans les fichiers.
     return () => void gateway.closeMicrophone().catch(() => {});
-  }, [chosen, contentId]);
+  }, [chosen, contentId, dictation]);
 
   const record = () =>
     gateway.recordVoice().then(() => {
@@ -77,6 +88,7 @@ export function Recorder({ contentId, onRecording, onRedo }: { contentId: string
     setState("saving");
     onRecording(false);
     gateway.finishVoice().then((saved) => {
+      if (saved && onTake) return onTake(saved);
       setTake(saved);
       setState("ready");
       if (!saved) setError("La prise est trop courte");

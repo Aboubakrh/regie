@@ -16,7 +16,9 @@ use crate::{
         jobs::Job,
         ports::Input,
         preferences::Preferences,
+        filming::{Filming, FilmingState},
         recording::Recordings,
+        speech::{Dictation, Speech, SpeechStatus},
         studio::{Library, Studio},
         transfers::{TransferView, Transfers},
         workspace::Workspace,
@@ -38,6 +40,8 @@ use crate::{
 type Engine<'a> = State<'a, Arc<SyncEngine>>;
 type Atelier<'a> = State<'a, Arc<Studio>>;
 type Voice<'a> = State<'a, Arc<Recordings>>;
+type Camera<'a> = State<'a, Arc<Filming>>;
+type Ears<'a> = State<'a, Arc<Speech>>;
 type Courier<'a> = State<'a, Arc<Transfers>>;
 
 #[tauri::command(async)]
@@ -178,8 +182,8 @@ pub fn list_microphones(recordings: Voice) -> Result<Vec<Input>> {
 }
 
 #[tauri::command(async)]
-pub fn open_microphone(recordings: Voice, content_id: String, input: String) -> Result<()> {
-    recordings.open(&content_id, &input)
+pub fn open_microphone(recordings: Voice, content_id: String, input: String, dictation: bool) -> Result<()> {
+    recordings.open(&content_id, &input, if dictation { "Dictée" } else { "Voix" })
 }
 
 #[tauri::command(async)]
@@ -205,6 +209,84 @@ pub fn finish_voice(recordings: Voice) -> Result<Option<Value>> {
 #[tauri::command(async)]
 pub fn discard_voice(recordings: Voice) {
     recordings.discard();
+}
+
+#[tauri::command(async)]
+pub fn open_filming(filming: Camera, content_id: String, scene_id: String) {
+    filming.open(&content_id, &scene_id);
+}
+
+#[tauri::command(async)]
+pub fn close_filming(filming: Camera) {
+    filming.close();
+}
+
+#[tauri::command(async)]
+pub fn aim_filming(filming: Camera, scene_id: String) -> Result<()> {
+    filming.aim(&scene_id)
+}
+
+#[tauri::command(async)]
+pub fn filming_state(filming: Camera) -> Option<FilmingState> {
+    filming.state()
+}
+
+/// Image du téléphone en JPEG, vide si rien n'a changé.
+#[tauri::command(async)]
+pub fn filming_picture(filming: Camera) -> tauri::ipc::Response {
+    tauri::ipc::Response::new(filming.picture().unwrap_or_default())
+}
+
+#[tauri::command(async)]
+pub fn filming_shutter(filming: Camera) -> Result<()> {
+    filming.shutter()
+}
+
+#[tauri::command(async)]
+pub fn filming_camera(filming: Camera) -> Result<()> {
+    filming.open_camera()
+}
+
+#[tauri::command(async)]
+pub fn filming_tap(filming: Camera, x: f64, y: f64, landscape: bool) -> Result<()> {
+    filming.tap(x, y, landscape)
+}
+
+#[tauri::command(async)]
+pub fn speech_status(speech: Ears) -> SpeechStatus {
+    speech.status()
+}
+
+#[tauri::command(async)]
+pub fn install_speech(speech: Ears) {
+    speech.install();
+}
+
+#[tauri::command(async)]
+pub fn cancel_install_speech(speech: Ears) {
+    speech.cancel_install();
+}
+
+/// Importe un son ou une vidéo déjà enregistrés, pour les écouter.
+#[tauri::command(async)]
+pub fn import_voice(studio: Atelier, content_id: String, path: PathBuf) -> Result<Value> {
+    let name = path.file_name().ok_or(Error::NotFound)?.to_string_lossy().into_owned();
+    studio.import(Some(&content_id), &path, &name)
+}
+
+#[tauri::command(async)]
+pub fn dictate(speech: Ears, content_id: String, asset_id: String, language: Option<String>) -> Result<Dictation> {
+    speech.dictate(&content_id, &asset_id, language)
+}
+
+#[tauri::command(async)]
+pub fn caption(speech: Ears, content_id: String, asset_id: String, language: Option<String>) -> Result<usize> {
+    speech.caption(&content_id, &asset_id, language)
+}
+
+#[tauri::command(async)]
+pub fn cancel_transcription(speech: Ears) {
+    speech.cancel();
 }
 
 #[tauri::command(async)]

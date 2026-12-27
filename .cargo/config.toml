@@ -1,0 +1,3 @@
+# Whisper doit tourner sur tous les PC, pas seulement sur celui qui compile.
+[env]
+GGML_NATIVE = "OFF"

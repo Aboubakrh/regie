@@ -1,5 +1,6 @@
 //! Atelier vidéo : fichiers, plans, sons et assemblage.
 mod sound;
+mod words;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -24,7 +25,7 @@ use super::{
     workspace::Workspace,
 };
 use crate::domain::{
-    entity::{Asset, Category, Content, Cue, Kind, Origin, Scene, SceneState, Track},
+    entity::{Asset, CaptionStyle, Category, Content, Cue, Kind, Origin, Scene, SceneState, Track},
     error::{Error, Result},
     media::{category_of, folder_name, is_voice, scene_number},
     montage::{Clip, Montage, Source},
@@ -222,7 +223,7 @@ impl Studio {
                 "title": name, "contentId": content_id, "category": category, "origin": origin,
                 "hash": stored.hash, "size": stored.size, "durationMs": info.duration_ms,
                 "width": info.width, "height": info.height, "hasAudio": info.has_audio,
-                "version": version, "updatedAt": Utc::now(),
+                "version": version, "updatedAt": Utc::now(), "captions": [],
             })),
         )?;
         let id = saved["id"].as_str().unwrap_or_default();
@@ -268,6 +269,33 @@ impl Studio {
             _ => {}
         }
         Ok(())
+    }
+
+    /// Range une vidéo filmée et la place sur son plan. La prise précédente reste dans les fichiers.
+    pub(super) fn add_take(&self, content_id: &str, scene_id: &str, path: &Path) -> Result<(String, String)> {
+        let scenes = self.scenes(content_id)?;
+        let number = scenes.iter().position(|(id, _)| id == scene_id).ok_or(Error::NotFound)? + 1;
+        let used: Vec<String> = self
+            .all::<Asset>(Kind::Asset)?
+            .into_iter()
+            .filter(|(_, a)| a.content_id.as_deref() == Some(content_id))
+            .map(|(_, a)| a.title)
+            .collect();
+        let title = (1..)
+            .map(|take| format!("Plan {number:02} prise {take}.mp4"))
+            .find(|name| !used.contains(name))
+            .ok_or(Error::NotFound)?;
+        let asset = self.import(Some(content_id), path, &title)?;
+        let asset_id = asset["id"].as_str().unwrap_or_default().to_owned();
+        let mut change = json!({"assetId": asset_id, "state": SceneState::Done, "inMs": 0});
+        // Sans voix off, on entend et on garde tout ce qui a été filmé.
+        if self.cues(content_id)?.iter().all(|(_, c)| c.track != Track::Voice) {
+            change["durationMs"] = asset["durationMs"].clone();
+            change["volume"] = json!(1.0);
+        }
+        self.workspace.save(Kind::Scene, Some(scene_id.to_owned()), patch(change))?;
+        (self.notify)(Notice::Records);
+        Ok((asset_id, title))
     }
 
     /// Un son qui jouait en entier continue de jouer en entier.
@@ -405,8 +433,20 @@ impl Studio {
         let settings = self.preferences.get();
         // Un brouillon doit sortir vite : 30 images par seconde suffisent.
         let fps = if draft { 30 } else { settings.fps };
-        let aspect = self.content(content_id)?.aspect;
-        Ok(Montage { aspect, draft, fps, quality: settings.quality, clips, sounds })
+        let content = self.content(content_id)?;
+        let captions =
+            if content.caption_style == CaptionStyle::None { Vec::new() } else { self.captions(content_id, &assets)? };
+        Ok(Montage {
+            aspect: content.aspect,
+            draft,
+            fps,
+            quality: settings.quality,
+            clips,
+            sounds,
+            captions,
+            caption_style: content.caption_style,
+            caption_place: content.caption_place,
+        })
     }
 
     /// Lance l'assemblage en arrière-plan.

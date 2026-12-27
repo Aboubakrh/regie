@@ -5,6 +5,7 @@ import { clock, nextStep, productionOf, type Placed } from "../../domain/timelin
 import type { Asset, Content, Cue, Patch, SceneState } from "../../domain/types";
 import { Button, DraftArea, IconButton, RangeField, SecondsField, Select, Tabs, VolumeField } from "../../ui/controls";
 import { useToast } from "../../ui/feedback";
+import { CaptionSettings } from "../speech/CaptionSettings";
 import { usePatch } from "../usePatch";
 import { usePlaybackValue, type Playback } from "./playback";
 import { VoiceSettings } from "./VoiceSettings";
@@ -35,7 +36,7 @@ export function Inspector(props: Props) {
   );
 }
 
-function SceneSettings({ scene: placed, onAddAfter, onDuplicate, onDelete, onClose }: Props & { scene: Placed }) {
+function SceneSettings({ content, playback, scene: placed, onAddAfter, onDuplicate, onDelete, onClose }: Props & { scene: Placed }) {
   const patch = usePatch("scene");
   const { scene, asset, number } = placed;
   const set = (change: Patch<"scene">) => patch(scene.id, change);
@@ -75,6 +76,7 @@ function SceneSettings({ scene: placed, onAddAfter, onDuplicate, onDelete, onClo
       )}
       {asset && <Select label="Cadrage" value={scene.fit} options={fitLabel} onChange={(fit) => set({ fit })} />}
       {asset?.hasAudio && <VolumeField label="Son du plan" value={scene.volume} onSave={(volume) => set({ volume })} />}
+      {asset?.hasAudio && scene.volume > 0 && <CaptionSettings content={content} asset={asset} onSeek={(at) => playback.seek(placed.start + at - scene.inMs)} />}
       <div className="buttons">
         <Button icon={Plus} onClick={onAddAfter}>Plan après</Button>
         <Button icon={CopySimple} onClick={onDuplicate}>Dupliquer</Button>
@@ -84,10 +86,12 @@ function SceneSettings({ scene: placed, onAddAfter, onDuplicate, onDelete, onClo
   );
 }
 
-function CueSettings({ cue, cues, assets, total, playback, onDelete, onClose }: Props & { cue: Cue }) {
+function CueSettings({ content, cue, cues, assets, total, playback, onDelete, onClose }: Props & { cue: Cue }) {
   const patch = usePatch("cue");
   const set = (change: Patch<"cue">) => patch(cue.id, change);
-  const file = assets.find((a) => a.id === cue.assetId)?.durationMs ?? cue.durationMs;
+  const asset = assets.find((a) => a.id === cue.assetId);
+  const voice = cue.track === "voice" ? asset : undefined;
+  const file = asset?.durationMs ?? cue.durationMs;
   const fill = (repeat: boolean) =>
     set({ repeat, durationMs: repeat ? Math.max(SHORTEST_SOUND, total - cue.startMs) : Math.min(cue.durationMs, Math.max(SHORTEST_SOUND, file - cue.inMs)) });
   return (
@@ -108,6 +112,7 @@ function CueSettings({ cue, cues, assets, total, playback, onDelete, onClose }: 
           </label>
         </>
       )}
+      {voice && <CaptionSettings content={content} asset={voice} onSeek={(at) => playback.seek(cue.startMs + at - cue.inMs)} />}
       <div className="form-pair">
         <SecondsField label="Fondu début (s)" value={cue.fadeInMs} max={cue.durationMs} onSave={(fadeInMs) => set({ fadeInMs })} />
         <SecondsField label="Fondu fin (s)" value={cue.fadeOutMs} max={cue.durationMs} onSave={(fadeOutMs) => set({ fadeOutMs })} />

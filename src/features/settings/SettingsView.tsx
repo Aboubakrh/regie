@@ -1,11 +1,13 @@
 import { useState, type ReactNode } from "react";
-import { FolderOpen } from "@phosphor-icons/react";
+import { FolderOpen, X } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { gateway } from "../../data/gateway";
-import { settingsKey, useFonts, useSettings } from "../../data/hooks";
+import { settingsKey, useFonts, useSettings, useSpeech } from "../../data/hooks";
 import { formatLabel, platformLabel, sectionLabel, styleLabel } from "../../domain/labels";
 import type { Quality, Settings } from "../../domain/types";
-import { Button, Select } from "../../ui/controls";
+import { LANGUAGES, languageName } from "../../domain/languages";
+import { ModelNotice } from "../speech/ModelNotice";
+import { Button, DraftArea, Select } from "../../ui/controls";
 import { LoadError, SkeletonRows, useToast } from "../../ui/feedback";
 import { DEFAULTS, ZOOM, setPreferences, usePreferences, type Theme } from "../../ui/preferences";
 import { FontPicker } from "./FontPicker";
@@ -130,6 +132,7 @@ function ThisComputer({ settings }: { settings: Settings }) {
           <Select label="Qualité" hideLabel value={settings.quality} options={qualityLabel} onChange={(value) => save.mutate({ quality: value })} />
         </Line>
       </section>
+      <SpeechSettings settings={settings} onChange={save.mutate} />
       <section className="section">
         <header><h2>Dossiers</h2></header>
         <Folder title="Fichiers reçus" path={settings.receivedPath} custom={settings.receivedDir !== null} onChoose={() => void choose("receivedDir")} onReset={() => save.mutate({ receivedDir: null })} />
@@ -141,6 +144,31 @@ function ThisComputer({ settings }: { settings: Settings }) {
         <Check title="Notifications" text="Prévenir quand un fichier arrive ou qu’une vidéo est prête, fenêtre fermée." checked={settings.notifications} onChange={(notifications) => save.mutate({ notifications })} />
       </section>
     </>
+  );
+}
+
+function SpeechSettings({ settings, onChange }: { settings: Settings; onChange: (patch: Partial<Settings>) => void }) {
+  const { data: speech } = useSpeech();
+  const { speechLanguages: spoken } = settings;
+  const others = LANGUAGES.filter(({ code }) => !spoken.includes(code));
+  return (
+    <section className="section">
+      <header><h2>Transcription</h2>{speech?.installed && <span className="muted end">Modèle installé</span>}</header>
+      <ModelNotice />
+      <Line title="Langues que tu parles" text={spoken.length === 0 ? "Toutes. En choisir quelques-unes évite les erreurs." : "Régie reconnaît laquelle tu utilises. Marque une pause pour en changer."}>
+        <div className="chips">
+          {spoken.map((code) => (
+            <button key={code} type="button" className="chip" title={`Retirer ${languageName(code)}`} onClick={() => onChange({ speechLanguages: spoken.filter((c) => c !== code) })}>
+              {languageName(code)} <X size={12} aria-hidden />
+            </button>
+          ))}
+          <Select label="Ajouter une langue" hideLabel value="" options={{ "": "Ajouter une langue", ...Object.fromEntries(others.map(({ code, name }) => [code, name])) }} onChange={(code) => code && onChange({ speechLanguages: [...spoken, code] })} />
+        </div>
+      </Line>
+      <div className="setting-wide">
+        <DraftArea label="Mots à bien écrire" value={settings.vocabulary} maxLength={600} placeholder="Docker, index SQL, noms de personnes ou de marques" onSave={(vocabulary) => onChange({ vocabulary })} />
+      </div>
+    </section>
   );
 }
 

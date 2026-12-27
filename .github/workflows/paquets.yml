@@ -22,10 +22,17 @@ jobs:
           for outil in ffmpeg ffprobe; do
             cp "$source/$outil.exe" "src-tauri/binaires/$outil-x86_64-pc-windows-msvc.exe"
           done
+      - name: Préparer adb, pour filmer avec un téléphone Android
+        shell: bash
+        run: |
+          outils="$(cygpath "$ANDROID_HOME")/platform-tools"
+          cp "$outils/adb.exe" src-tauri/binaires/adb-x86_64-pc-windows-msvc.exe
+          cp "$outils/AdbWinApi.dll" "$outils/AdbWinUsbApi.dll" src-tauri/binaires/
+          "$outils/adb.exe" version
       - run: npm ci
       - run: npm run build
       - run: cargo test --manifest-path src-tauri/Cargo.toml
-      - run: npx tauri build --bundles nsis --config src-tauri/ffmpeg-inclus.json
+      - run: npx tauri build --bundles nsis --config src-tauri/outils-inclus.json
       - uses: actions/upload-artifact@v4
         with:
           name: regie-windows

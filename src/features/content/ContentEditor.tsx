@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from "react";
-import { ArrowLeft, BookOpen, Copy, FilmSlate, FilmStrip, Plus, Trash } from "@phosphor-icons/react";
+import { ArrowLeft, BookOpen, Copy, FilmSlate, FilmStrip, Microphone, Plus, Trash } from "@phosphor-icons/react";
 import { gateway } from "../../data/gateway";
 import { useJobs, useRecords, useSave, useScriptStats } from "../../data/hooks";
 import { DERIVATIONS, STATUSES, formatLabel, platformLabel, statusLabel, styleLabel } from "../../domain/labels";
@@ -9,6 +9,7 @@ import { DateInput } from "../../ui/DateInput";
 import { Empty, LoadError, SkeletonRows, useToast } from "../../ui/feedback";
 import { PanelToggle, Splitter, usePanel } from "../../ui/panels";
 import { Atelier } from "../atelier/Atelier";
+import { DictationDialog } from "../speech/DictationDialog";
 import { Reader } from "../reader/Reader";
 import { usePatch } from "../usePatch";
 import { useUndoableRemove } from "../useUndoableRemove";
@@ -28,6 +29,7 @@ export function ContentEditor({ id, tab, onTab, onOpen, onBack }: Props) {
   const { data, isError, error, refetch } = useRecords("content");
   const scriptStats = useScriptStats();
   const [reading, setReading] = useState<"read" | "record" | null>(null);
+  const [dictating, setDictating] = useState(false);
   const details = usePanel("details");
   const patch = usePatch("content");
   const remove = useUndoableRemove("content");
@@ -64,6 +66,7 @@ export function ContentEditor({ id, tab, onTab, onOpen, onBack }: Props) {
           {inAtelier && <PanelToggle panel="library" />}
           <PanelToggle panel={inAtelier ? "inspector" : "details"} />
           <Button icon={BookOpen} title="Lire le script en plein écran, ou l’enregistrer" aria-label="Lire" onClick={() => setReading("read")}><span className="wide-only">Lire</span></Button>
+          {!inAtelier && <Button icon={Microphone} title="Parler au lieu d’écrire" onClick={() => setDictating(true)}>Dicter</Button>}
           {inAtelier ? <RenderButtons contentId={id} /> : <CopyCaption content={content} />}
           <IconButton
             label="Supprimer"
@@ -105,6 +108,7 @@ export function ContentEditor({ id, tab, onTab, onOpen, onBack }: Props) {
         </aside>}
       </div>
       )}
+      {dictating && <DictationDialog contentId={id} onClose={() => setDictating(false)} />}
       {reading && <Reader content={content} recording={reading === "record"} onClose={() => setReading(null)} />}
     </>
   );

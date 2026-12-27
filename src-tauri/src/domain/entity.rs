@@ -5,6 +5,7 @@ use serde_json::{Map, Value};
 
 use super::{
     error::{Error, Result},
+    transcript::Caption,
     voice::Treatment,
 };
 
@@ -119,6 +120,8 @@ pub struct Content {
     pub format: Format,
     pub style: Style,
     pub aspect: Aspect,
+    pub caption_style: CaptionStyle,
+    pub caption_place: CaptionPlace,
     pub scheduled_for: Option<NaiveDate>,
     pub published_at: Option<DateTime<Utc>>,
     /// Contenu d'origine quand celui-ci est une déclinaison.
@@ -222,6 +225,26 @@ pub enum SceneState {
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+pub enum CaptionStyle {
+    #[default]
+    None,
+    /// Texte foncé sur une plaque claire.
+    Plate,
+    /// Texte blanc cerné de noir.
+    Outline,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CaptionPlace {
+    #[default]
+    Bottom,
+    Middle,
+    Top,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Fit {
     #[default]
     Cover,
@@ -304,6 +327,8 @@ pub struct Asset {
     pub height: u32,
     pub has_audio: bool,
     pub version: u32,
+    /// Ce qui est dit dans ce fichier, ligne par ligne.
+    pub captions: Vec<Caption>,
     pub updated_at: Option<DateTime<Utc>>,
     pub created_at: Option<DateTime<Utc>>,
 }

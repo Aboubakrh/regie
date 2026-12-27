@@ -9,19 +9,25 @@ use application::{
     jobs::Jobs,
     ports::{MediaTools, MediaVault, Store},
     preferences::Preferences,
+    filming::Filming,
     recording::Recordings,
+    speech::Speech,
     studio::{Notice, Studio},
     transfers::{self, Transfers},
     workspace::Workspace,
 };
+use domain::error::Error;
 use infrastructure::{
     ffmpeg::Ffmpeg,
     inbox::Inbox,
     media_server::MediaServer,
+    android::Android,
     microphone::FfmpegMicrophone,
+    model::{self, WhisperModel},
     sqlite::SqliteStore,
     sync_engine::{Event, SyncEngine},
     vault::FileVault,
+    whisper::Whisper,
 };
 use interface::{
     background, commands,
@@ -94,6 +100,21 @@ pub fn run() {
             commands::settings,
             commands::save_settings,
             commands::list_fonts,
+            commands::open_filming,
+            commands::close_filming,
+            commands::aim_filming,
+            commands::filming_state,
+            commands::filming_picture,
+            commands::filming_shutter,
+            commands::filming_camera,
+            commands::filming_tap,
+            commands::speech_status,
+            commands::install_speech,
+            commands::cancel_install_speech,
+            commands::import_voice,
+            commands::dictate,
+            commands::caption,
+            commands::cancel_transcription,
             commands::set_peer_shares,
         ])
         .build(tauri::generate_context!())
@@ -165,9 +186,35 @@ fn compose(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(studio.clone());
     app.manage(MediaServer::start(vault.clone(), studio.clone())?);
     let handle = app.clone();
+    app.manage(Filming::new(
+        Arc::new(Android::default()),
+        vault.clone(),
+        studio.clone(),
+        std::time::Duration::from_secs(1),
+        move |state| {
+            let _ = handle.emit("filming-changed", state);
+        },
+    ));
+    let handle = app.clone();
     app.manage(Recordings::new(Arc::new(FfmpegMicrophone), vault, studio.clone(), move |level| {
         let _ = handle.emit("voice-level", level);
     }));
+    let handle = app.clone();
+    app.manage(Speech::new(
+        studio.clone(),
+        preferences.clone(),
+        Arc::new(Whisper),
+        Arc::new(WhisperModel),
+        dir.join("modeles").join(model::FILE),
+        move |done| {
+            let _ = handle.emit("speech-changed", ());
+            match done {
+                Ok(()) => background::tell(&handle, "La transcription est prête".into()),
+                Err(Error::Cancelled) => {}
+                Err(e) => background::tell(&handle, e.to_string()),
+            }
+        },
+    ));
     Inbox::start(store.clone(), studio.clone());
 
     let handle = app.clone();

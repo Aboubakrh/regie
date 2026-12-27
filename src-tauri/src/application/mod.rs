@@ -7,3 +7,5 @@ pub mod transfers;
 pub mod preferences;
 pub mod recording;
 pub mod wav;
+pub mod speech;
+pub mod filming;

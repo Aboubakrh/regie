@@ -73,6 +73,8 @@ export function useWaveform(hash: string | undefined) {
   return useQuery({ queryKey: ["waveform", hash], queryFn: () => gateway.waveform(hash!), enabled: hash !== undefined }).data;
 }
 
+export const useSpeech = () => useQuery({ queryKey: ["speech"], queryFn: gateway.speech });
+
 const NO_SPANS: Span[] = [];
 /** Moments où la voix parle, pour baisser la musique. */
 export function useVoiceSpans(contentId: string, cues: Cue[]): Span[] {
@@ -133,6 +135,7 @@ export function useLiveUpdates(onMessage: (text: string) => void) {
         void client.invalidateQueries({ queryKey: libraryKey });
         void client.invalidateQueries({ queryKey: ["waveform"] });
       }),
+      gateway.onSpeechChanged(() => void client.invalidateQueries({ queryKey: ["speech"] })),
       gateway.onJobsChanged(() => void client.invalidateQueries({ queryKey: jobsKey })),
       gateway.onTransfersChanged(() => void client.invalidateQueries({ queryKey: transfersKey })),
       gateway.onMessage(onMessage),

@@ -1,0 +1,9 @@
+{
+  "bundle": {
+    "externalBin": ["binaires/ffmpeg", "binaires/ffprobe", "binaires/adb"],
+    "resources": {
+      "binaires/AdbWinApi.dll": "AdbWinApi.dll",
+      "binaires/AdbWinUsbApi.dll": "AdbWinUsbApi.dll"
+    }
+  }
+}

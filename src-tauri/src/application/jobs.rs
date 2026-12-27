@@ -12,6 +12,9 @@ pub enum JobKind {
     Preview,
     Render,
     Receive,
+    /// Téléchargement du modèle de transcription.
+    Model,
+    Transcribe,
 }
 
 #[derive(Debug, Clone, Serialize)]

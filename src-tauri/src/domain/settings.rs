@@ -26,6 +26,10 @@ pub struct Settings {
     pub words_per_minute: u64,
     pub fps: u64,
     pub quality: Quality,
+    /// Langues parlées, en codes de deux ou trois lettres. Vide : toutes.
+    pub speech_languages: Vec<String>,
+    /// Noms et mots techniques à bien écrire.
+    pub vocabulary: String,
 }
 
 impl Default for Settings {
@@ -38,6 +42,8 @@ impl Default for Settings {
             words_per_minute: 150,
             fps: 30,
             quality: Quality::High,
+            speech_languages: vec!["fr".into(), "en".into()],
+            vocabulary: String::new(),
         }
     }
 }
@@ -52,6 +58,13 @@ impl Settings {
         }
         if [&self.received_dir, &self.projects_dir].into_iter().flatten().any(|p| !p.is_absolute()) {
             return Err(Error::Invalid("Choisis un dossier avec son chemin complet".into()));
+        }
+        let code = |l: &String| (2..=3).contains(&l.len()) && l.bytes().all(|b| b.is_ascii_lowercase());
+        if !self.speech_languages.iter().all(code) {
+            return Err(Error::Invalid("Langue inconnue".into()));
+        }
+        if self.vocabulary.chars().count() > 600 {
+            return Err(Error::Invalid("Garde au plus 600 caractères de vocabulaire".into()));
         }
         Ok(())
     }

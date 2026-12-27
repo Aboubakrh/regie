@@ -1,16 +1,17 @@
-import { useEffect, useRef, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Pause, Play, SkipBack, X } from "@phosphor-icons/react";
 import { useTreatedVoice, type MediaUrls } from "../../data/hooks";
 import { aspectRatio, sceneStateLabel } from "../../domain/labels";
 import { clock, type Placed } from "../../domain/timeline";
 import { gainAt, positionIn } from "../../domain/mix";
-import type { Aspect, Asset, Cue, Job, Span } from "../../domain/types";
+import { captionAt } from "../../domain/captions";
+import type { Aspect, Asset, Content, Cue, Job, Span } from "../../domain/types";
 import { Button, IconButton, Progress } from "../../ui/controls";
 import { gateway } from "../../data/gateway";
 import { usePlaybackValue, type Playback } from "./playback";
 
 interface Props {
-  aspect: Aspect;
+  content: Content;
   placed: Placed[];
   cues: Cue[];
   assets: Asset[];
@@ -21,22 +22,45 @@ interface Props {
 }
 
 /** Le montage tel qu'il est maintenant : plans prêts en vidéo, les autres en texte. */
-export function Stage({ aspect, placed, cues, assets, voice, urls, playback }: Props) {
+export function Stage({ content, placed, cues, assets, voice, urls, playback }: Props) {
   const current = usePlaybackValue(playback, (p) => indexAt(placed, p.time));
   const playing = usePlaybackValue(playback, (p) => p.playing);
   return (
     <div className="viewer">
-      <Frame aspect={aspect}>
+      <Frame aspect={content.aspect}>
         {/* Le plan suivant est déjà chargé, pour enchaîner sans coupure. */}
         {placed.slice(current, current + 2).map((p) => (
           <Layer key={p.scene.id} placed={p} active={p === placed[current]} playing={playing} urls={urls} playback={playback} />
         ))}
+        <CaptionLayer content={content} placed={placed} cues={cues} assets={assets} playback={playback} />
       </Frame>
       {cues.map((cue) => {
         const asset = assets.find((a) => a.id === cue.assetId);
         return asset && urls.has(asset.hash) && <Sound key={cue.id} cue={cue} asset={asset} urls={urls} voice={voice} playing={playing} playback={playback} />;
       })}
       <Transport playback={playback} playing={playing} />
+    </div>
+  );
+}
+
+function CaptionLayer({ content, placed, cues, assets, playback }: Pick<Props, "content" | "placed" | "cues" | "assets" | "playback">) {
+  const text = usePlaybackValue(playback, (p) => captionAt(placed, cues, assets, p.time));
+  const layer = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    // Les unités `cqw` sont fausses dans WebKit quand le texte est agrandi : on mesure.
+    const watch = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    if (layer.current) watch.observe(layer.current);
+    return () => watch.disconnect();
+  }, []);
+  const unit = `${(width * 4) / (content.aspect === "landscape" ? 1920 : 1080)}px`;
+  return (
+    <div ref={layer} className="caption-layer">
+      {text && width > 0 && content.captionStyle !== "none" && (
+        <div className={`caption ${content.captionStyle} ${content.captionPlace} ${content.aspect}`} style={{ "--unit": unit } as CSSProperties}>
+          <p><span>{text}</span></p>
+        </div>
+      )}
     </div>
   );
 }

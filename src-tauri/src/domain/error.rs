@@ -12,7 +12,7 @@ pub enum Error {
     File(String),
     #[error("ffmpeg est introuvable. Installe-le, puis relance Régie.")]
     NoTools,
-    #[error("Assemblage annulé")]
+    #[error("Annulé")]
     Cancelled,
     #[error("PC injoignable : {0}")]
     Unreachable(String),

@@ -13,3 +13,4 @@ pub mod settings;
 pub mod voice;
 pub mod mix;
 pub mod music;
+pub mod transcript;

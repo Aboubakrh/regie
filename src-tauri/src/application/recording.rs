@@ -48,6 +48,8 @@ impl Take {
 
 struct Session {
     content_id: String,
+    /// Début du nom des prises : « Voix » ou « Dictée ».
+    name: String,
     stop: Arc<AtomicBool>,
     take: Arc<Mutex<Option<Take>>>,
 }
@@ -79,12 +81,12 @@ impl Recordings {
     }
 
     /// Ouvre le micro sans rien enregistrer.
-    pub fn open(&self, content_id: &str, input: &str) -> Result<()> {
+    pub fn open(&self, content_id: &str, input: &str, name: &str) -> Result<()> {
         self.close()?;
         let stop = Arc::new(AtomicBool::new(false));
         let take: Arc<Mutex<Option<Take>>> = Arc::default();
         *lock(&self.session) =
-            Some(Session { content_id: content_id.to_owned(), stop: stop.clone(), take: take.clone() });
+            Some(Session { content_id: content_id.to_owned(), name: name.to_owned(), stop: stop.clone(), take: take.clone() });
         let (microphone, notify, input) = (self.microphone.clone(), self.notify.clone(), input.to_owned());
         thread::spawn(move || {
             let heard = microphone.listen(&input, &stop, &mut |samples| {
@@ -134,14 +136,14 @@ impl Recordings {
 
     /// Termine la prise et la range dans les fichiers. `None` si elle est vide.
     pub fn finish(&self) -> Result<Option<Value>> {
-        let Some((content_id, take)) = self.end_take() else { return Ok(None) };
+        let Some((content_id, base, take)) = self.end_take() else { return Ok(None) };
         let length = take.length_ms();
         let path = take.path;
         let saved = take.wav.finish().and_then(|()| {
             if length < SHORTEST_MS {
                 return Ok(None);
             }
-            let name = self.studio.free_name(&content_id, "Voix")?;
+            let name = self.studio.free_name(&content_id, &base)?;
             self.studio.import(Some(&content_id), &path, &name).map(Some)
         });
         let _ = fs::remove_file(&path);
@@ -149,7 +151,7 @@ impl Recordings {
     }
 
     pub fn discard(&self) {
-        if let Some((_, take)) = self.end_take() {
+        if let Some((_, _, take)) = self.end_take() {
             let _ = fs::remove_file(&take.path);
         }
     }
@@ -164,10 +166,10 @@ impl Recordings {
         kept.map(|_| ())
     }
 
-    fn end_take(&self) -> Option<(String, Take)> {
+    fn end_take(&self) -> Option<(String, String, Take)> {
         let session = lock(&self.session);
         let session = session.as_ref()?;
         let take = lock(&session.take).take()?;
-        Some((session.content_id.clone(), take))
+        Some((session.content_id.clone(), session.name.clone(), take))
     }
 }

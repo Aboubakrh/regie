@@ -9,3 +9,7 @@ pub mod sqlite;
 pub mod sync_engine;
 pub mod vault;
 mod transfer_link;
+pub mod model;
+pub mod whisper;
+mod subtitles;
+pub mod android;

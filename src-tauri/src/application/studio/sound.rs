@@ -36,7 +36,7 @@ impl Studio {
         Ok(target)
     }
 
-    fn speech_in(&self, hash: &str) -> Result<Vec<Span>> {
+    pub(crate) fn speech_in(&self, hash: &str) -> Result<Vec<Span>> {
         let levels = self.vault.preview(hash, Preview::Waveform);
         if !levels.exists() {
             self.tools.waveform(&self.vault.path(hash).ok_or(Error::NotFound)?, &levels)?;

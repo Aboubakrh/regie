@@ -1,6 +1,7 @@
 //! Atelier vidéo : fichiers, plans, sons et assemblage.
 mod export;
 mod looks;
+mod picture;
 mod sound;
 mod words;
 
@@ -27,7 +28,7 @@ use super::{
     workspace::Workspace,
 };
 use crate::domain::{
-    entity::{Asset, Category, Content, Cue, Kind, Origin, Scene, SceneState, Track},
+    entity::{Asset, Aspect, Category, Content, Cue, Fit, Kind, Origin, Scene, SceneState, Track},
     error::{Error, Result},
     media::{category_of, folder_name, is_voice, scene_number},
     storyboard::{fit_durations, split_script},
@@ -79,6 +80,11 @@ pub struct Studio {
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Vitesse d'un plan, dans les limites de ce que l'atelier sait lire.
+fn speed_of(speed: f64) -> f64 {
+    if speed.is_finite() { speed.clamp(0.25, 8.0) } else { 1.0 }
 }
 
 fn failed(e: impl ToString) -> Error {
@@ -283,27 +289,63 @@ impl Studio {
     pub(super) fn add_take(&self, content_id: &str, scene_id: &str, path: &Path) -> Result<(String, String)> {
         let scenes = self.scenes(content_id)?;
         let number = scenes.iter().position(|(id, _)| id == scene_id).ok_or(Error::NotFound)? + 1;
+        let (asset, title) = self.store_take(content_id, path, |take| format!("Plan {number:02} prise {take}.mp4"))?;
+        let mut change = json!({"assetId": asset["id"], "state": SceneState::Done, "inMs": 0, "speed": 1.0});
+        // Sans voix off, on entend et on garde tout ce qui a été filmé.
+        if !self.has_voice(content_id)? {
+            change["durationMs"] = asset["durationMs"].clone();
+            change["volume"] = json!(1.0);
+        }
+        self.workspace.save(Kind::Scene, Some(scene_id.to_owned()), patch(change))?;
+        (self.notify)(Notice::Records);
+        Ok((asset["id"].as_str().unwrap_or_default().to_owned(), title))
+    }
+
+    /// Range un enregistrement d'écran sur ce plan, ou sur un nouveau. Renvoie le plan, le fichier et son nom.
+    pub(super) fn add_screen(
+        &self,
+        content_id: &str,
+        scene_id: Option<&str>,
+        path: &Path,
+    ) -> Result<(String, String, String)> {
+        let (asset, title) = self.store_take(content_id, path, |take| format!("Écran {take}.mp4"))?;
+        let scenes = self.scenes(content_id)?;
+        let target = scene_id.filter(|id| scenes.iter().any(|(known, _)| known == id));
+        let mut change = json!({
+            "assetId": asset["id"], "state": SceneState::Done, "inMs": 0, "speed": 1.0, "framing": [],
+            "durationMs": asset["durationMs"], "volume": if asset["hasAudio"] == true { 1.0 } else { 0.0 },
+        });
+        // Un écran large garde ses bords : le cadrage se choisit ensuite.
+        let number = |name: &str| asset[name].as_f64().unwrap_or(1.0);
+        if self.content(content_id)?.aspect != Aspect::Landscape && number("width") > number("height") {
+            change["fit"] = json!(Fit::Blur);
+        }
+        if target.is_none() {
+            let last = scenes.last().map_or(0.0, |(_, s)| s.position);
+            change["title"] = json!("Plan");
+            change["contentId"] = json!(content_id);
+            change["position"] = json!(last + 1.0);
+        }
+        let scene = self.workspace.save(Kind::Scene, target.map(str::to_owned), patch(change))?;
+        (self.notify)(Notice::Records);
+        let id = |value: &Value| value["id"].as_str().unwrap_or_default().to_owned();
+        Ok((id(&scene), id(&asset), title))
+    }
+
+    fn has_voice(&self, content_id: &str) -> Result<bool> {
+        Ok(self.cues(content_id)?.iter().any(|(_, c)| c.track == Track::Voice))
+    }
+
+    /// Range une prise sous le premier nom libre.
+    fn store_take(&self, content_id: &str, path: &Path, name: impl Fn(u32) -> String) -> Result<(Value, String)> {
         let used: Vec<String> = self
             .all::<Asset>(Kind::Asset)?
             .into_iter()
             .filter(|(_, a)| a.content_id.as_deref() == Some(content_id))
             .map(|(_, a)| a.title)
             .collect();
-        let title = (1..)
-            .map(|take| format!("Plan {number:02} prise {take}.mp4"))
-            .find(|name| !used.contains(name))
-            .ok_or(Error::NotFound)?;
-        let asset = self.import(Some(content_id), path, &title)?;
-        let asset_id = asset["id"].as_str().unwrap_or_default().to_owned();
-        let mut change = json!({"assetId": asset_id, "state": SceneState::Done, "inMs": 0});
-        // Sans voix off, on entend et on garde tout ce qui a été filmé.
-        if self.cues(content_id)?.iter().all(|(_, c)| c.track != Track::Voice) {
-            change["durationMs"] = asset["durationMs"].clone();
-            change["volume"] = json!(1.0);
-        }
-        self.workspace.save(Kind::Scene, Some(scene_id.to_owned()), patch(change))?;
-        (self.notify)(Notice::Records);
-        Ok((asset_id, title))
+        let title = (1..).map(name).find(|name| !used.contains(name)).ok_or(Error::NotFound)?;
+        Ok((self.import(Some(content_id), path, &title)?, title))
     }
 
     /// Un son qui jouait en entier continue de jouer en entier.

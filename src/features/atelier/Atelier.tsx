@@ -1,38 +1,56 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { FilmStrip, Plus, Scissors } from "@phosphor-icons/react";
 import { gateway } from "../../data/gateway";
 import { useJobs, useMediaUrls, useRecords, useRemove, useSave, useVoiceSpans } from "../../data/hooks";
-import { freeLane, guessTrack, isPicture, lanesOf, placeScenes, positionBefore, totalDuration } from "../../domain/timeline";
-import type { Asset, Content, Cue, Lane, Patch, Scene, Track } from "../../domain/types";
+import { aspectRatio } from "../../domain/labels";
+import { PLAIN, WHOLE, arrange, fitIn, shiftFraming, type Arrangement } from "../../domain/picture";
+import { freeLane, freeLayerLane, guessTrack, isPicture, laneOf, lanesOf, placeScenes, plainLane, positionBefore, totalDuration } from "../../domain/timeline";
+import type { Asset, Content, Cue, Lane, Layer, Look, Patch, Scene, Track } from "../../domain/types";
 import { Button } from "../../ui/controls";
 import { Splitter, usePanel } from "../../ui/panels";
 import { Empty, LoadError, Skeleton, useToast } from "../../ui/feedback";
+import { LaneDetails, OutputDetails } from "../audio/LaneDetails";
+import { MixerView } from "../audio/MixerView";
+import { Mixer, busId } from "../audio/engine";
 import { FilmDialog } from "../filming/FilmDialog";
+import { Adjustments } from "../image/Adjustments";
+import { Looks } from "../image/Looks";
+import { ScreenDialog } from "../screen/ScreenDialog";
 import { history } from "../history";
 import { usePatch } from "../usePatch";
 import { useUndoableRemove } from "../useUndoableRemove";
 import { Inspector } from "./Inspector";
+import { LayerHandles } from "./LayerHandles";
+import { LayerSettings } from "./LayerSettings";
 import { LibraryPanel } from "./LibraryPanel";
 import { MusicDialog } from "./MusicDialog";
-import { usePlayback } from "./playback";
+import { crossingMs } from "./crossing";
+import type { Probe } from "./Picture";
+import { usePlayback, usePlaybackValue } from "./playback";
 import { FileViewer, RenderStage, Stage } from "./Stage";
 import { Timeline, laneId, type Selection } from "./Timeline";
 import { useImport } from "./useImport";
 
+/** Trois façons de travailler sur la même ligne de temps. */
+export type Page = "atelier" | "image" | "sound";
+
 interface Props {
   content: Content;
+  page: Page;
+  onPage: (page: Page) => void;
   onRecord: () => void;
 }
 
-export function Atelier({ content, onRecord }: Props) {
+export function Atelier(props: Props) {
   const scenes = useRecords("scene");
   const cueRecords = useRecords("cue");
   const assetRecords = useRecords("asset");
-  const failed = [scenes, cueRecords, assetRecords].find((q) => q.isError);
+  const layers = useRecords("layer");
+  const failed = [scenes, cueRecords, assetRecords, layers].find((q) => q.isError);
   if (failed) {
     return <div className="view-body"><LoadError error={failed.error} retry={() => void failed.refetch()} /></div>;
   }
-  if (!scenes.data || !cueRecords.data || !assetRecords.data) {
+  if (!scenes.data || !cueRecords.data || !assetRecords.data || !layers.data) {
     return (
       <div className="atelier" role="status" aria-label="Chargement">
         <div className="library"><Skeleton height={34} /><Skeleton height={64} /><Skeleton height={64} /></div>
@@ -41,13 +59,14 @@ export function Atelier({ content, onRecord }: Props) {
       </div>
     );
   }
-  return <Workshop content={content} onRecord={onRecord} data={{ scenes: scenes.data, cues: cueRecords.data, assets: assetRecords.data }} />;
+  return <Workshop {...props} data={{ scenes: scenes.data, cues: cueRecords.data, assets: assetRecords.data, layers: layers.data }} />;
 }
 
 interface Data {
   scenes: Scene[];
   cues: Cue[];
   assets: Asset[];
+  layers: Layer[];
 }
 
 function montageOf(content: Content, data: Data) {
@@ -55,11 +74,16 @@ function montageOf(content: Content, data: Data) {
   const cues = data.cues.filter((c) => c.contentId === content.id);
   const assets = data.assets.filter((a) => a.contentId === content.id);
   const models = data.assets.filter((a) => a.blend !== null).sort((a, b) => a.title.localeCompare(b.title, "fr"));
-  return { placed, cues, assets, models, total: totalDuration(placed, cues) };
+  const layers = data.layers.filter((l) => l.contentId === content.id);
+  const tables = data.assets.filter((a) => a.contentId === null && /\.cube$/i.test(a.title)).sort((a, b) => a.title.localeCompare(b.title, "fr"));
+  return { placed, cues, assets, models, layers, tables, total: totalDuration(placed, cues) };
 }
 
-function Workshop({ content, data, onRecord }: Props & { data: Data }) {
-  const { placed, cues, assets, models, total } = montageOf(content, data);
+/** Un réglage en cours de geste : visible tout de suite, enregistré au relâchement. */
+type Draft = { kind: "scene"; id: string; change: Patch<"scene"> } | { kind: "layer"; id: string; change: Patch<"layer"> };
+
+function Workshop({ content, data, page, onPage, onRecord }: Props & { data: Data }) {
+  const { placed, cues, assets, models, layers, tables, total } = montageOf(content, data);
   const urls = useMediaUrls();
   const jobs = useJobs().filter((j) => j.contentId === content.id);
   const playback = usePlayback(total);
@@ -69,6 +93,14 @@ function Workshop({ content, data, onRecord }: Props & { data: Data }) {
   const [filming, setFilming] = useState<string | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
   const [renderHidden, setRenderHidden] = useState(false);
+  const [capturing, setCapturing] = useState(false);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [laneDraft, setLaneDraft] = useState<Lane | null>(null);
+  const [comparing, setComparing] = useState(false);
+  const [strip, setStrip] = useState(busId("voice", 0));
+  const [solo, setSolo] = useState<ReadonlySet<string>>(new Set());
+  const [mixer] = useState(() => new Mixer());
+  const probe = useRef<Probe>(null);
   const importer = useImport(content.id, urls);
   const voice = useVoiceSpans(content.id, cues, content.lanes);
   const [library, inspector, timeline] = [usePanel("library"), usePanel("inspector"), usePanel("timeline")];
@@ -78,6 +110,10 @@ function Workshop({ content, data, onRecord }: Props & { data: Data }) {
   const patchScene = usePatch("scene");
   const patchCue = usePatch("cue");
   const patchContent = usePatch("content");
+  const saveLayer = useSave("layer");
+  const patchLayer = usePatch("layer");
+  const removeLayer = useUndoableRemove("layer");
+  const drawnLayers = useRemove("layer");
   const removeScene = useUndoableRemove("scene");
   const removeCue = useUndoableRemove("cue");
   const soundCues = useRemove("cue");
@@ -87,6 +123,8 @@ function Workshop({ content, data, onRecord }: Props & { data: Data }) {
   const report = (e: unknown) => toast({ text: String(e), tone: "error" });
   const scene = selection?.type === "scene" ? placed.find((p) => p.scene.id === selection.id) : undefined;
   const cue = selection?.type === "cue" ? cues.find((c) => c.id === selection.id) : undefined;
+  const layer = selection?.type === "layer" ? layers.find((l) => l.id === selection.id) : undefined;
+  const frame = { w: aspectRatio[content.aspect], h: 1 };
   const viewed = assets.find((a) => a.id === viewing);
   const render = jobs.find((j) => j.kind === "render");
   const rendering = render !== undefined;
@@ -108,6 +146,50 @@ function Workshop({ content, data, onRecord }: Props & { data: Data }) {
     if (!watched.current) shownRender.current = lastRender;
   }, [rendering, lastRender]);
 
+  // Le son passe par la table de mixage, réveillée par le bouton Lire.
+  useEffect(() => {
+    playback.wake = () => mixer.resume();
+    return () => mixer.close();
+  }, [mixer, playback]);
+  const lanes = laneDraft ? [...content.lanes.filter((l) => laneId(l) !== laneId(laneDraft)), laneDraft] : content.lanes;
+  useEffect(() => mixer.configure({ lanes, masterVolume: content.masterVolume }, solo));
+
+  /** Garde le brouillon à l'écran jusqu'à ce que la valeur soit enregistrée. */
+  const commit = (next: Draft) => {
+    setDraft(next);
+    const saved = next.kind === "scene" ? patchScene(next.id, next.change) : patchLayer(next.id, next.change);
+    void saved.then(() => setDraft((now) => (now === next ? null : now)));
+  };
+  const current = usePlaybackValue(playback, (p) => Math.max(0, placed.findIndex((s) => p.time < s.end)));
+  /** Ce que règle la page Image : le calque ou le plan choisi, sinon le plan affiché. */
+  const target = layer ? { kind: "layer" as const, id: layer.id, name: layer.title, asset: assets.find((a) => a.id === layer.assetId) } : ((p) => p && { kind: "scene" as const, id: p.scene.id, name: `Plan ${p.number}`, asset: p.asset })(scene ?? placed[current]);
+  const targetId = target?.id;
+  useEffect(() => setComparing(false), [targetId, page]);
+  useEffect(() => {
+    // On règle ce qu'on voit : le curseur rejoint le plan ou le calque choisi.
+    if (page !== "image") return;
+    if (scene && (playback.time < scene.start || playback.time >= scene.end)) playback.seek(Math.min(scene.start + crossingMs(scene), scene.end - 1));
+    if (layer && (playback.time < layer.startMs || playback.time >= layer.startMs + layer.durationMs)) playback.seek(layer.startMs + layer.durationMs / 2);
+  }, [page, targetId]);
+  const original = comparing && target ? ({ kind: target.kind, id: target.id, change: { grade: PLAIN, effects: [] } } as Draft) : null;
+  const applied = <T extends { id: string }>(kind: Draft["kind"], record: T): T =>
+    [draft, original].reduce((all, d) => (d?.kind === kind && d.id === record.id ? { ...all, ...d.change } : all), record);
+  const shownPlaced = draft || original ? placed.map((p) => ({ ...p, scene: applied("scene", p.scene) })) : placed;
+  const shownLayers = draft || original ? layers.map((l) => applied("layer", l)) : layers;
+  const drafted = draft && target && draft.id === target.id ? draft.change : {};
+  const looked = layer ?? scene?.scene ?? placed[current]?.scene;
+  const look: Look | null = target?.asset && isPicture(target.asset) && looked ? { grade: looked.grade, effects: looked.effects, ...drafted } : null;
+  const lookDraft = (change: Partial<Look>) => target && setDraft({ kind: target.kind, id: target.id, change } as Draft);
+  const lookSave = (change: Partial<Look>) => target && commit({ kind: target.kind, id: target.id, change } as Draft);
+  const lookEverywhere = () => {
+    if (!look) return;
+    void history.together(async () => {
+      for (const p of placed) if (p.scene.id !== targetId && isPicture(p.asset)) await patchScene(p.scene.id, { grade: look.grade, effects: look.effects });
+    });
+    toast({ text: "Réglages appliqués à tous les plans", action: { label: "Annuler", run: () => void history.undo().catch(report) } });
+  };
+  const show = useCallback<Probe>((picture) => probe.current?.(picture), []);
+
   const addScene = (before: number, extra: Patch<"scene"> = {}) =>
     saveScene
       .mutateAsync({ id: null, patch: { title: "Plan", contentId: content.id, position: positionBefore(placed, before), ...extra } })
@@ -121,12 +203,45 @@ function Workshop({ content, data, onRecord }: Props & { data: Data }) {
       setSelection({ type: "cue", id: created.id });
       return created.id;
     }, report);
+  const newLayer = (patch: Patch<"layer">) =>
+    saveLayer.mutateAsync({ id: null, patch }).then((created) => {
+      history.add({ undo: () => drawnLayers.remove.mutateAsync(created.id), redo: () => drawnLayers.restore.mutateAsync(created.id) });
+      setSelection({ type: "layer", id: created.id });
+    }, report);
+  const addLayer = (asset: Asset, startMs: number, lane?: number) => {
+    if (!isPicture(asset)) return toast({ text: "Un calque attend une image ou une vidéo", tone: "error" });
+    const left = total - startMs;
+    const natural = asset.category === "video" ? asset.durationMs : 4000;
+    const durationMs = Math.max(500, left > 500 ? Math.min(natural, left) : natural);
+    void newLayer({
+      title: asset.title,
+      contentId: content.id,
+      assetId: asset.id,
+      startMs,
+      durationMs,
+      lane: lane ?? freeLayerLane(layers, startMs, startMs + durationMs),
+      volume: asset.hasAudio ? 1 : 0,
+      ...fitIn({ w: asset.width, h: asset.height }, frame, 0.6),
+    });
+    // Juste après son arrivée : à sa première image, un fondu est encore invisible.
+    if (playback.time < startMs + 400 || playback.time >= startMs + durationMs) playback.seek(startMs + 400);
+  };
+  const arrangeLayer = (kind: Arrangement) => {
+    if (!layer) return;
+    const place = arrange(kind, frame);
+    void history.together(async () => {
+      await patchLayer(layer.id, { ...place.layer, rotation: 0 });
+      for (const p of placed) if (p.start < layer.startMs + layer.durationMs && p.end > layer.startMs) await patchScene(p.scene.id, { area: kind === "full" ? WHOLE : place.scene });
+    });
+  };
   /** Un plan qui n'a pas de texte prend la durée de sa vidéo. */
   const pictureOf = (asset: Asset, hasText: boolean): Patch<"scene"> => ({
     assetId: asset.id,
     state: "done",
     inMs: 0,
     ...(!hasText && asset.durationMs > 0 ? { durationMs: asset.durationMs } : {}),
+    speed: 1,
+    framing: [],
   });
   const assign = (sceneId: string, assetId: string) => {
     const asset = assets.find((a) => a.id === assetId);
@@ -174,7 +289,8 @@ function Workshop({ content, data, onRecord }: Props & { data: Data }) {
       const { id: _id, createdAt: _date, position: _position, ...copy } = scene.scene;
       void history.together(async () => {
         await patchScene(scene.scene.id, { durationMs: at });
-        await addScene(scene.number, { ...copy, narration: "", transition: "none", inMs: copy.inMs + (scene.asset?.category === "video" ? at : 0), durationMs: copy.durationMs - at });
+        const inMs = copy.inMs + (scene.asset?.category === "video" ? Math.round(at * copy.speed) : 0);
+        await addScene(scene.number, { ...copy, narration: "", transition: "none", inMs, durationMs: copy.durationMs - at, framing: shiftFraming(copy.framing, at) });
       });
     } else if (cue) {
       const at = time - cue.startMs;
@@ -185,12 +301,22 @@ function Workshop({ content, data, onRecord }: Props & { data: Data }) {
         await patchCue(cue.id, { durationMs: at, fadeOutMs: 0 });
         await newCue({ ...copy, startMs: time, inMs: cue.inMs + at, durationMs: cue.durationMs - at, fadeInMs: 0 });
       });
+    } else if (layer) {
+      const at = time - layer.startMs;
+      if (at < 300 || layer.durationMs - at < 300) return toast({ text: "Place d’abord le curseur à l’intérieur du calque choisi" });
+      const { id: _id, createdAt: _date, ...copy } = layer;
+      const film = assets.find((a) => a.id === layer.assetId)?.category === "video";
+      void history.together(async () => {
+        await patchLayer(layer.id, { durationMs: at, exit: "none" });
+        await newLayer({ ...copy, startMs: time, inMs: film && !layer.repeat ? layer.inMs + at : layer.inMs, durationMs: layer.durationMs - at, entrance: "none" });
+      });
     }
   };
   /** Le son quitte l'image et devient un morceau de la piste voix. */
   const detach = () => {
     const asset = scene?.asset;
     if (!scene || !asset) return;
+    if (scene.scene.speed !== 1) return toast({ text: "Remets d’abord la vitesse du plan à « Normale » : le son détaché ne serait plus calé" });
     const { inMs, volume } = scene.scene;
     const durationMs = Math.min(scene.scene.durationMs, asset.durationMs - inMs);
     if (durationMs < 100) return toast({ text: "Ce passage n’a pas de son" });
@@ -223,25 +349,29 @@ function Workshop({ content, data, onRecord }: Props & { data: Data }) {
   /** `null` retire la piste. */
   const setLane = (target: Lane, change: Partial<Lane> | null) => {
     const others = content.lanes.filter((l) => laneId(l) !== laneId(target));
-    void patchContent(content.id, { lanes: change ? [...others, { ...target, ...change }] : others });
     if (!change) setSelection(null);
+    return patchContent(content.id, { lanes: change ? [...others, { ...target, ...change }] : others });
   };
   const addLane = (track: Track) => {
     const index = rows.filter((l) => l.track === track).length;
-    const added: Lane = { track, index, volume: 1, muted: false };
+    const added = plainLane(track, index);
     void patchContent(content.id, { lanes: [...content.lanes, added] });
     setSelection({ type: "lane", id: laneId(added) });
   };
+  const strips = [laneOf(content.lanes, "film", 0), ...rows];
+  const shownStrips = strips.map((l) => (laneDraft && laneId(l) === laneId(laneDraft) ? laneDraft : l));
+  const chosen = shownStrips.find((l) => laneId(l) === strip);
   const deleteSelection = () => {
     if (scene) removeScene(scene.scene.id, `Plan ${scene.number}`);
     if (cue) removeCue(cue.id, cue.title);
-    if (scene || cue) setSelection(null);
+    if (layer) removeLayer(layer.id, layer.title);
+    if (scene || cue || layer) setSelection(null);
   };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
-      if (target.closest("input, textarea, select, dialog, video, audio, [role=separator]")) return;
+      if (target.closest("input, textarea, select, dialog, video, audio, [role=separator], [role=slider]")) return;
       if ((e.ctrlKey || e.metaKey) && ["z", "y"].includes(e.key.toLowerCase())) {
         e.preventDefault();
         void (e.shiftKey || e.key.toLowerCase() === "y" ? history.redo() : history.undo()).catch(report);
@@ -265,7 +395,7 @@ function Workshop({ content, data, onRecord }: Props & { data: Data }) {
 
   return (
     <div
-      className={`atelier ${importer.over ? "receiving" : ""}`}
+      className={`atelier page-${page} ${importer.over ? "receiving" : ""}`}
       style={{ "--library": `${library.open ? library.size : 0}px`, "--inspector": `${inspector.open ? inspector.size : 0}px`, "--timeline": `${timeline.size}px` } as CSSProperties}
       {...importer.dropZone}
     >
@@ -279,10 +409,29 @@ function Workshop({ content, data, onRecord }: Props & { data: Data }) {
           onClose={() => setComposing(false)}
         />
       )}
-      {library.open && <LibraryPanel
+      {capturing && (
+        <ScreenDialog contentId={content.id} target={scene ? { id: scene.scene.id, number: scene.number, filled: scene.asset !== undefined } : null} onClose={() => setCapturing(false)} />
+      )}
+      {page === "image" && library.open && look && <Looks look={look} asset={target?.asset} tables={tables} urls={urls} onDraft={lookDraft} onSave={lookSave} />}
+      {page === "image" && library.open && !look && <section className="library" />}
+      {page === "sound" && (
+        <MixerView
+          content={content}
+          lanes={shownStrips}
+          mixer={mixer}
+          playback={playback}
+          selected={strip}
+          solo={solo}
+          onSelect={setStrip}
+          onLane={(target, change) => void setLane(target, change)}
+          onMaster={(masterVolume) => void patchContent(content.id, { masterVolume })}
+          onSolo={(id) => setSolo(new Set(solo.has(id) ? [...solo].filter((s) => s !== id) : [...solo, id]))}
+        />
+      )}
+      {page === "atelier" && library.open && <LibraryPanel
         content={content}
         assets={assets}
-        used={new Set([...placed.map((p) => p.scene.assetId), ...cues.map((c) => c.assetId)])}
+        used={new Set([...placed.map((p) => p.scene.assetId), ...cues.map((c) => c.assetId), ...layers.map((l) => l.assetId)])}
         jobs={jobs}
         uploads={importer.uploads}
         urls={urls}
@@ -301,6 +450,11 @@ function Workshop({ content, data, onRecord }: Props & { data: Data }) {
           if (target) setFilming(target.scene.id);
           else toast({ text: "Crée d’abord un plan : la vidéo filmée s’y placera", tone: "error" });
         }}
+        onScreen={() => {
+          playback.pause();
+          setCapturing(true);
+        }}
+        onOverlay={(asset) => addLayer(asset, Math.round(playback.time))}
         onImport={() => void importer.choose()}
         onUse={use}
         onView={(asset) => {
@@ -308,7 +462,7 @@ function Workshop({ content, data, onRecord }: Props & { data: Data }) {
           setViewing(asset.id);
         }}
       />}
-      {library.open && <Splitter panel="library" />}
+      {library.open && page !== "sound" && <Splitter panel="library" />}
       {render && !renderHidden ? (
         <RenderStage job={render} aspect={content.aspect} urls={urls} onHide={() => setRenderHidden(true)} />
       ) : viewed ? (
@@ -316,19 +470,75 @@ function Workshop({ content, data, onRecord }: Props & { data: Data }) {
       ) : placed.length === 0 ? (
         <NoScenes content={content} onAdd={() => void addScene(0)} />
       ) : (
-        <Stage content={content} placed={placed} cues={cues} assets={assets} models={models} voice={voice} urls={urls} playback={playback} />
+        <Stage
+          content={content}
+          placed={shownPlaced}
+          cues={cues}
+          assets={assets}
+          models={models}
+          voice={voice}
+          urls={urls}
+          playback={playback}
+          layers={shownLayers}
+          mixer={mixer}
+          probe={page === "image" && look ? show : undefined}
+          probed={layer?.id}
+          handles={layer && page === "atelier" && (
+            <LayerHandles layer={shownLayers.find((l) => l.id === layer.id)!} playback={playback} onDraft={(change) => setDraft(change && { kind: "layer", id: layer.id, change })} onSave={(change) => commit({ kind: "layer", id: layer.id, change })} />
+          )}
+        />
       )}
       {inspector.open && <Splitter panel="inspector" />}
-      {inspector.open && <Inspector
+      {inspector.open && page === "image" && (
+        <Adjustments name={target?.name ?? null} look={look} probe={probe} comparing={comparing} onCompare={setComparing} onDraft={lookDraft} onSave={lookSave} onEverywhere={target?.kind === "scene" && placed.length > 1 ? lookEverywhere : null} />
+      )}
+      {inspector.open && page === "sound" && (chosen ? (
+        <LaneDetails
+          key={strip}
+          lane={chosen}
+          lanes={shownStrips}
+          mixer={mixer}
+          onDraft={(change) => setLaneDraft(change && { ...chosen, ...change })}
+          onSave={(change) => {
+            const next = { ...chosen, ...change };
+            setLaneDraft(next);
+            void setLane(next, {}).then(() => setLaneDraft((now) => (now === next ? null : now)));
+          }}
+        />
+      ) : (
+        <OutputDetails content={content} onMaster={(masterVolume) => void patchContent(content.id, { masterVolume })} onLoudness={(loudness) => void patchContent(content.id, { loudness })} />
+      ))}
+      {inspector.open && page === "atelier" && layer && (
+        <aside className="inspector" aria-label="Réglages">
+          <LayerSettings
+            key={layer.id}
+            layer={layer}
+            asset={assets.find((a) => a.id === layer.assetId)}
+            frame={frame}
+            total={total}
+            playback={playback}
+            onDraft={(change) => setDraft(change && { kind: "layer", id: layer.id, change })}
+            onArrange={arrangeLayer}
+            onLook={() => onPage("image")}
+            onDelete={deleteSelection}
+            onClose={() => setSelection(null)}
+          />
+        </aside>
+      )}
+      {inspector.open && page === "atelier" && !layer && <Inspector
         content={content}
-        scene={scene}
+        scene={scene && shownPlaced[scene.number - 1]}
+        urls={urls}
+        onDraftScene={(change) => setDraft(scene && change ? { kind: "scene", id: scene.scene.id, change } : null)}
+        onSaveScene={(change) => scene && commit({ kind: "scene", id: scene.scene.id, change })}
+        onLook={() => onPage("image")}
         cue={cue}
         lane={lane}
         asked={selection?.transition ? selection : null}
         models={models}
         onDetach={detach}
         onEverywhere={transitionEverywhere}
-        onLane={setLane}
+        onLane={(target, change) => void setLane(target, change)}
         placed={placed}
         cues={cues}
         assets={assets}
@@ -347,9 +557,15 @@ function Workshop({ content, data, onRecord }: Props & { data: Data }) {
       <Timeline
         placed={placed}
         cues={cues}
+        layers={layers}
+        onAddLayer={(id, startMs, lane) => {
+          const asset = assets.find((a) => a.id === id);
+          if (asset) addLayer(asset, startMs, lane);
+        }}
+        onChangeLayer={(id, change) => void patchLayer(id, change)}
         lanes={content.lanes}
         onAddLane={addLane}
-        onMute={(target) => setLane(target, { muted: !target.muted })}
+        onMute={(target) => void setLane(target, { muted: !target.muted })}
         assets={assets}
         total={total}
         playback={playback}
@@ -358,6 +574,9 @@ function Workshop({ content, data, onRecord }: Props & { data: Data }) {
         onSelect={(next) => {
           setViewing(null);
           setSelection(next);
+          if (next?.type === "lane") setStrip(next.id);
+          const played = next?.type === "cue" && cues.find((c) => c.id === next.id);
+          if (played) setStrip(busId(played.track, played.lane));
         }}
         onMoveScene={(id, before) => {
           const from = placed.findIndex((p) => p.scene.id === id);

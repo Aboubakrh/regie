@@ -6,6 +6,7 @@ mod interface;
 use std::{path::PathBuf, sync::Arc, thread, time::Duration};
 
 use application::{
+    capture::Captures,
     filming::Filming,
     jobs::Jobs,
     ports::{MediaTools, MediaVault, Store},
@@ -24,6 +25,7 @@ use infrastructure::{
     media_server::MediaServer,
     microphone::FfmpegMicrophone,
     model::{self, WhisperModel},
+    screen::{Monitor, SystemScreen},
     sqlite::SqliteStore,
     sync_engine::{Event, SyncEngine},
     vault::FileVault,
@@ -113,6 +115,14 @@ pub fn run() {
             commands::filming_free_cable,
             commands::filming_forget_phone,
             commands::filming_tap,
+            commands::screen_choice,
+            commands::screen_state,
+            commands::start_screen,
+            commands::finish_screen,
+            commands::discard_screen,
+            commands::import_tables,
+            commands::color_table,
+            commands::measure_loudness,
             commands::speech_status,
             commands::install_speech,
             commands::cancel_install_speech,
@@ -128,6 +138,9 @@ pub fn run() {
             // Le micro ne reste jamais ouvert derrière une fenêtre fermée.
             if let RunEvent::WindowEvent { event: WindowEvent::Destroyed, .. } | RunEvent::Exit = event {
                 let _ = app.state::<Arc<Recordings>>().close();
+            }
+            if let RunEvent::Exit = event {
+                app.state::<Arc<Captures>>().close();
             }
             // Sans code, c'est la dernière fenêtre qui se ferme, pas « Quitter ».
             if let RunEvent::ExitRequested { code: None, api, .. } = event
@@ -200,6 +213,17 @@ fn compose(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         },
     ));
     let handle = app.clone();
+    let (screens, window, changed) = (app.clone(), app.clone(), app.clone());
+    app.manage(Captures::new(
+        Arc::new(SystemScreen::new(move || monitors(&screens))),
+        vault.clone(),
+        studio.clone(),
+        move |hidden| background::hide_window(&window, hidden),
+        move |state| {
+            background::show_capture(&changed, &state.step);
+            let _ = changed.emit("screen-changed", state);
+        },
+    ));
     app.manage(Recordings::new(Arc::new(FfmpegMicrophone), vault, studio.clone(), move |level| {
         let _ = handle.emit("voice-level", level);
     }));
@@ -255,6 +279,18 @@ fn compose(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         }
     });
     Ok(())
+}
+
+fn monitors(app: &AppHandle) -> Vec<Monitor> {
+    let found = app.available_monitors().unwrap_or_default();
+    let monitor = |m: tauri::Monitor| Monitor {
+        name: m.name().cloned().unwrap_or_default(),
+        x: m.position().x,
+        y: m.position().y,
+        width: m.size().width,
+        height: m.size().height,
+    };
+    found.into_iter().map(monitor).collect()
 }
 
 /// Dossiers des vidéos, faciles à retrouver dans l'explorateur de fichiers.

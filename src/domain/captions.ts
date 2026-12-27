@@ -7,14 +7,14 @@ export function placeCaptions(placed: Placed[], cues: Cue[], assets: Asset[], la
   const heard = [
     ...cues
       .filter((c) => c.track === "voice" && c.volume * laneVolume(lanes, c.track, c.lane) > 0)
-      .map((c) => ({ asset: assets.find((a) => a.id === c.assetId), start: c.startMs, from: c.inMs, length: c.durationMs })),
-    ...placed.filter((p) => p.scene.volume > 0).map((p) => ({ asset: p.asset, start: p.start, from: p.scene.inMs, length: p.scene.durationMs })),
+      .map((c) => ({ asset: assets.find((a) => a.id === c.assetId), start: c.startMs, from: c.inMs, length: c.durationMs, speed: 1 })),
+    ...placed.filter((p) => p.scene.volume > 0).map((p) => ({ asset: p.asset, start: p.start, from: p.scene.inMs, length: Math.floor(p.scene.durationMs * p.scene.speed), speed: p.scene.speed })),
   ];
   const all = heard
-    .flatMap(({ asset, start, from, length }) =>
+    .flatMap(({ asset, start, from, length, speed }) =>
       (asset?.captions ?? [])
         .filter((c) => c.endMs > from && c.startMs < from + length && c.text.trim())
-        .map((c) => ({ startMs: Math.max(c.startMs, from) - from + start, endMs: Math.min(c.endMs, from + length) - from + start, text: c.text })),
+        .map((c) => ({ startMs: Math.round((Math.max(c.startMs, from) - from) / speed) + start, endMs: Math.round((Math.min(c.endMs, from + length) - from) / speed) + start, text: c.text })),
     )
     .sort((a, b) => a.startMs - b.startMs);
   let end = 0;

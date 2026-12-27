@@ -7,15 +7,15 @@ import { Button, DraftArea, IconButton, Select, Tabs } from "../../ui/controls";
 import { DateInput } from "../../ui/DateInput";
 import { Empty, LoadError, SkeletonRows, useToast } from "../../ui/feedback";
 import { PanelToggle, Splitter, usePanel } from "../../ui/panels";
-import { Atelier } from "../atelier/Atelier";
+import { Atelier, type Page } from "../atelier/Atelier";
 import { ExportDialog } from "../atelier/ExportDialog";
 import { DictationDialog } from "../speech/DictationDialog";
 import { Reader } from "../reader/Reader";
 import { usePatch } from "../usePatch";
 import { useUndoableRemove } from "../useUndoableRemove";
 
-export type EditorTab = "text" | "atelier";
-const TABS: Record<EditorTab, string> = { text: "Texte", atelier: "Atelier" };
+export type EditorTab = "text" | Page;
+const TABS: Record<EditorTab, string> = { text: "Texte", atelier: "Montage", image: "Image", sound: "Son" };
 
 interface Props {
   id: string;
@@ -52,7 +52,8 @@ export function ContentEditor({ id, tab, onTab, onOpen, onBack }: Props) {
 
   const set = (change: Partial<Content>) => patch(id, change);
   const isVideo = content.format === "video";
-  const inAtelier = isVideo && tab === "atelier";
+  const page = isVideo && tab !== "text" ? tab : null;
+  const inAtelier = page !== null;
   const setTitle = (title: string) => {
     if (title.trim()) set({ title: title.trim() });
   };
@@ -63,7 +64,7 @@ export function ContentEditor({ id, tab, onTab, onOpen, onBack }: Props) {
         <h1>{content.title}</h1>
         {isVideo && <Tabs label="Partie du contenu" value={tab} options={TABS} onChange={onTab} />}
         <div className="end">
-          {inAtelier && <PanelToggle panel="library" />}
+          {inAtelier && page !== "sound" && <PanelToggle panel="library" />}
           <PanelToggle panel={inAtelier ? "inspector" : "details"} />
           <Button icon={BookOpen} title="Lire le script en plein écran, ou l’enregistrer" aria-label="Lire" onClick={() => setReading("read")}><span className="wide-only">Lire</span></Button>
           {!inAtelier && <Button icon={Microphone} title="Parler au lieu d’écrire" onClick={() => setDictating(true)}>Dicter</Button>}
@@ -78,7 +79,7 @@ export function ContentEditor({ id, tab, onTab, onOpen, onBack }: Props) {
           />
         </div>
       </header>
-      {inAtelier ? <Atelier content={content} onRecord={() => setReading("record")} /> : (
+      {page ? <Atelier content={content} page={page} onPage={onTab} onRecord={() => setReading("record")} /> : (
       <div className="editor" style={{ "--details": `${details.open ? details.size : 0}px` } as CSSProperties}>
         <div className="editor-main">
           <DraftArea label="Titre" singleLine value={content.title} onSave={setTitle} />

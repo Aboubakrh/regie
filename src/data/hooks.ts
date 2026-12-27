@@ -1,9 +1,10 @@
+import { PLAIN, isPlain } from "../domain/picture";
 import { RAW, sameTreatment } from "../domain/voice";
 import { useEffect, useMemo } from "react";
 import { QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { scriptStats } from "../domain/labels";
 import { laneVolume } from "../domain/timeline";
-import type { Aspect, Asset, Cue, EntityMap, Job, Kind, Lane, Patch, Span, Treatment } from "../domain/types";
+import type { Aspect, Asset, CaptureState, Cue, EntityMap, Grade, Job, Kind, Lane, Patch, Span, Treatment } from "../domain/types";
 import { gateway } from "./gateway";
 
 export const queryClient = new QueryClient({
@@ -102,6 +103,26 @@ export function useTreated(treatment: Treatment, hash: string | undefined): stri
   return wanted && !isError ? data : null;
 }
 
+/** Table de couleurs calculée par Rust, la même que pour l'export. `undefined` : rien à changer. */
+export function useColorTable(grade: Grade): ArrayBuffer | undefined {
+  const plain = isPlain(grade);
+  // La force n'agit que sur un filtre ou une table.
+  const wanted = Object.keys(PLAIN).map((key) => grade[key as keyof Grade]);
+  const { data } = useQuery({
+    queryKey: ["table", wanted],
+    queryFn: () => gateway.colorTable(grade),
+    enabled: !plain,
+    placeholderData: (former) => former,
+    gcTime: 60_000,
+  });
+  return plain || !data?.byteLength ? undefined : data;
+}
+
+/** Enregistrement de l'écran en cours. */
+export const useScreen = () => useQuery({ queryKey: screenKey, queryFn: gateway.screenState }).data ?? NO_SCREEN;
+const screenKey = ["screen"] as const;
+const NO_SCREEN: CaptureState = { step: "idle", elapsedMs: 0, assetId: null, sceneId: null, title: null, error: null };
+
 /** Image des étapes d'un modèle de transition, dessinée à la première demande. */
 export function useStrip(asset: Asset | undefined, aspect: Aspect): string | undefined {
   return useQuery({
@@ -150,6 +171,7 @@ export function useLiveUpdates(onMessage: (text: string) => void) {
       gateway.onJobsChanged(() => void client.invalidateQueries({ queryKey: jobsKey })),
       gateway.onTransfersChanged(() => void client.invalidateQueries({ queryKey: transfersKey })),
       gateway.onMessage(onMessage),
+      gateway.onScreenChanged((state) => client.setQueryData(screenKey, state)),
       gateway.onSyncChanged(() => void client.invalidateQueries({ queryKey: syncKey })),
     ];
     return () => stops.forEach((stop) => void stop.then((off) => off()));

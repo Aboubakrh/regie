@@ -8,6 +8,7 @@ import { GuideView } from "../features/guide/GuideView";
 import { ProductionView } from "../features/production/ProductionView";
 import { ResourcesView } from "../features/resources/ResourcesView";
 import { RoutinesView } from "../features/routines/RoutinesView";
+import { ScreenStatus } from "../features/screen/ScreenStatus";
 import { SettingsView } from "../features/settings/SettingsView";
 import { TasksView } from "../features/tasks/TasksView";
 import { TransfersView } from "../features/transfers/TransfersView";
@@ -75,6 +76,7 @@ export function App() {
           }[section]
         )}
       </main>
+      <ScreenStatus />
       {newContent !== null && (
         <NewContentDialog
           date={newContent}

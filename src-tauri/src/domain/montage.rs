@@ -2,8 +2,11 @@
 use std::path::PathBuf;
 
 use super::{
+    console::Bus,
     entity::{Aspect, CaptionEffect, CaptionPlace, CaptionStyle, Fit},
     export::Export,
+    grade::Table,
+    picture::{Area, Doses, Entrance, Framing, Key, Mode, Shape},
     transcript::Caption,
     transition::{Blend, Transition},
 };
@@ -47,9 +50,22 @@ pub struct CaptionLook {
     pub accent: String,
 }
 
+/// Couleurs et effets d'une image.
+#[derive(Debug, Clone, Default)]
+pub struct Finish {
+    pub table: Option<Table>,
+    pub doses: Doses,
+}
+
 #[derive(Debug, Clone)]
 pub struct Clip {
     pub source: Source,
+    /// Largeur et hauteur du fichier. 0 si elles sont inconnues.
+    pub size: (u32, u32),
+    pub speed: f64,
+    pub framing: Vec<Framing>,
+    pub area: Area,
+    pub finish: Finish,
     pub in_ms: u64,
     pub duration_ms: u64,
     pub fit: Fit,
@@ -59,8 +75,33 @@ pub struct Clip {
     pub crossing: Option<Crossing>,
 }
 
+/// Image ou vidéo posée par-dessus les plans.
+#[derive(Debug, Clone)]
+pub struct Overlay {
+    pub path: PathBuf,
+    pub still: bool,
+    pub size: (u32, u32),
+    pub start_ms: u64,
+    pub in_ms: u64,
+    pub duration_ms: u64,
+    pub repeat: bool,
+    /// Centre et taille, en fractions de l'écran.
+    pub place: Area,
+    pub rotation: f64,
+    pub opacity: f64,
+    pub mode: Mode,
+    pub shape: Shape,
+    pub key: Key,
+    pub entrance: Entrance,
+    pub exit: Entrance,
+    pub motion_ms: u64,
+    pub finish: Finish,
+}
+
 #[derive(Debug, Clone)]
 pub struct Sound {
+    /// Rang de sa piste dans `Montage::buses`.
+    pub bus: usize,
     pub path: PathBuf,
     pub start_ms: u64,
     pub in_ms: u64,
@@ -77,7 +118,14 @@ pub struct Montage {
     pub aspect: Aspect,
     pub export: Export,
     pub clips: Vec<Clip>,
+    /// Du dessous vers le dessus.
+    pub layers: Vec<Overlay>,
     pub sounds: Vec<Sound>,
+    /// Le premier reçoit le son d'origine des plans.
+    pub buses: Vec<Bus>,
+    pub master_volume: f64,
+    /// Volume perçu visé, en LUFS.
+    pub loudness: Option<f64>,
     /// Sous-titres placés dans le temps de la vidéo.
     pub captions: Vec<Caption>,
     pub look: CaptionLook,
@@ -135,7 +183,7 @@ impl Montage {
     }
 }
 
-fn to_frames(ms: u64, fps: u64) -> u64 {
+pub fn to_frames(ms: u64, fps: u64) -> u64 {
     (ms * fps + 500) / 1_000
 }
 
@@ -148,6 +196,11 @@ mod tests {
     fn les_arrondis_ne_s_accumulent_pas() {
         let clip = Clip {
             source: Source::Missing,
+            size: (0, 0),
+            speed: 1.0,
+            framing: vec![],
+            area: Area::default(),
+            finish: Finish::default(),
             in_ms: 0,
             duration_ms: 1_015,
             fit: Fit::Cover,
@@ -166,7 +219,11 @@ mod tests {
             aspect: Aspect::Portrait,
             export: Export::new(&Settings::default(), false),
             clips: vec![clip; 60],
+            layers: vec![],
             sounds: vec![],
+            buses: vec![],
+            master_volume: 1.0,
+            loudness: None,
             captions: vec![],
             look,
             ending_ms: 0,

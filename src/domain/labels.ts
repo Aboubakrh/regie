@@ -1,4 +1,4 @@
-import type { Blend, CaptionEffect, CaptionPlace, CaptionStyle, Quality, Transition, Aspect, Content, Fit, Format, Job, Platform, Resource, SceneState, Section, Status, Style, Track } from "./types";
+import type { Bus, EffectKind, Entrance, Filter, Key, Mode, Shape, Blend, CaptionEffect, CaptionPlace, CaptionStyle, Quality, Transition, Aspect, Content, Fit, Format, Job, Platform, Resource, SceneState, Section, Status, Style, Track } from "./types";
 
 export const STATUSES: Status[] = ["idea", "script", "production", "ready", "published"];
 export const statusLabel: Record<Status, string> = {
@@ -76,7 +76,55 @@ export const blendLabel: Record<Blend, string> = {
 };
 export const qualityLabel: Record<Quality, string> = { light: "Légère", standard: "Normale", high: "Élevée" };
 export const captionPlaceLabel: Record<CaptionPlace, string> = { bottom: "En bas", middle: "Au milieu", top: "En haut" };
-export const fitLabel: Record<Fit, string> = { cover: "Remplir le cadre", contain: "Image entière" };
+export const fitLabel: Record<Fit, string> = { cover: "Remplir le cadre", contain: "Image entière", blur: "Image entière, fond flou" };
+export const filterLabel: Record<Filter, string> = {
+  none: "Aucun",
+  clean: "Net",
+  vivid: "Vif",
+  warm: "Chaud",
+  cold: "Froid",
+  cinema: "Cinéma",
+  film: "Pellicule",
+  night: "Nuit",
+  retro: "Rétro",
+  sepia: "Sépia",
+  mono: "Noir et blanc",
+  noir: "Noir intense",
+  negative: "Négatif",
+};
+export const effectLabel: Record<EffectKind, string> = {
+  blur: "Flou",
+  glow: "Lueur",
+  sharpen: "Netteté",
+  vignette: "Bords sombres",
+  grain: "Grain",
+  film: "Vieux film",
+  vhs: "Cassette VHS",
+  glitch: "Bug d’image",
+  rgb: "Couleurs décalées",
+  pixel: "Gros pixels",
+  scan: "Lignes d’écran",
+  mirror: "Miroir",
+  flip: "Retourner",
+  shake: "Tremblement",
+  pulse: "Battement",
+  flash: "Flash au début",
+  bars: "Bandes de cinéma",
+};
+export const modeLabel: Record<Mode, string> = {
+  normal: "Normal",
+  screen: "Lumière (enlève le noir)",
+  multiply: "Ombre (enlève le blanc)",
+  overlay: "Incrustation",
+  softlight: "Incrustation douce",
+  lighten: "Garde le plus clair",
+  darken: "Garde le plus sombre",
+  difference: "Différence",
+};
+export const shapeLabel: Record<Shape, string> = { rect: "Droit", rounded: "Arrondi", circle: "Rond" };
+export const keyLabel: Record<Key, string> = { none: "Aucun", green: "Fond vert", blue: "Fond bleu" };
+export const entranceLabel: Record<Entrance, string> = { none: "Aucun", fade: "Fondu", left: "Par la gauche", right: "Par la droite", up: "Par le haut", down: "Par le bas" };
+export const busLabel: Record<Bus, string> = { film: "Plans", voice: "Voix", music: "Musique", sfx: "Bruitages" };
 export const trackLabel: Record<Track, string> = { voice: "Voix", music: "Musique", sfx: "Bruitages" };
 export const jobLabel: Record<Job["kind"], string> = {
   writing: "En cours d’écriture",

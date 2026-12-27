@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 
 /** Horloge du montage. Les lecteurs vidéo et audio la suivent, jamais l'inverse. */
 export class Playback {
@@ -9,6 +9,8 @@ export class Playback {
   original = false;
   /** Faux pendant qu'une vidéo se charge : l'horloge l'attend. */
   isReady: () => boolean = () => true;
+  /** Réveille la sortie son : le navigateur l’exige pendant un clic. */
+  wake: () => void = () => {};
   private listeners = new Set<() => void>();
   private frame = 0;
   private last = 0;
@@ -36,7 +38,7 @@ export class Playback {
 
   setTotal(total: number) {
     this.total = total;
-    if (this.time > total) this.seek(total);
+    this.seek(this.time);
   }
 
   toggle() {
@@ -54,6 +56,7 @@ export class Playback {
     if (this.playing || this.total === 0) return;
     if (this.time >= this.total - 30) this.time = 0;
     this.playing = true;
+    this.wake();
     this.last = performance.now();
     this.frame = requestAnimationFrame(this.tick);
     this.emit();
@@ -90,4 +93,49 @@ export function usePlayback(total: number): Playback {
 /** Ne redessine que si la valeur choisie change. */
 export function usePlaybackValue<T extends string | number | boolean>(playback: Playback, select: (p: Playback) => T): T {
   return useSyncExternalStore(playback.subscribe, () => select(playback));
+}
+
+/** Garde un lecteur calé sur l'horloge du montage. */
+export function useFollow(
+  ref: RefObject<HTMLMediaElement | null>,
+  playback: Playback,
+  target: (time: number) => number | null,
+  playing: boolean,
+  speed = 1,
+  /** Faux pour une image. */
+  enabled = true,
+) {
+  const wanted = useRef(target);
+  useEffect(() => {
+    wanted.current = target;
+  });
+  useEffect(() => {
+    const media = ref.current;
+    if (!media || !enabled) return;
+    media.playbackRate = speed;
+    const follow = () => {
+      const at = wanted.current(playback.time);
+      if (media.playbackRate !== speed) media.playbackRate = speed;
+      if (at === null || media.readyState === 0) {
+        if (!media.paused) media.pause();
+        return;
+      }
+      const seconds = Math.min(at / 1000, Math.max(0, (media.duration || 0) - 0.04));
+      const drift = Math.abs(media.currentTime - seconds);
+      // En lecture, un petit écart est inaudible ; un saut, lui, s'entend.
+      if (drift > (playing ? 0.25 * Math.max(1, speed) : 0.02) && !media.seeking) media.currentTime = seconds;
+      const finished = at / 1000 >= (media.duration || 0) - 0.04;
+      if (playing && media.paused && !finished) void media.play().catch(() => {});
+      if ((!playing || finished) && !media.paused) media.pause();
+    };
+    follow();
+    const stop = playback.subscribe(follow);
+    media.addEventListener("loadedmetadata", follow);
+    media.addEventListener("seeked", follow);
+    return () => {
+      stop();
+      media.removeEventListener("loadedmetadata", follow);
+      media.removeEventListener("seeked", follow);
+    };
+  }, [ref, playback, playing, speed, enabled]);
 }

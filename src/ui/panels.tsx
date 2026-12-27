@@ -8,7 +8,7 @@ const PANELS = {
   library: { label: "Fichiers", size: 256, min: 200, max: 520, side: "left" },
   inspector: { label: "Réglages", size: 280, min: 220, max: 520, side: "right" },
   details: { label: "Fiche", size: 272, min: 220, max: 460, side: "right" },
-  timeline: { label: "Ligne de temps", size: 218, min: 218, max: 520, side: "bottom" },
+  timeline: { label: "Ligne de temps", size: 252, min: 218, max: 520, side: "bottom" },
 } as const;
 export type PanelName = keyof typeof PANELS;
 

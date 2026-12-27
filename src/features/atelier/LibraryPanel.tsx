@@ -1,8 +1,8 @@
-import { DownloadSimple, File, FilmStrip, FolderOpen, ImageSquare, Microphone, MusicNotes, Play, Plus, SpeakerHigh, Trash, VideoCamera, type Icon } from "@phosphor-icons/react";
+import { DownloadSimple, File, FilmStrip, FolderOpen, ImageSquare, Microphone, Monitor, MusicNotes, Play, Plus, SpeakerHigh, Stack, Trash, VideoCamera, type Icon } from "@phosphor-icons/react";
 import { gateway } from "../../data/gateway";
 import { useLibrary, type MediaUrls } from "../../data/hooks";
 import { jobLabel } from "../../domain/labels";
-import { clock, fileSize } from "../../domain/timeline";
+import { clock, fileSize, isPicture } from "../../domain/timeline";
 import type { Asset, Content, Job } from "../../domain/types";
 import { Button, IconButton, Progress } from "../../ui/controls";
 import { useToast } from "../../ui/feedback";
@@ -29,11 +29,14 @@ interface Props {
   onRecord: () => void;
   onCompose: () => void;
   onFilm: () => void;
+  onScreen: () => void;
+  /** Pose l’image ou la vidéo par-dessus les plans. */
+  onOverlay: (asset: Asset) => void;
   onUse: (asset: Asset) => void;
   onView: (asset: Asset) => void;
 }
 
-export function LibraryPanel({ content, assets, used, jobs, uploads, urls, onImport, onRecord, onCompose, onFilm, onUse, onView }: Props) {
+export function LibraryPanel({ content, assets, used, jobs, uploads, urls, onImport, onRecord, onCompose, onFilm, onScreen, onOverlay, onUse, onView }: Props) {
   const toast = useToast();
   const { data: library } = useLibrary();
   const sources = assets.filter((a) => a.origin === "import").sort((a, b) => a.title.localeCompare(b.title, "fr", { numeric: true }));
@@ -48,6 +51,7 @@ export function LibraryPanel({ content, assets, used, jobs, uploads, urls, onImp
           Dossier
         </Button>
         <Button icon={VideoCamera} onClick={onFilm} title="Avec un téléphone Android branché en USB">Filmer</Button>
+        <Button icon={Monitor} onClick={onScreen} title="Enregistre l’écran de ce PC sur un plan">Mon écran</Button>
         <Button icon={Microphone} onClick={onRecord}>Ma voix</Button>
         <Button icon={MusicNotes} onClick={onCompose}>Musique</Button>
       </div>
@@ -61,7 +65,7 @@ export function LibraryPanel({ content, assets, used, jobs, uploads, urls, onImp
         </p>
       )}
       <ul className="files">
-        {sources.map((a) => <FileRow key={a.id} asset={a} used={used.has(a.id)} urls={urls} onUse={() => onUse(a)} onView={() => onView(a)} />)}
+        {sources.map((a) => <FileRow key={a.id} asset={a} used={used.has(a.id)} urls={urls} onUse={() => onUse(a)} onOverlay={isPicture(a) ? () => onOverlay(a) : undefined} onView={() => onView(a)} />)}
       </ul>
       {renders.length > 0 && (
         <>
@@ -111,10 +115,11 @@ interface FileRowProps {
   used: boolean;
   urls: MediaUrls;
   onUse?: () => void;
+  onOverlay?: () => void;
   onView: () => void;
 }
 
-function FileRow({ asset, used, urls, onUse, onView }: FileRowProps) {
+function FileRow({ asset, used, urls, onUse, onOverlay, onView }: FileRowProps) {
   const remove = useUndoableRemove("asset");
   const Glyph = ICONS[asset.category];
   const here = urls.has(asset.hash);
@@ -144,6 +149,7 @@ function FileRow({ asset, used, urls, onUse, onView }: FileRowProps) {
         <small>{details.join(", ")}</small>
       </div>
       {onUse && asset.category !== "file" && <IconButton label="Placer dans le montage" icon={Plus} onClick={onUse} />}
+      {onOverlay && <IconButton label="Poser par-dessus les plans" icon={Stack} onClick={onOverlay} />}
       <IconButton label={`Supprimer ${asset.title}`} icon={Trash} onClick={() => remove(asset.id, asset.title)} />
     </li>
   );

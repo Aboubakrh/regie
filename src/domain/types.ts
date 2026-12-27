@@ -37,6 +37,10 @@ export interface Content extends Entity {
   endingMs: number;
   /** Pistes ajoutées ou réglées. */
   lanes: Lane[];
+  /** Volume de toute la vidéo, de 0 à 2. */
+  masterVolume: number;
+  /** Volume perçu visé à l’export, en LUFS. */
+  loudness: number | null;
   /** Date locale AAAA-MM-JJ. */
   scheduledFor: string | null;
   publishedAt: string | null;
@@ -67,7 +71,55 @@ export interface Resource extends Entity {
 }
 
 export type SceneState = "todo" | "doing" | "done";
-export type Fit = "cover" | "contain";
+export type Fit = "cover" | "contain" | "blur";
+
+/** Partie du fichier montrée à un instant du plan. `x` et `y` désignent le centre, de 0 à 1. */
+export interface Framing {
+  atMs: number;
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+/** Endroit de l’écran, en fractions. */
+export interface Area {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export type Filter = "none" | "clean" | "vivid" | "warm" | "cold" | "cinema" | "film" | "night" | "retro" | "sepia" | "mono" | "noir" | "negative";
+
+/** Réglages de -100 à 100. */
+export interface Grade {
+  exposure: number;
+  contrast: number;
+  highlights: number;
+  shadows: number;
+  saturation: number;
+  vibrance: number;
+  temperature: number;
+  tint: number;
+  fade: number;
+  filter: Filter;
+  strength: number;
+  /** Table de couleurs importée. */
+  lut: string | null;
+}
+
+export type EffectKind = "blur" | "glow" | "sharpen" | "vignette" | "grain" | "film" | "vhs" | "glitch" | "rgb" | "pixel" | "scan" | "mirror" | "flip" | "shake" | "pulse" | "flash" | "bars";
+export interface Effect {
+  kind: EffectKind;
+  /** De 0 à 100. */
+  amount: number;
+}
+
+/** Ce que la page Image règle, sur un plan ou un calque. */
+export interface Look {
+  grade: Grade;
+  effects: Effect[];
+}
 
 export interface Scene extends Entity {
   contentId: string;
@@ -84,6 +136,48 @@ export interface Scene extends Entity {
   transition: Transition;
   transitionMs: number;
   transitionAsset: string | null;
+  /** 2 : deux fois plus vite. */
+  speed: number;
+  /** Dans le temps du plan. Vide : centré. */
+  framing: Framing[];
+  area: Area;
+  grade: Grade;
+  effects: Effect[];
+}
+
+export type Mode = "normal" | "screen" | "multiply" | "overlay" | "softlight" | "lighten" | "darken" | "difference";
+export type Shape = "rect" | "rounded" | "circle";
+export type Key = "none" | "green" | "blue";
+export type Entrance = "none" | "fade" | "left" | "right" | "up" | "down";
+
+/** Image ou vidéo posée par-dessus les plans. */
+export interface Layer extends Entity {
+  contentId: string;
+  assetId: string;
+  /** Le plus grand est au-dessus. */
+  lane: number;
+  startMs: number;
+  inMs: number;
+  durationMs: number;
+  /** Centre, puis taille, en fractions de l’écran. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** En degrés. */
+  rotation: number;
+  /** De 0 à 100. */
+  opacity: number;
+  mode: Mode;
+  shape: Shape;
+  key: Key;
+  entrance: Entrance;
+  exit: Entrance;
+  motionMs: number;
+  volume: number;
+  repeat: boolean;
+  grade: Grade;
+  effects: Effect[];
 }
 
 export type NativeTransition = "fade" | "black" | "white" | "slideleft" | "slideright" | "slideup" | "slidedown" | "wipeleft" | "wiperight" | "wipeup" | "wipedown" | "circleopen" | "circleclose" | "smoothleft" | "smoothright" | "zoom";
@@ -93,10 +187,28 @@ export type Blend = "mask" | "reverse" | "alpha" | "black" | "green";
 
 /** Une piste son : `index` parmi celles du même genre. */
 export interface Lane {
-  track: Track;
+  track: Bus;
   index: number;
   volume: number;
   muted: boolean;
+  /** De -100, à gauche, à 100. */
+  pan: number;
+  eq: Band[];
+  /** Retire les graves sous cette fréquence. 0 : rien. */
+  lowCut: number;
+  /** De 0 à 100. */
+  compression: number;
+}
+
+export interface Band {
+  freq: number;
+  /** En décibels. */
+  gain: number;
+}
+
+export interface Loudness {
+  lufs: number;
+  peak: number;
 }
 
 export interface Caption {
@@ -124,6 +236,8 @@ export interface Asset extends Entity {
 }
 
 export type Track = "voice" | "music" | "sfx";
+/** Une voie de la table de mixage. « film » : le son d’origine des plans et des calques. */
+export type Bus = Track | "film";
 
 export interface Cue extends Entity {
   contentId: string;
@@ -179,6 +293,21 @@ export interface FilmingState {
   error: string | null;
 }
 
+export interface ScreenChoice {
+  /** Le bureau affiche sa propre fenêtre pour choisir quoi filmer. */
+  askedBySystem: boolean;
+  sources: Device[];
+}
+
+export interface CaptureState {
+  step: "idle" | "choosing" | "recording" | "saving";
+  elapsedMs: number;
+  assetId: string | null;
+  sceneId: string | null;
+  title: string | null;
+  error: string | null;
+}
+
 export interface SpeechStatus {
   installed: boolean;
   installing: boolean;
@@ -206,6 +335,7 @@ export interface EntityMap {
   scene: Scene;
   asset: Asset;
   cue: Cue;
+  layer: Layer;
 }
 
 export type Kind = keyof EntityMap;

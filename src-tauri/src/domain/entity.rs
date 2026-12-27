@@ -4,7 +4,10 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
 
 use super::{
+    console::{Band, Bus, flat},
     error::{Error, Result},
+    grade::Grade,
+    picture::{Area, Effect, Entrance, Framing, Key, Mode, Shape},
     transcript::Caption,
     transition::{Blend, Transition},
     voice::Treatment,
@@ -23,6 +26,8 @@ pub enum Kind {
     Asset,
     /// Son posé sur la ligne de temps.
     Cue,
+    /// Image ou vidéo posée par-dessus les plans.
+    Layer,
 }
 
 impl Kind {
@@ -35,11 +40,12 @@ impl Kind {
             Kind::Scene => "scene",
             Kind::Asset => "asset",
             Kind::Cue => "cue",
+            Kind::Layer => "layer",
         }
     }
 
     pub fn parse(s: &str) -> Option<Self> {
-        [Kind::Content, Kind::Task, Kind::Routine, Kind::Resource, Kind::Scene, Kind::Asset, Kind::Cue]
+        [Kind::Content, Kind::Task, Kind::Routine, Kind::Resource, Kind::Scene, Kind::Asset, Kind::Cue, Kind::Layer]
             .into_iter()
             .find(|k| k.as_str() == s)
     }
@@ -54,6 +60,7 @@ impl Kind {
             Kind::Scene => through::<Scene>(values),
             Kind::Asset => through::<Asset>(values),
             Kind::Cue => through::<Cue>(values),
+            Kind::Layer => through::<Layer>(values),
         }
     }
 }
@@ -134,6 +141,10 @@ pub struct Content {
     pub ending_ms: u64,
     /// Pistes son ajoutées ou réglées. Les autres gardent leur volume normal.
     pub lanes: Vec<Lane>,
+    #[serde(default = "full_volume")]
+    pub master_volume: f64,
+    /// Volume perçu visé à l'export, en LUFS.
+    pub loudness: Option<f64>,
     pub scheduled_for: Option<NaiveDate>,
     pub published_at: Option<DateTime<Utc>>,
     /// Contenu d'origine quand celui-ci est une déclinaison.
@@ -145,6 +156,10 @@ fn full_size() -> u32 {
     100
 }
 
+fn full_volume() -> f64 {
+    1.0
+}
+
 /// Réglage d'une piste son entière.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -153,19 +168,46 @@ pub struct Lane {
     pub index: u32,
     pub volume: f64,
     pub muted: bool,
+    /// De -100, tout à gauche, à 100.
+    pub pan: i32,
+    pub eq: [Band; 4],
+    /// Coupe les graves sous cette fréquence. 0 : rien.
+    pub low_cut: u32,
+    /// De 0 à 100.
+    pub compression: u32,
 }
 
 impl Default for Lane {
     fn default() -> Self {
-        Self { track: Track::Voice, index: 0, volume: 1.0, muted: false }
+        Self {
+            track: Track::Voice,
+            index: 0,
+            volume: 1.0,
+            muted: false,
+            pan: 0,
+            eq: flat(),
+            low_cut: 0,
+            compression: 0,
+        }
     }
 }
 
 impl Content {
     /// Volume de la piste où se trouve ce son : 0 si elle est coupée.
     pub fn lane_volume(&self, track: Track, index: u32) -> f64 {
-        let lane = self.lanes.iter().find(|l| l.track == track && l.index == index);
-        lane.map_or(1.0, |l| if l.muted { 0.0 } else { l.volume.clamp(0.0, 2.0) })
+        self.bus(track, index).volume
+    }
+
+    pub fn bus(&self, track: Track, index: u32) -> Bus {
+        let lane = self.lanes.iter().find(|l| l.track == track && l.index == index).cloned().unwrap_or_default();
+        let within = |v: f64, low: f64, high: f64| if v.is_finite() { v.clamp(low, high) } else { low };
+        Bus {
+            volume: if lane.muted { 0.0 } else { within(lane.volume, 0.0, 2.0) },
+            pan: f64::from(lane.pan.clamp(-100, 100)) / 100.0,
+            bands: lane.eq.map(|b| Band { freq: within(b.freq, 20.0, 18_000.0), gain: within(b.gain, -18.0, 18.0) }),
+            low_cut: f64::from(lane.low_cut.min(1_000)),
+            compression: f64::from(lane.compression.min(100)) / 100.0,
+        }
     }
 }
 
@@ -312,6 +354,8 @@ pub enum Fit {
     #[default]
     Cover,
     Contain,
+    /// Image entière, sur sa propre copie floue.
+    Blur,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -338,6 +382,13 @@ pub struct Scene {
     pub transition_ms: u64,
     /// Modèle importé, quand la transition en est un.
     pub transition_asset: Option<String>,
+    /// 2 : deux fois plus vite.
+    pub speed: f64,
+    /// Points de cadrage dans le temps du plan. Vide : centré.
+    pub framing: Vec<Framing>,
+    pub area: Area,
+    pub grade: Grade,
+    pub effects: Vec<Effect>,
     pub created_at: Option<DateTime<Utc>>,
 }
 
@@ -358,6 +409,11 @@ impl Default for Scene {
             transition: Transition::None,
             transition_ms: 500,
             transition_asset: None,
+            speed: 1.0,
+            framing: Vec::new(),
+            area: Area::default(),
+            grade: Grade::default(),
+            effects: Vec::new(),
             created_at: None,
         }
     }
@@ -413,6 +469,8 @@ pub enum Track {
     Voice,
     Music,
     Sfx,
+    /// Son d'origine des plans et des calques. N'existe que dans la table de mixage.
+    Film,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -456,6 +514,72 @@ impl Default for Cue {
             duck: 0.0,
             repeat: false,
             treatment: Treatment::default(),
+            created_at: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Layer {
+    pub title: String,
+    pub content_id: String,
+    pub asset_id: String,
+    /// Le plus grand est au-dessus.
+    pub lane: u32,
+    pub start_ms: u64,
+    pub in_ms: u64,
+    pub duration_ms: u64,
+    /// Centre, puis taille, en fractions de l'écran.
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    /// En degrés.
+    pub rotation: f64,
+    /// De 0 à 100.
+    pub opacity: u32,
+    pub mode: Mode,
+    pub shape: Shape,
+    pub key: Key,
+    pub entrance: Entrance,
+    pub exit: Entrance,
+    /// Durée de l'arrivée et du départ.
+    pub motion_ms: u64,
+    pub volume: f64,
+    /// Recommence jusqu'à remplir la durée.
+    pub repeat: bool,
+    pub grade: Grade,
+    pub effects: Vec<Effect>,
+    pub created_at: Option<DateTime<Utc>>,
+}
+
+impl Default for Layer {
+    fn default() -> Self {
+        Self {
+            title: String::new(),
+            content_id: String::new(),
+            asset_id: String::new(),
+            lane: 0,
+            start_ms: 0,
+            in_ms: 0,
+            duration_ms: 4_000,
+            x: 0.5,
+            y: 0.5,
+            w: 0.5,
+            h: 0.5,
+            rotation: 0.0,
+            opacity: 100,
+            mode: Mode::Normal,
+            shape: Shape::Rect,
+            key: Key::None,
+            entrance: Entrance::Fade,
+            exit: Entrance::Fade,
+            motion_ms: 300,
+            volume: 0.0,
+            repeat: false,
+            grade: Grade::default(),
+            effects: Vec::new(),
             created_at: None,
         }
     }

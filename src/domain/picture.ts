@@ -1,0 +1,135 @@
+/** Mêmes formules que `domain/picture.rs` : l'atelier montre ce qui sera exporté. */
+import type { Area, Effect, EffectKind, Entrance, Fit, Framing, Grade, Layer } from "./types";
+
+export const PLAIN: Grade = { exposure: 0, contrast: 0, highlights: 0, shadows: 0, saturation: 0, vibrance: 0, temperature: 0, tint: 0, fade: 0, filter: "none", strength: 100, lut: null };
+export const isPlain = (grade: Grade) => (Object.keys(PLAIN) as (keyof Grade)[]).every((key) => key === "strength" || grade[key] === PLAIN[key]);
+
+export const WHOLE: Area = { x: 0, y: 0, w: 1, h: 1 };
+export const isWhole = (area: Area) => area.w >= 1 && area.h >= 1;
+
+export interface Size {
+  w: number;
+  h: number;
+}
+
+/** Fenêtre dans le fichier, en fractions du fichier. Peut dépasser de 0 à 1. */
+export interface Window extends Size {
+  x: number;
+  y: number;
+}
+
+const limit = (v: number, low: number, high: number) => Math.min(high, Math.max(low, v));
+
+export function windowOf(framing: Framing, fit: Fit, source: Size, target: Size): Window {
+  const ratio = target.w / target.h;
+  const wide = source.w / source.h > ratio;
+  const [w, h] = wide === (fit !== "cover") ? [source.w, source.w / ratio] : [source.h * ratio, source.h];
+  const zoom = limit(framing.zoom, 1, 12);
+  const size = { w: w / zoom / source.w, h: h / zoom / source.h };
+  const center = (at: number, side: number) => (side >= 1 ? 0.5 : limit(limit(at, 0, 1), side / 2, 1 - side / 2));
+  return { x: center(framing.x, size.w) - size.w / 2, y: center(framing.y, size.h) - size.h / 2, ...size };
+}
+
+export const CENTERED: Framing = { atMs: 0, x: 0.5, y: 0.5, zoom: 1 };
+const ordered = (framing: Framing[]) => (framing.length === 0 ? [CENTERED] : [...framing].sort((a, b) => a.atMs - b.atMs));
+
+/** Fenêtre à cet instant du plan, d'un point à l'autre en douceur. */
+export function windowAt(framing: Framing[], fit: Fit, source: Size, target: Size, atMs: number): Window {
+  const points = ordered(framing);
+  const after = points.findIndex((p) => p.atMs > atMs);
+  const view = (p: Framing) => windowOf(p, fit, source, target);
+  if (after === 0) return view(points[0]);
+  if (after === -1) return view(points.at(-1)!);
+  const [a, b] = [points[after - 1], points[after]];
+  const t = (atMs - a.atMs) / (b.atMs - a.atMs);
+  const e = t * t * (3 - 2 * t);
+  const [from, to] = [view(a), view(b)];
+  const mix = (key: keyof Window) => from[key] + (to[key] - from[key]) * e;
+  return { x: mix("x"), y: mix("y"), w: mix("w"), h: mix("h") };
+}
+
+/** Quand le début d'un plan est coupé, ses points de cadrage gardent leur image. */
+export const shiftFraming = (framing: Framing[], by: number): Framing[] => {
+  if (framing.length < 2 || by === 0) return framing;
+  const moved = framing.map((p) => ({ ...p, atMs: Math.round(p.atMs - by) }));
+  const passed = ordered(moved).filter((p) => p.atMs <= 0).at(-1);
+  const kept = moved.filter((p) => p.atMs > 0);
+  return passed ? [{ ...passed, atMs: 0 }, ...kept] : kept;
+};
+
+/** Même passage du fichier, joué plus vite ou plus lentement. */
+export function withSpeed(scene: { speed: number; durationMs: number; framing: Framing[] }, speed: number) {
+  const ratio = scene.speed / speed;
+  return { speed, durationMs: Math.max(300, Math.round(scene.durationMs * ratio)), framing: scene.framing.map((p) => ({ ...p, atMs: Math.round(p.atMs * ratio) })) };
+}
+
+type Dose = "blur" | "glow" | "sharpen" | "vignette" | "grain" | "flicker" | "glitch" | "rgb" | "pixel" | "scan" | "shake" | "pulse" | "flash" | "bars" | "mirror" | "flip";
+export type Doses = Record<Dose, number>;
+const NONE: Doses = { blur: 0, glow: 0, sharpen: 0, vignette: 0, grain: 0, flicker: 0, glitch: 0, rgb: 0, pixel: 0, scan: 0, shake: 0, pulse: 0, flash: 0, bars: 0, mirror: 0, flip: 0 };
+const RECIPES: Partial<Record<EffectKind, Partial<Doses>>> = {
+  film: { grain: 0.6, vignette: 0.7, flicker: 1 },
+  vhs: { rgb: 0.4, scan: 0.6, grain: 0.5, blur: 0.05 },
+};
+
+export function dosesOf(effects: Effect[]): Doses {
+  const doses = { ...NONE };
+  for (const { kind, amount } of effects) {
+    const a = limit(amount, 0, 100) / 100;
+    if (a === 0) continue;
+    if (kind === "mirror" || kind === "flip") doses[kind] = 1;
+    else for (const [dose, share] of Object.entries(RECIPES[kind] ?? { [kind]: 1 }) as [Dose, number][]) doses[dose] = Math.min(1, doses[dose] + share * a);
+  }
+  return doses;
+}
+
+/** Transparence et décalage d'un calque pendant son arrivée et son départ. `X`, `Y` : coin haut gauche, en fractions. */
+export function motionOf(layer: Layer, time: number): { opacity: number; dx: number; dy: number } {
+  const motion = Math.min(layer.motionMs, layer.durationMs / 2);
+  const state = { opacity: 1, dx: 0, dy: 0 };
+  if (motion <= 0) return state;
+  const [left, top] = [layer.x - layer.w / 2, layer.y - layer.h / 2];
+  const pass = (side: Entrance, done: number) => {
+    const part = limit(done, 0, 1);
+    const away = (1 - part) ** 3;
+    if (side === "fade") state.opacity *= part;
+    if (side === "left") state.dx -= (left + layer.w) * away;
+    if (side === "right") state.dx += (1 - left) * away;
+    if (side === "up") state.dy -= (top + layer.h) * away;
+    if (side === "down") state.dy += (1 - top) * away;
+  };
+  pass(layer.entrance, (time - layer.startMs) / motion);
+  pass(layer.exit, (layer.startMs + layer.durationMs - time) / motion);
+  return state;
+}
+
+/** Dispositions prêtes pour montrer un écran et un visage. `scene` est la place du plan en dessous. */
+export type Arrangement = "split" | "round" | "corner" | "full";
+export const arrangementLabel: Record<Arrangement, string> = {
+  split: "Écran en haut, visage en bas",
+  round: "Visage rond dans un coin",
+  corner: "Visage dans un coin",
+  full: "Tout l’écran",
+};
+export function arrange(kind: Arrangement, frame: Size): { scene: Area; layer: Pick<Layer, "x" | "y" | "w" | "h" | "shape"> } {
+  // Au-dessus des boutons et de la légende des réseaux.
+  const side = 0.36;
+  const tall = (side * frame.w) / frame.h;
+  const inCorner = { x: 0.06 + side / 2, y: Math.min(0.7, 1 - tall / 2 - 0.04), w: side };
+  switch (kind) {
+    case "split":
+      return { scene: { x: 0, y: 0, w: 1, h: 0.55 }, layer: { x: 0.5, y: 0.775, w: 1, h: 0.45, shape: "rect" } };
+    case "round":
+      return { scene: WHOLE, layer: { ...inCorner, h: tall, shape: "circle" } };
+    case "corner":
+      return { scene: WHOLE, layer: { ...inCorner, h: Math.min(0.5, tall * 1.25), shape: "rounded" } };
+    case "full":
+      return { scene: WHOLE, layer: { x: 0.5, y: 0.5, w: 1, h: 1, shape: "rect" } };
+  }
+}
+
+/** Taille d'une image posée sans la déformer ni la couper. */
+export function fitIn(source: Size, frame: Size, share: number): Size {
+  const ratio = source.w && source.h ? source.w / source.h : 1;
+  const w = Math.min(share, (share * frame.h * ratio) / frame.w);
+  return { w, h: (w * frame.w) / ratio / frame.h };
+}

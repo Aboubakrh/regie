@@ -26,7 +26,7 @@ fn failed(e: impl ToString) -> Error {
     Error::File(e.to_string())
 }
 
-fn device_args(input: &str) -> Vec<String> {
+pub(super) fn device_args(input: &str) -> Vec<String> {
     let args: [&str; 4] = if cfg!(windows) {
         ["-f", "dshow", "-audio_buffer_size", "50"]
     } else {

@@ -11,15 +11,18 @@ use std::{
 use serde_json::Value;
 
 use super::{
-    graph::{args, render_args, strip_args},
+    graph::{Prepared, args, loudness_args, render_args, strip_args},
+    picture::{overlay_size, shape_mask, table_name},
     subtitles::Subtitles,
 };
 use crate::{
     application::ports::{MediaInfo, MediaTools, OnProgress, WAVE_RATE},
     domain::{
+        console::{Loudness, correction},
         entity::{Aspect, Category},
         error::{Error, Result},
         montage::{Look, Montage, Template},
+        picture::Shape,
         transition::{Blend, guess_blend},
         voice::{Span, Treatment},
     },
@@ -153,6 +156,22 @@ impl Ffmpeg {
         }
     }
 
+    fn loudness_with(&self, montage: &Montage, envelopes: &Envelopes, cancel: &AtomicBool) -> Result<Loudness> {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Error::Cancelled);
+        }
+        let output = command(self.ffmpeg.as_deref().ok_or(Error::NoTools)?)
+            .args(["-hide_banner", "-loglevel", "info", "-nostdin", "-nostats"])
+            .args(loudness_args(montage, &envelopes.0))
+            .output()
+            .map_err(failed)?;
+        let text = String::from_utf8_lossy(&output.stderr);
+        if !output.status.success() {
+            return Err(failed(text.lines().last().unwrap_or("mesure impossible")));
+        }
+        Ok(parse_loudness(&text))
+    }
+
     fn quick(&self, args: Vec<String>) -> Result<()> {
         self.run(args, 1, &AtomicBool::new(false), &|_| {})
     }
@@ -272,32 +291,51 @@ impl MediaTools for Ffmpeg {
         cancel: &AtomicBool,
         progress: OnProgress,
     ) -> Result<()> {
-        let envelopes: Vec<PathBuf> =
-            (0..montage.sounds.len()).map(|n| target.with_extension(format!("volume{n}"))).collect();
-        let written =
-            montage.sounds.iter().zip(&envelopes).filter(|(s, _)| !s.envelope.is_empty()).try_for_each(|(s, path)| {
-                fs::write(path, s.envelope.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>()).map_err(failed)
-            });
+        let envelopes = Envelopes::write(montage, target)?;
+        let gain = match montage.loudness {
+            Some(wanted) => correction(self.loudness_with(montage, &envelopes, cancel)?, wanted),
+            None => 0.0,
+        };
         let decoders: Vec<_> = montage
             .clips
             .iter()
             .filter_map(|c| c.crossing.as_ref())
             .filter_map(|c| if let Look::Template(t) = &c.look { Some(self.decoder(&t.path)) } else { None })
             .collect();
-        let result = written.and_then(|()| {
-            let folder = Subtitles::write(montage, &target.with_extension("sous-titres"))?;
-            self.run_in(
-                folder.path(),
-                render_args(montage, target, live, &envelopes, &decoders),
-                montage.total_ms(),
-                cancel,
-                progress,
-            )
-        });
-        for path in &envelopes {
-            let _ = fs::remove_file(path);
+        let layer_decoders: Vec<_> =
+            montage.layers.iter().map(|l| if l.still { None } else { self.decoder(&l.path) }).collect();
+        let folder = Subtitles::write(montage, &target.with_extension("sous-titres"))?;
+        let write = |name: String, data: Vec<u8>| {
+            let path = folder.path().join(name);
+            fs::write(&path, data).map(|()| path).map_err(failed)
+        };
+        let finishes = montage.clips.iter().enumerate().map(|(i, c)| (format!("plan{i}"), &c.finish));
+        let layers = montage.layers.iter().enumerate().map(|(n, l)| (format!("calque{n}"), &l.finish));
+        for (name, finish) in finishes.chain(layers) {
+            if let Some(table) = &finish.table {
+                write(table_name(&name), table.cube().into_bytes())?;
+            }
         }
-        result
+        let mut masks = Vec::new();
+        for (n, layer) in montage.layers.iter().enumerate() {
+            let (w, h) = overlay_size(layer, montage.size());
+            let data = if layer.shape == Shape::Rect { Vec::new() } else { shape_mask(layer.shape, w, h) };
+            masks.push(write(format!("masque{n}.pgm"), data)?);
+        }
+        let prepared = Prepared {
+            target,
+            live,
+            envelopes: &envelopes.0,
+            decoders: &decoders,
+            layer_decoders: &layer_decoders,
+            masks: &masks,
+            gain,
+        };
+        self.run_in(folder.path(), render_args(montage, &prepared), montage.total_ms(), cancel, progress)
+    }
+
+    fn loudness(&self, montage: &Montage, near: &Path) -> Result<Loudness> {
+        self.loudness_with(montage, &Envelopes::write(montage, near)?, &AtomicBool::new(false))
     }
 
     fn inspect(&self, source: &Path, still: bool) -> Result<Blend> {
@@ -372,6 +410,37 @@ impl MediaTools for Ffmpeg {
             target.display()
         ])
     }
+}
+
+/// Courbes de volume, effacées à la fin de l'assemblage.
+struct Envelopes(Vec<PathBuf>);
+
+impl Envelopes {
+    fn write(montage: &Montage, near: &Path) -> Result<Self> {
+        let made = Self((0..montage.sounds.len()).map(|n| near.with_extension(format!("volume{n}"))).collect());
+        for (sound, path) in montage.sounds.iter().zip(&made.0).filter(|(s, _)| !s.envelope.is_empty()) {
+            fs::write(path, sound.envelope.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>()).map_err(failed)?;
+        }
+        Ok(made)
+    }
+}
+
+impl Drop for Envelopes {
+    fn drop(&mut self) {
+        for path in &self.0 {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+/// Lit le bilan de `ebur128`. Un silence donne « -inf ».
+fn parse_loudness(text: &str) -> Loudness {
+    let summary = text.rsplit_once("Summary:").map_or("", |(_, s)| s);
+    let value = |name: &str| {
+        let line = summary.lines().find_map(|l| l.trim().strip_prefix(name))?;
+        line.split_whitespace().next()?.parse::<f64>().ok().filter(|v| v.is_finite())
+    };
+    Loudness { lufs: value("I:").unwrap_or(-70.0), peak: value("Peak:").unwrap_or(-70.0) }
 }
 
 /// Du plus technique au plus esthétique : nettoyer, équilibrer, puis colorer.

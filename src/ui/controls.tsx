@@ -206,21 +206,33 @@ interface RangeProps {
   step: number;
   format: (value: number) => string;
   onSave: (value: number) => void;
+  /** Pendant le geste, pour montrer le résultat sans l’enregistrer. */
+  onDraft?: (value: number) => void;
 }
 
 /** Curseur enregistré au relâchement, pour ne pas écrire à chaque pixel. */
-export function RangeField({ label, value, min, max, step, format, onSave }: RangeProps) {
+export function RangeField({ label, value, min, max, step, format, onSave, onDraft }: RangeProps) {
   const id = useId();
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
-  const commit = () => draft !== value && onSave(draft);
+  // `value` suit déjà le geste quand il y a un brouillon : on retient plutôt que le curseur a bougé.
+  const moved = useRef(false);
+  const change = (next: number) => {
+    moved.current = true;
+    setDraft(next);
+    onDraft?.(next);
+  };
+  const commit = () => {
+    if (moved.current) onSave(draft);
+    moved.current = false;
+  };
   return (
     <div className="field">
       <div className="field-head">
         <label htmlFor={id}>{label}</label>
         <span className="muted">{format(draft)}</span>
       </div>
-      <input id={id} type="range" min={min} max={max} step={step} value={draft} onChange={(e) => setDraft(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit} />
+      <input id={id} type="range" min={min} max={max} step={step} value={draft} onChange={(e) => change(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit} />
     </div>
   );
 }

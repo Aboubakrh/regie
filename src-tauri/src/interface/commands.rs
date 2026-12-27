@@ -13,9 +13,10 @@ use tauri_plugin_opener::{open_path, reveal_item_in_dir};
 use super::background;
 use crate::{
     application::{
+        capture::{CaptureState, Captures, Request},
         filming::{Filming, FilmingState},
         jobs::Job,
-        ports::Input,
+        ports::{Input, ScreenChoice},
         preferences::Preferences,
         recording::Recordings,
         speech::{Dictation, Speech, SpeechStatus},
@@ -24,9 +25,11 @@ use crate::{
         workspace::Workspace,
     },
     domain::{
+        console::Loudness,
         entity::{Aspect, Kind},
         error::{Error, Result},
         export::Export,
+        grade::Grade,
         music::Recipe,
         peer::Device,
         settings::Settings,
@@ -42,6 +45,7 @@ type Engine<'a> = State<'a, Arc<SyncEngine>>;
 type Atelier<'a> = State<'a, Arc<Studio>>;
 type Voice<'a> = State<'a, Arc<Recordings>>;
 type Camera<'a> = State<'a, Arc<Filming>>;
+type Recorder<'a> = State<'a, Arc<Captures>>;
 type Ears<'a> = State<'a, Arc<Speech>>;
 type Courier<'a> = State<'a, Arc<Transfers>>;
 
@@ -460,4 +464,52 @@ fn indexed_fonts() -> Option<BTreeSet<String>> {
 #[tauri::command(async)]
 pub fn set_peer_shares(engine: Engine, id: String, shares: bool) -> Result<()> {
     engine.set_shares(&id, shares)
+}
+
+#[tauri::command(async)]
+pub fn screen_choice(captures: Recorder) -> ScreenChoice {
+    captures.choice()
+}
+
+#[tauri::command(async)]
+pub fn screen_state(captures: Recorder) -> CaptureState {
+    captures.state()
+}
+
+#[tauri::command(async)]
+pub fn start_screen(
+    captures: Recorder,
+    content_id: String,
+    scene_id: Option<String>,
+    source: String,
+    sound: Option<String>,
+    hide: bool,
+) -> Result<()> {
+    captures.start(Request { content_id, scene_id, source, sound, hide })
+}
+
+#[tauri::command(async)]
+pub fn finish_screen(captures: Recorder) {
+    captures.finish();
+}
+
+#[tauri::command(async)]
+pub fn discard_screen(captures: Recorder) {
+    captures.discard();
+}
+
+#[tauri::command(async)]
+pub fn import_tables(studio: Atelier, paths: Vec<PathBuf>) -> Vec<String> {
+    paths.iter().filter_map(|p| studio.import_table(p).err().map(|e| e.to_string())).collect()
+}
+
+/// Points de la table en RGBA, ou rien si le réglage ne change rien.
+#[tauri::command(async)]
+pub fn color_table(studio: Atelier, grade: Grade) -> Result<tauri::ipc::Response> {
+    Ok(tauri::ipc::Response::new(studio.table(&grade)?.map(|t| t.pixels()).unwrap_or_default()))
+}
+
+#[tauri::command(async)]
+pub fn measure_loudness(studio: Atelier, content_id: String) -> Result<Loudness> {
+    studio.loudness(&content_id)
 }

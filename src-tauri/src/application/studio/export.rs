@@ -7,15 +7,16 @@ use std::{
     thread,
 };
 
-use super::{Notice, Studio, failed, lock, render_job};
+use super::{Notice, Studio, failed, lock, render_job, speed_of};
 use crate::{
     application::jobs::{Job, JobKind},
     domain::{
-        entity::{Asset, CaptionStyle, Category, Kind, Origin},
+        console::Loudness,
+        entity::{Asset, CaptionStyle, Category, Kind, Origin, Track},
         error::{Error, Result},
         export::Export,
         media::folder_name,
-        montage::{CaptionLook, Clip, Montage, Source},
+        montage::{CaptionLook, Clip, Finish, Montage, Source},
         transcript::srt,
     },
 };
@@ -45,6 +46,11 @@ impl Studio {
             };
             clips.push(Clip {
                 source,
+                size: asset.map_or((0, 0), |a| (a.width, a.height)),
+                speed: speed_of(scene.speed),
+                framing: scene.framing.clone(),
+                area: scene.area,
+                finish: if export.audio_only { Finish::default() } else { self.finish(&scene.grade, &scene.effects, &assets)? },
                 in_ms: scene.in_ms,
                 duration_ms: scene.duration_ms.max(100),
                 fit: scene.fit,
@@ -57,7 +63,9 @@ impl Studio {
             let plans = if missing == 1 { "1 plan".into() } else { format!("{missing} plans") };
             return Err(Error::Invalid(format!("Il reste {plans} sans image. Assemble un brouillon en attendant.")));
         }
-        let sounds = self.sounds(content_id, &content, &assets, local)?;
+        let mut buses = vec![content.bus(Track::Film, 0)];
+        let mut sounds = self.sounds(content_id, &content, &assets, &mut buses, local)?;
+        let layers = self.layers(content_id, &assets, &mut sounds, !export.audio_only, local)?;
         let shown = content.caption_style != CaptionStyle::None || export.subtitles;
         let captions = if shown { self.captions(content_id, &assets)? } else { Vec::new() };
         if export.subtitles && captions.is_empty() {
@@ -67,7 +75,11 @@ impl Studio {
             aspect: content.aspect,
             export,
             clips,
+            layers,
             sounds,
+            buses,
+            master_volume: content.master_volume,
+            loudness: content.loudness.map(|l| l.clamp(-30.0, -9.0)),
             captions,
             look: CaptionLook {
                 style: content.caption_style,
@@ -79,6 +91,13 @@ impl Studio {
             },
             ending_ms: content.ending_ms,
         })
+    }
+
+    /// Volume perçu de la vidéo telle qu'elle est maintenant.
+    pub fn loudness(&self, content_id: &str) -> Result<Loudness> {
+        let export = Export { audio_only: true, draft: true, ..Export::new(&self.preferences.get(), true) };
+        let montage = self.montage(content_id, export)?;
+        self.tools.loudness(&montage, &self.vault.temporary(&format!("mesure-{}", uuid::Uuid::now_v7())))
     }
 
     /// Assemble avec les réglages habituels.

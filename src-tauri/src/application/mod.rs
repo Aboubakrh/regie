@@ -8,4 +8,5 @@ pub mod preferences;
 pub mod recording;
 pub mod wav;
 pub mod speech;
+pub mod capture;
 pub mod filming;

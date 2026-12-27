@@ -1,4 +1,4 @@
-import type { Asset, Content, Cue, Lane, Scene, Track } from "./types";
+import type { Asset, Bus, Content, Cue, Lane, Layer, Scene, Track } from "./types";
 
 export interface Placed {
   scene: Scene;
@@ -46,20 +46,26 @@ export function guessTrack(name: string, cues: Cue[]): Track {
   return cues.some((c) => c.track === "voice") ? "sfx" : "voice";
 }
 
+/** Mêmes valeurs que `console::flat`. */
+export const FLAT = [100, 400, 2500, 9000].map((freq) => ({ freq, gain: 0 }));
+export const plainLane = (track: Bus, index: number): Lane => ({ track, index, volume: 1, muted: false, pan: 0, eq: FLAT, lowCut: 0, compression: 0 });
+export const laneOf = (lanes: Lane[], track: Bus, index: number): Lane => lanes.find((l) => l.track === track && l.index === index) ?? plainLane(track, index);
+
 export const TRACKS: Track[] = ["voice", "music", "sfx"];
 
 /** Les pistes de l'atelier : au moins une par genre, puis celles qui sont ajoutées ou occupées. */
-export function lanesOf(lanes: Lane[], cues: Cue[]): Lane[] {
+export type SoundLane = Lane & { track: Track };
+export function lanesOf(lanes: Lane[], cues: Cue[]): SoundLane[] {
   return TRACKS.flatMap((track) => {
     const known = lanes.filter((l) => l.track === track);
     const used = cues.filter((c) => c.track === track).map((c) => c.lane + 1);
     const count = Math.max(1, ...used, ...known.map((l) => l.index + 1));
-    return Array.from({ length: count }, (_, index) => known.find((l) => l.index === index) ?? { track, index, volume: 1, muted: false });
+    return Array.from({ length: count }, (_, index) => ({ ...laneOf(known, track, index), track }));
   });
 }
 
 /** Même règle que `Content::lane_volume`. */
-export function laneVolume(lanes: Lane[], track: Track, index: number): number {
+export function laneVolume(lanes: Lane[], track: Bus, index: number): number {
   const lane = lanes.find((l) => l.track === track && l.index === index);
   return lane ? (lane.muted ? 0 : lane.volume) : 1;
 }
@@ -67,6 +73,14 @@ export function laneVolume(lanes: Lane[], track: Track, index: number): number {
 /** Première piste libre à cet endroit, pour ne jamais cacher un son sous un autre. */
 export function freeLane(cues: Cue[], track: Track, start: number, end: number): number {
   const busy = cues.filter((c) => c.track === track && c.startMs < end && start < c.startMs + c.durationMs).map((c) => c.lane);
+  let lane = 0;
+  while (busy.includes(lane)) lane++;
+  return lane;
+}
+
+/** Première rangée de calques libre à cet endroit. */
+export function freeLayerLane(layers: Layer[], start: number, end: number): number {
+  const busy = layers.filter((l) => l.startMs < end && start < l.startMs + l.durationMs).map((l) => l.lane);
   let lane = 0;
   while (busy.includes(lane)) lane++;
   return lane;

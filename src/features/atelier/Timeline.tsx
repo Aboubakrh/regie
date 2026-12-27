@@ -1,17 +1,18 @@
-import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { ArrowClockwise, ArrowCounterClockwise, Intersect, MagnifyingGlassMinus, MagnifyingGlassPlus, Plus, Scissors, SpeakerHigh, SpeakerSlash } from "@phosphor-icons/react";
 import { useWaveform, type MediaUrls } from "../../data/hooks";
 import { trackLabel, transitionLabel } from "../../domain/labels";
 import { clock, laneVolume, lanesOf, type Placed } from "../../domain/timeline";
 import { gainAt } from "../../domain/mix";
-import type { Asset, Cue, Lane, Patch, Span, Track } from "../../domain/types";
+import { shiftFraming } from "../../domain/picture";
+import type { Asset, Cue, Lane, Layer, Patch, Span, Track } from "../../domain/types";
 import { Button, IconButton } from "../../ui/controls";
 import { history, useHistory } from "../history";
 import { crossingMs } from "./crossing";
 import type { Playback } from "./playback";
 
 /** Une piste se nomme « voice:0 ». */
-export type Selection = { type: "scene" | "cue" | "lane"; id: string; /** Ouvre les réglages de transition du plan. */ transition?: boolean } | null;
+export type Selection = { type: "scene" | "cue" | "lane" | "layer"; id: string; /** Ouvre les réglages de transition du plan. */ transition?: boolean } | null;
 export const laneId = (lane: Lane) => `${lane.track}:${lane.index}`;
 
 /** Glisser-déposer interne : « scene:id » ou « asset:id ». */
@@ -30,6 +31,7 @@ const MAGNET = 8;
 interface Props {
   placed: Placed[];
   cues: Cue[];
+  layers: Layer[];
   lanes: Lane[];
   assets: Asset[];
   total: number;
@@ -43,6 +45,8 @@ interface Props {
   onAddScene: () => void;
   onAddSceneWith: (assetId: string) => void;
   onAddCue: (assetId: string, track: Track, startMs: number, lane: number) => void;
+  onAddLayer: (assetId: string, startMs: number, lane: number) => void;
+  onChangeLayer: (id: string, change: Patch<"layer">) => void;
   onAddLane: (track: Track) => void;
   onMute: (lane: Lane) => void;
   onChangeCue: (id: string, change: Patch<"cue">) => void;
@@ -52,8 +56,10 @@ interface Props {
 }
 
 export function Timeline(props: Props) {
-  const { placed, cues, lanes, assets, total, playback, urls, selection, onSelect } = props;
+  const { placed, cues, layers, lanes, assets, total, playback, urls, selection, onSelect } = props;
   const rows = lanesOf(lanes, cues);
+  // Le calque du dessus est aussi en haut de la ligne de temps.
+  const covers = Array.from({ length: Math.max(0, ...layers.map((l) => l.lane)) + 1 }, (_, i) => i).reverse();
   const { undo, redo } = useHistory();
   const scroller = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(800);
@@ -76,10 +82,10 @@ export function Timeline(props: Props) {
     const near = points.reduce((best, p) => (Math.abs(p - time) < Math.abs(best - time) ? p : best), Infinity);
     return Math.abs(near - time) * scale <= MAGNET ? Math.round(near) : Math.round(time);
   };
-  const edges = (exceptCue?: string) => [0, playback.time, ...placed.map((p) => p.end), ...cues.filter((c) => c.id !== exceptCue).flatMap((c) => [c.startMs, c.startMs + c.durationMs])];
+  const edges = (except?: string) => [0, playback.time, ...placed.map((p) => p.end), ...[...cues, ...layers].filter((c) => c.id !== except).flatMap((c) => [c.startMs, c.startMs + c.durationMs])];
 
   return (
-    <section className="timeline" aria-label="Ligne de temps" style={{ "--rows": rows.length } as CSSProperties}>
+    <section className="timeline" aria-label="Ligne de temps" style={{ "--rows": rows.length, "--covers": covers.length } as CSSProperties}>
       <div className="track-names">
         <div className="ruler-tools">
           <IconButton label="Annuler (Ctrl Z)" icon={ArrowCounterClockwise} disabled={!undo} onClick={() => void history.undo()} />
@@ -88,6 +94,9 @@ export function Timeline(props: Props) {
           <IconButton label="Réduire l’échelle" icon={MagnifyingGlassMinus} disabled={zoom <= 1} onClick={() => setZoom(Math.max(1, zoom / 1.6))} />
           <IconButton label="Agrandir l’échelle" icon={MagnifyingGlassPlus} disabled={zoom >= 16} onClick={() => setZoom(Math.min(16, zoom * 1.6))} />
         </div>
+        {covers.map((lane) => (
+          <div className="track-name" key={lane} title="Images et vidéos posées par-dessus les plans"><span className="ellipsis">{covers.length > 1 ? `Calque ${lane + 1}` : "Calques"}</span></div>
+        ))}
         <div className="track-name plans">
           Plans
           <Button icon={Plus} onClick={props.onAddScene}>Plan</Button>
@@ -107,6 +116,47 @@ export function Timeline(props: Props) {
       <div className="track-scroll" ref={scroller}>
         <div className="tracks" style={{ width: Math.max(width, total * scale + 60) }}>
           <Ruler total={total} scale={scale} onSeek={(x) => playback.seek(timeAt(x))} />
+          {covers.map((lane, row) => (
+            <div
+              className="track covers"
+              key={lane}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                const { type, id } = parseDrag(e);
+                if (type === "asset") props.onAddLayer(id, snapped(timeAt(e.clientX), edges()), lane);
+              }}
+            >
+              {layers.length === 0 && <span className="track-hint">Glisse ici une image ou une vidéo à poser par-dessus les plans</span>}
+              {layers.filter((l) => l.lane === lane).map((layer) => {
+                const asset = assets.find((a) => a.id === layer.assetId);
+                return (
+                  <Block
+                    key={layer.id}
+                    item={asset?.category === "image" ? { ...layer, repeat: true } : layer}
+                    label={`Calque, ${layer.title}`}
+                    title={layer.title}
+                    file={asset?.durationMs ?? 0}
+                    scale={scale}
+                    selected={selection?.type === "layer" && selection.id === layer.id}
+                    onSelect={() => {
+                      onSelect({ type: "layer", id: layer.id });
+                      if (playback.time < layer.startMs || playback.time >= layer.startMs + layer.durationMs) playback.seek(layer.startMs + Math.min(layer.motionMs, layer.durationMs / 2));
+                    }}
+                    snap={(time) => snapped(time, edges(layer.id))}
+                    // Un cran au-dessus de la rangée du haut en crée une nouvelle.
+                    rowAt={(dy) => {
+                      const target = Math.min(covers.length - 1, Math.max(-1, row + Math.round(dy / ROW)));
+                      return { offset: target - row, place: { lane: covers.length - 1 - target } };
+                    }}
+                    onChange={(change) => props.onChangeLayer(layer.id, change)}
+                  >
+                    {() => <span className="ellipsis">{urls.poster(asset?.hash) && <img src={urls.poster(asset?.hash)} alt="" draggable={false} />}{layer.title}</span>}
+                  </Block>
+                );
+              })}
+            </div>
+          ))}
           <div
             className="track plans"
             onDragOver={(e) => e.preventDefault()}
@@ -126,7 +176,8 @@ export function Timeline(props: Props) {
                 selected={selection?.type === "scene" && selection.id === p.scene.id}
                 onSelect={() => {
                   onSelect({ type: "scene", id: p.scene.id });
-                  if (playback.time < p.start || playback.time >= p.end) playback.seek(p.start);
+                  // Après la transition : on voit le plan choisi, pas le précédent.
+                  if (playback.time < p.start || playback.time >= p.end) playback.seek(Math.min(p.start + crossingMs(p), p.end - 1));
                 }}
                 onCrossing={() => onSelect({ type: "scene", id: p.scene.id, transition: true })}
                 snap={(time) => snapped(time, [playback.time, ...cues.flatMap((c) => [c.startMs, c.startMs + c.durationMs])])}
@@ -161,7 +212,7 @@ export function Timeline(props: Props) {
                   snap={(time) => snapped(time, edges(cue.id))}
                   rowAt={(dy) => {
                     const target = rows[Math.min(rows.length - 1, Math.max(0, row + Math.round(dy / ROW)))];
-                    return { offset: rows.indexOf(target) - row, track: target.track, lane: target.index };
+                    return { offset: rows.indexOf(target) - row, place: { track: target.track, lane: target.index } };
                   }}
                   onChange={(change) => props.onChangeCue(cue.id, change)}
                 />
@@ -254,8 +305,8 @@ function SceneBlock({ placed, scale, poster, selected, snap, onSelect, onCrossin
   /** Retire le début du plan, ou le rend. Les plans suivants se recollent. */
   const trimmedStart = (dx: number) => {
     const film = asset?.category === "video";
-    const by = Math.round(Math.min(scene.durationMs - SHORTEST, Math.max(film ? -scene.inMs : -Infinity, dx / scale)));
-    return { durationMs: scene.durationMs - by, ...(film ? { inMs: scene.inMs + by } : {}) };
+    const by = Math.round(Math.min(scene.durationMs - SHORTEST, Math.max(film ? -scene.inMs / scene.speed : -Infinity, dx / scale)));
+    return { durationMs: scene.durationMs - by, framing: shiftFraming(scene.framing, by), ...(film ? { inMs: Math.max(0, Math.round(scene.inMs + by * scene.speed)) } : {}) };
   };
   const right = usePointerDrag((dx) => dx && onTrim(trimmedEnd(dx)));
   const left = usePointerDrag((dx) => dx && onTrim(trimmedStart(dx)));
@@ -314,51 +365,75 @@ interface CueBlockProps {
   voice: Span[];
   snap: (time: number) => number;
   /** Piste visée par un déplacement vertical. */
-  rowAt: (dy: number) => { offset: number; track: Track; lane: number };
+  rowAt: (dy: number) => { offset: number; place: { track: Track; lane: number } };
   onSelect: () => void;
   onChange: (change: Patch<"cue">) => void;
 }
 
-function CueBlock({ cue, asset, scale, selected, voice, snap, rowAt, onSelect, onChange }: CueBlockProps) {
+function CueBlock({ cue, asset, voice, ...rest }: CueBlockProps) {
   const wave = useWaveform(asset?.hash);
   const file = asset?.durationMs ?? 0;
-  const moved = (dx: number): Patch<"cue"> => {
+  return (
+    <Block<Cue, { track: Track; lane: number }> item={cue} label={`${trackLabel[cue.track]}, ${cue.title}`} title={cue.title} file={file} {...rest}>
+      {(shown, width) => (wave && wave.length > 0 ? <Wave levels={wave} cue={shown} file={file} voice={voice} width={width} /> : <span className="ellipsis">{cue.title}</span>)}
+    </Block>
+  );
+}
+
+/** Ce qu'un son et un calque ont en commun sur la ligne de temps. */
+interface Clip {
+  startMs: number;
+  inMs: number;
+  durationMs: number;
+  repeat: boolean;
+}
+
+interface BlockProps<T extends Clip, P> {
+  item: T;
+  label: string;
+  title: string;
+  /** Durée du fichier. */
+  file: number;
+  scale: number;
+  selected: boolean;
+  snap: (time: number) => number;
+  rowAt: (dy: number) => { offset: number; place: P };
+  onSelect: () => void;
+  onChange: (change: Partial<Clip> & Partial<P>) => void;
+  children: (shown: T, width: number) => ReactNode;
+}
+
+function Block<T extends Clip, P>({ item, label, title, file, scale, selected, snap, rowAt, onSelect, onChange, children }: BlockProps<T, P>) {
+  type Change = Partial<Clip>;
+  const moved = (dx: number): Change => {
     if (Math.abs(dx) < 4) return {};
     // Le début s'aimante d'abord, sinon la fin.
-    const start = Math.round(cue.startMs + dx / scale);
-    const [head, tail] = [snap(start), snap(start + cue.durationMs) - cue.durationMs];
+    const start = Math.round(item.startMs + dx / scale);
+    const [head, tail] = [snap(start), snap(start + item.durationMs) - item.durationMs];
     return { startMs: Math.max(0, head !== start ? head : tail) };
   };
-  const trimmedStart = (dx: number): Patch<"cue"> => {
+  const trimmedStart = (dx: number): Change => {
     // Un son répété recommence toujours au même endroit du fichier.
-    const earliest = -Math.min(cue.startMs, cue.repeat ? Infinity : cue.inMs);
-    const by = Math.round(Math.min(cue.durationMs - SHORTEST, Math.max(earliest, snap(cue.startMs + dx / scale) - cue.startMs)));
-    return { startMs: cue.startMs + by, durationMs: cue.durationMs - by, ...(cue.repeat ? {} : { inMs: cue.inMs + by }) };
+    const earliest = -Math.min(item.startMs, item.repeat ? Infinity : item.inMs);
+    const by = Math.round(Math.min(item.durationMs - SHORTEST, Math.max(earliest, snap(item.startMs + dx / scale) - item.startMs)));
+    return { startMs: item.startMs + by, durationMs: item.durationMs - by, ...(item.repeat ? {} : { inMs: item.inMs + by }) };
   };
-  const trimmedEnd = (dx: number): Patch<"cue"> => ({
-    durationMs: Math.round(Math.min(cue.repeat ? Infinity : file - cue.inMs, Math.max(SHORTEST, snap(cue.startMs + cue.durationMs + dx / scale) - cue.startMs))),
+  const trimmedEnd = (dx: number): Change => ({
+    durationMs: Math.round(Math.min(item.repeat ? Infinity : file - item.inMs, Math.max(SHORTEST, snap(item.startMs + item.durationMs + dx / scale) - item.startMs))),
   });
   const body = usePointerDrag((dx, dy) => {
-    const { offset, track, lane } = rowAt(dy);
-    const change = { ...moved(dx), ...(offset ? { track, lane } : {}) };
+    const { offset, place } = rowAt(dy);
+    const change = { ...moved(dx), ...(offset ? place : {}) } as Partial<Clip> & Partial<P>;
     if (Object.keys(change).length > 0) onChange(change);
   });
-  const left = usePointerDrag((dx) => dx && onChange(trimmedStart(dx)));
-  const right = usePointerDrag((dx) => dx && onChange(trimmedEnd(dx)));
-  const shown: Cue = { ...cue, ...(body.dx ? moved(body.dx) : left.dx ? trimmedStart(left.dx) : right.dx ? trimmedEnd(right.dx) : {}) };
+  const left = usePointerDrag((dx) => dx && onChange(trimmedStart(dx) as Partial<Clip> & Partial<P>));
+  const right = usePointerDrag((dx) => dx && onChange(trimmedEnd(dx) as Partial<Clip> & Partial<P>));
+  const shown: T = { ...item, ...(body.dx ? moved(body.dx) : left.dx ? trimmedStart(left.dx) : right.dx ? trimmedEnd(right.dx) : {}) };
   const width = Math.max(8, shown.durationMs * scale);
   return (
     <div className="cue-box" style={{ left: shown.startMs * scale, width, transform: body.dy ? `translateY(${rowAt(body.dy).offset * ROW}px)` : undefined, zIndex: body.dy ? 1 : undefined }}>
-      <button
-        type="button"
-        className="cue"
-        aria-pressed={selected}
-        aria-label={`${trackLabel[cue.track]}, ${cue.title}`}
-        title={cue.title}
-        onClick={onSelect}
-        {...body.handlers}
-      >
-        {wave && wave.length > 0 ? <Wave levels={wave} cue={shown} file={file} voice={voice} width={width} /> : <span className="ellipsis">{cue.title}</span>}
+      <button type="button" className="cue" aria-pressed={selected} aria-label={label} title={title} onClick={onSelect} {...body.handlers}>
+        {children(shown, width)}
       </button>
       <span className="handle start" title="Couper le début" onMouseDown={(e) => e.preventDefault()} {...left.handlers} />
       <span className="handle" title="Couper la fin" onMouseDown={(e) => e.preventDefault()} {...right.handlers} />

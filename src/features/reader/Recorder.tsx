@@ -166,7 +166,7 @@ function TakeReview({ take, contentId, onRedo, onNext }: { take: Asset; contentI
       ) : voices.length <= 1 ? (
         <Button variant="primary" onClick={place}>Utiliser dans le montage</Button>
       ) : (
-        <span className="muted">Place-la depuis les fichiers de l’Atelier.</span>
+        <span className="muted">Place-la depuis les fichiers du montage.</span>
       )}
     </>
   );

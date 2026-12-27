@@ -10,6 +10,7 @@ use crate::{
         wav::WavWriter,
     },
     domain::{
+        console::Bus,
         entity::{Asset, Content, Cue, Kind, Origin, Track},
         error::{Error, Result},
         mix::Gain,
@@ -77,20 +78,29 @@ impl Studio {
         content_id: &str,
         content: &Content,
         assets: &HashMap<String, Asset>,
+        buses: &mut Vec<Bus>,
         local: impl Fn(&Asset) -> Result<PathBuf>,
     ) -> Result<Vec<Sound>> {
         let cues = self.cues(content_id)?;
         let voice =
             if cues.iter().any(|(_, c)| c.duck > 0.0) { self.spans_of(content, &cues, assets) } else { Vec::new() };
         let mut sounds = Vec::new();
+        let mut lanes: Vec<(Track, u32)> = Vec::new();
         for (_, cue) in &cues {
             let Some(asset) = assets.get(&cue.asset_id) else {
                 continue;
             };
-            let volume = cue.volume * content.lane_volume(cue.track, cue.lane);
-            if cue.duration_ms == 0 || volume <= 0.0 || !asset.has_audio {
+            let volume = cue.volume;
+            let heard = volume > 0.0 && content.lane_volume(cue.track, cue.lane) > 0.0;
+            if cue.duration_ms == 0 || !heard || !asset.has_audio {
                 continue;
             }
+            let lane = (cue.track, cue.lane);
+            let rank = lanes.iter().position(|l| *l == lane).unwrap_or_else(|| {
+                lanes.push(lane);
+                buses.push(content.bus(cue.track, cue.lane));
+                lanes.len() - 1
+            });
             let mut path = local(asset)?;
             if cue.track == Track::Voice {
                 path = self.treated(&asset.hash, &cue.treatment)?;
@@ -110,6 +120,8 @@ impl Studio {
                 let duration_ms = length.min(cue.duration_ms - start);
                 let start_ms = cue.start_ms + start;
                 sounds.push(Sound {
+                    // La première piste est celle des plans.
+                    bus: rank + 1,
                     path: path.clone(),
                     start_ms,
                     in_ms: cue.in_ms,

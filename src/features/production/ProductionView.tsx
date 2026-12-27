@@ -55,7 +55,7 @@ export function ProductionView({ onOpen, onCreate }: Props) {
           <Empty
             icon={FilmSlate}
             title="Aucune vidéo en production"
-            text={waiting.length > 0 ? "Ouvre une vidéo ci-dessous et découpe-la en plans : son avancement s’affichera ici." : "Crée une vidéo, écris son script, puis découpe-la en plans dans l’atelier."}
+            text={waiting.length > 0 ? "Ouvre une vidéo ci-dessous et découpe-la en plans : son avancement s’affichera ici." : "Crée une vidéo, écris son script, puis découpe-la en plans dans le montage."}
           />
         )}
         {active.map((p) => (

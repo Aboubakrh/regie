@@ -6,7 +6,7 @@ Le mode d'emploi complet est dans le [guide d'utilisation](docs/GUIDE.md), aussi
 
 ## Produire une vidéo
 
-1. Écris le script dans **Texte**, puis ouvre **Atelier** et clique sur « Découper le script » : un plan par phrase, avec sa durée estimée.
+1. Écris le script dans **Texte**, puis ouvre **Montage** et clique sur « Découper le script » : un plan par phrase, avec sa durée estimée.
 2. Clique sur « Dossier ». Tout fichier enregistré dans ce dossier par un autre logiciel rejoint l'atelier dès qu'il est complet, et un rendu en cours s'affiche pendant son écriture.
    - `plan-03.mp4`, `scène 3.mov` ou `03_intro.png` rejoint seul le plan 3, s'il est vide.
    - Un son dont le nom contient `voix` devient la voix, s'il n'y en a pas encore.
@@ -15,6 +15,8 @@ Le mode d'emploi complet est dans le [guide d'utilisation](docs/GUIDE.md), aussi
 4. « Exporter » produit une vidéo MP4 (720p à 4K, H.264 ou H.265), le son seul en MP3, ou un brouillon rapide, avec les sous-titres en SRT si tu veux.
 
 L'atelier a 16 transitions, accepte des modèles importés (masques en noir et blanc, vidéos à fond noir, vert ou transparent), anime les sous-titres, et mélange autant de pistes son que tu veux. Chaque changement s'annule avec Ctrl + Z.
+
+L'écran du PC s'enregistre directement sur un plan. On choisit la partie montrée, avec un zoom qui suit l'action, et on pose un visage, un logo ou une vidéo par-dessus. Une page **Image** règle la lumière, les couleurs (tables `.cube` comprises) et les effets ; une page **Son** a une table de mixage avec égaliseur, compression et volume visé en LUFS.
 
 Le script se lit aussi en plein écran, comme un livre ou un prompteur, et la voix s'enregistre au micro pendant qu'il défile. La voix peut être traitée sans toucher à l'original, et Régie compose elle-même des musiques libres d'usage (techno, house, afro, trap, lo-fi, ambiance).
 

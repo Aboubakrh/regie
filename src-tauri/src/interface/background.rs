@@ -1,6 +1,6 @@
 //! Vie de l'application sans fenêtre : icône près de l'horloge, démarrage avec
 //! la session, et une seule Régie à la fois.
-use std::{fs, path::Path, sync::Arc, thread};
+use std::{fs, path::Path, sync::Arc, thread, time::Duration};
 
 use tauri::{
     AppHandle, Emitter, Manager, WebviewWindowBuilder,
@@ -11,13 +11,36 @@ use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_notification::NotificationExt;
 
 use crate::{
-    application::preferences::Preferences,
+    application::{
+        capture::{Captures, Step},
+        preferences::Preferences,
+    },
     domain::error::{Error, Result},
 };
 
 /// Passé par le démarrage automatique : aucune fenêtre ne s'ouvre.
 pub const QUIET: &str = "--discret";
 const WINDOW: &str = "main";
+
+/// Arrête l'enregistrement de l'écran, fenêtre fermée ou cachée.
+pub struct StopItem(MenuItem<tauri::Wry>);
+
+pub fn show_capture(app: &AppHandle, step: &Step) {
+    if let Some(item) = app.try_state::<StopItem>() {
+        let _ = item.0.set_enabled(*step == Step::Recording);
+    }
+}
+
+/// La fenêtre se cache avant la première image, puis revient.
+pub fn hide_window(app: &AppHandle, hidden: bool) {
+    if !hidden {
+        show_window(app);
+    } else if let Some(window) = app.get_webview_window(WINDOW) {
+        let _ = window.minimize();
+        // Le temps que l'animation du bureau se termine.
+        thread::sleep(Duration::from_millis(500));
+    }
+}
 
 /// Actif dès la première ouverture. Ensuite, seul le réglage décide : un
 /// démarrage désactivé dans le système n'est pas rétabli dans son dos.
@@ -67,13 +90,15 @@ pub fn show_window(app: &AppHandle) {
 /// Sans icône possible sur ce bureau, relancer Régie rouvre la fenêtre.
 pub fn add_tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Ouvrir Régie", true, None::<&str>)?;
+    let stop = MenuItem::with_id(app, "stop", "Arrêter l’enregistrement de l’écran", false, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quitter", true, None::<&str>)?;
     let mut tray = TrayIconBuilder::with_id("regie")
         .tooltip("Régie")
-        .menu(&Menu::with_items(app, &[&open, &quit])?)
+        .menu(&Menu::with_items(app, &[&open, &stop, &quit])?)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => show_window(app),
+            "stop" => app.state::<Arc<Captures>>().finish(),
             "quit" => app.exit(0),
             _ => {}
         })
@@ -86,6 +111,7 @@ pub fn add_tray(app: &AppHandle) -> tauri::Result<()> {
         tray = tray.icon(icon.clone());
     }
     tray.build(app)?;
+    app.manage(StopItem(stop));
     Ok(())
 }
 

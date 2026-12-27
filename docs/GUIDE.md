@@ -12,7 +12,7 @@ Tout s'enregistre seul. Après une suppression, un bouton **Annuler** reste affi
 
 ## Produire une vidéo
 
-1. Ouvre la vidéo, puis l'onglet **Atelier**.
+1. Ouvre la vidéo, puis l'onglet **Montage**.
 2. Clique sur **Découper le script** : tu obtiens un plan par phrase, avec sa durée estimée.
 3. Ajoute tes fichiers avec **Importer**, ou travaille dans le dossier de la vidéo avec **Dossier**.
 4. Place chaque fichier sur son plan, ajoute la voix et la musique, puis lance la lecture.
@@ -20,7 +20,7 @@ Tout s'enregistre seul. Après une suppression, un bouton **Annuler** reste affi
 
 ### Le dossier de la vidéo
 
-Tout ce que tu enregistres dans ce dossier avec un autre logiciel arrive dans l'atelier dès que le fichier est complet.
+Tout ce que tu enregistres dans ce dossier avec un autre logiciel arrive dans le montage dès que le fichier est complet.
 
 - `plan-03.mp4` ou `scène 3.mov` va seul sur le plan 3, s'il est vide.
 - Un son dont le nom contient `voix` devient la voix.
@@ -34,7 +34,7 @@ Prépare le téléphone une seule fois :
 2. Reviens dans **Paramètres**, ouvre **Options de développement** et active **Débogage USB**.
 3. Branche le téléphone au PC et touche **Autoriser** quand il le demande.
 
-Ensuite, dans l'atelier, choisis un plan et clique sur **Filmer**. Régie ouvre la caméra du téléphone et montre son image à côté du texte à dire. Lance et arrête la prise depuis le PC ou avec le bouton du téléphone : la vidéo est copiée en pleine qualité, et se place sur le plan. Passe au plan suivant, ou refais la prise.
+Ensuite, dans le montage, choisis un plan et clique sur **Filmer**. Régie ouvre la caméra du téléphone et montre son image à côté du texte à dire. Lance et arrête la prise depuis le PC ou avec le bouton du téléphone : la vidéo est copiée en pleine qualité, et se place sur le plan. Passe au plan suivant, ou refais la prise.
 
 Un clic sur l'image agit comme un doigt sur le téléphone, par exemple pour changer de caméra. La vidéo reste aussi sur le téléphone. Régie ne touche pas à tes autres vidéos ni à tes photos.
 
@@ -54,6 +54,39 @@ Fais une prise courte et écoute-la : certaines applications d'appareil photo de
 
 Désactive **Débogage USB** quand tu ne t'en sers pas : un PC autorisé peut contrôler le téléphone.
 
+### Filmer l'écran de ton PC
+
+Pour montrer du code, un terminal ou une capture de paquets :
+
+1. Dans le montage, choisis le plan à remplir, puis clique sur **Mon écran**.
+2. Choisis l'écran, ton micro si tu parles en même temps, et où ranger la vidéo. Sous Linux, c'est ton bureau qui demande quoi montrer : l'écran entier ou une seule fenêtre.
+3. Clique sur **Commencer**. Régie se cache.
+4. Pour arrêter, rouvre Régie ou utilise son icône près de l'horloge. La vidéo se place sur le plan.
+
+Pour que le code se lise sur un téléphone, mets la police de ton éditeur à 22 ou 24, ferme les volets inutiles et garde une fenêtre étroite. Ne change pas la taille de la fenêtre pendant que tu filmes : l'enregistrement pourrait s'arrêter. Ce qui est déjà filmé est gardé.
+
+Avant de filmer, cache les mots de passe, les clés et les adresses qui ne doivent pas être vus.
+
+### Montrer une partie de l'écran, et suivre l'action
+
+Un écran est large, une vidéo TikTok est étroite. Clique sur le plan, puis dans **Partie montrée** :
+
+1. Tire le cadre sur ce que tu veux montrer, et règle le **Zoom**.
+2. Avance le curseur de lecture jusqu'au moment où l'action change de place, et clique sur **Point**.
+3. Déplace le cadre. Il glissera d'un point au suivant pendant la lecture.
+
+**Zoom lent** avance doucement dans l'image pendant tout le plan. **Cadrage**, réglé sur **Image entière, fond flou**, montre tout l'écran sans bandes noires.
+
+### Écran et visage ensemble
+
+1. Mets l'écran sur un plan.
+2. Dans la liste des fichiers, passe sur ta vidéo face caméra et clique sur **Poser par-dessus les plans**.
+3. Dans **Disposition**, choisis : écran en haut et visage en bas, visage dans un rond, dans un coin, ou plein écran.
+
+### Accélérer ou ralentir un plan
+
+**Vitesse**, dans les réglages du plan, va de ×0,25 à ×8. Pratique pour une installation ou une longue frappe. Le son du plan suit la vitesse : baisse son volume si tu parles par-dessus.
+
 ### Dicter le script
 
 1. Dans l'onglet **Texte**, clique sur **Dicter**.
@@ -72,7 +105,7 @@ Relis toujours le texte. Le français, l'anglais et les autres grandes langues s
 
 ### Enregistrer ta voix
 
-1. Clique sur **Ma voix** dans l'atelier, ou sur **Enregistrer ma voix** pendant la lecture.
+1. Clique sur **Ma voix** dans le montage, ou sur **Enregistrer ma voix** pendant la lecture.
 2. Choisis ton micro et parle un peu : la jauge doit bouger.
 3. Clique sur **Commencer**. Après le décompte, le texte défile pendant que tu parles.
 4. **Terminer** te laisse réécouter, refaire ou garder la prise.
@@ -126,6 +159,37 @@ Régie devine le type. S'il se trompe, change **Type de modèle**. Tes modèles 
 
 Les effets internes de CapCut, Premiere ou After Effects (`.mogrt`, `.prproj`, `.aep`) ne s'ouvrent que dans leur logiciel. Cherche plutôt leur version vidéo, et vérifie que tu as le droit de l'utiliser.
 
+### Poser une image ou une vidéo par-dessus
+
+La rangée **Calques**, au-dessus des plans, reçoit un logo, une photo, une flèche ou une autre vidéo. Glisse un fichier dessus, ou utilise **Poser par-dessus les plans** dans la liste.
+
+- Tire le calque sur l'image pour le placer, et son coin pour l'agrandir.
+- **Mélange avec l'image** : choisis **Lumière** pour une vidéo à fond noir (lumière, poussière, flammes).
+- **Fond à enlever** retire un fond vert ou bleu.
+- **Forme** l'arrondit ou en fait un rond. **Arrivée** et **Départ** l'animent.
+- Pour empiler plusieurs calques, tire-en un vers le haut.
+
+### Corriger l'image
+
+Ouvre **Image**, en haut de l'écran. Les réglages s'appliquent au plan ou au calque choisi.
+
+- À droite, la lumière et les couleurs. Le graphique montre la répartition des tons : tout à gauche, l'image est trop sombre ; tout à droite, elle est brûlée.
+- À gauche, des filtres prêts et des effets : flou, lueur, grain, cassette VHS, tremblement et d'autres. Un effet choisi se dose avec son curseur.
+- **Importer une table .cube** ajoute les couleurs faites pour DaVinci Resolve ou Premiere.
+- **Voir l'original** compare. **Appliquer à tous les plans** copie les réglages.
+
+Pour une vidéo sombre, commence par **Ombres**, puis **Luminosité**.
+
+### Mélanger le son
+
+Ouvre **Son**, en haut de l'écran. Chaque piste a son curseur de volume et son niveau. La barre devient rouge quand le son sature.
+
+- Le haut-parleur coupe une piste. Le casque la fait écouter seule, sans changer l'export.
+- Clique sur le nom d'une piste pour ses réglages. **Son prêt à l'emploi** propose Voix claire, Voix de radio, Musique derrière la voix et d'autres.
+- L'égaliseur a quatre points : à gauche les graves, à droite les aigus. Tire vers le haut pour renforcer.
+- **Compression** garde la voix au même niveau.
+- Dans **Sortie**, **Volume visé à l'export** règle la vidéo à la force attendue par les réseaux (-14 LUFS), et **Mesurer la vidéo** donne le volume actuel.
+
 ### Ajouter de la musique
 
 Tu as deux possibilités :
@@ -171,7 +235,7 @@ Clique sur **Exporter**, en haut à droite, puis choisis :
 
 Sans autre choix, le fichier va dans le dossier de la vidéo, sous-dossier `Montages`. **Changer** en choisit un autre, et Régie s'en souvient. Un ancien export n'est jamais écrasé.
 
-À la fin, la vidéo s'ouvre dans l'atelier. **Ouvrir le dossier** te montre le fichier, et **Enregistrer sous** en fait une copie où tu veux, par exemple sur une clé USB. **Enregistrer sous** marche aussi pour chaque fichier de la vidéo : ouvre-le d'abord depuis la liste de gauche.
+À la fin, la vidéo s'ouvre dans le montage. **Ouvrir le dossier** te montre le fichier, et **Enregistrer sous** en fait une copie où tu veux, par exemple sur une clé USB. **Enregistrer sous** marche aussi pour chaque fichier de la vidéo : ouvre-le d'abord depuis la liste de gauche.
 
 Coche **Ajouter les sous-titres dans un fichier SRT** pour les donner à YouTube.
 
@@ -230,10 +294,10 @@ Ces réglages sont propres à chaque PC.
 
 - **Ctrl + N** : nouveau contenu
 - **Ctrl + +**, **Ctrl + −**, **Ctrl + 0** : taille du texte
-- **Espace** : lire ou mettre en pause, dans l'atelier
+- **Espace** : lire ou mettre en pause, dans le montage
 - **Flèches** : avancer d'une image, ou d'une seconde avec Maj
 - **S** : couper au curseur
-- **Suppr** : retirer le plan ou le son sélectionné
+- **Suppr** : retirer le plan, le calque ou le son sélectionné
 
 ## Résoudre un problème
 
@@ -248,6 +312,14 @@ Vérifie qu'il est branché et choisi dans la liste. Sous Windows, ouvre les par
 ### Le téléphone n'est pas détecté
 
 Essaie un autre câble : beaucoup ne font que charger. Déverrouille le téléphone et accepte le message sur le débogage USB. Sous Windows, installe le pilote **Samsung USB Driver** depuis le site de Samsung. Si la prise ne se lance pas depuis le PC, utilise le bouton du téléphone.
+
+### L'écran ne s'enregistre pas
+
+Sous Linux, accepte la demande de partage de ton bureau. Il faut les paquets `gstreamer1.0-tools` et `gstreamer1.0-pipewire`, installés avec Régie.
+
+### Des réglages manquent sur l'autre PC
+
+Les calques, l'image et le mixage demandent Régie 0.10 ou plus récent sur tous tes PC.
 
 ### Un transfert reste en attente
 

@@ -7,6 +7,8 @@ pub mod inbox;
 pub mod media_server;
 pub mod microphone;
 pub mod model;
+mod picture;
+pub mod screen;
 pub mod secure_channel;
 pub mod sqlite;
 mod subtitles;

@@ -3432,11 +3432,12 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "regie"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "chrono",
  "fontdb",
  "hkdf 0.13.0",
+ "libc",
  "mdns-sd",
  "rand",
  "rusqlite",
@@ -3458,6 +3459,7 @@ dependencies = [
  "ureq",
  "uuid",
  "whisper-rs",
+ "zbus 5.19.0",
 ]
 
 [[package]]

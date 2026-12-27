@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { getVersion } from "@tauri-apps/api/app";
-import type { Aspect, Asset, Device, Dictation, EntityMap, Export, FilmingState, Job, Kind, Library, Patch, Recipe, Settings, Span, SpeechStatus, SyncStatus, Transfer, Treatment, VoiceLevel } from "../domain/types";
+import type { Aspect, Asset, CaptureState, Device, Dictation, EntityMap, Export, FilmingState, Grade, Job, Kind, Library, Loudness, Patch, Recipe, ScreenChoice, Settings, Span, SpeechStatus, SyncStatus, Transfer, Treatment, VoiceLevel } from "../domain/types";
 
 export const gateway = {
   list: <K extends Kind>(kind: K) => invoke<EntityMap[K][]>("list_records", { kind }),
@@ -50,6 +50,20 @@ export const gateway = {
   forgetPhone: () => invoke<void>("filming_forget_phone"),
   filmingTap: (x: number, y: number, landscape: boolean) => invoke<void>("filming_tap", { x, y, landscape }),
   onFilmingChanged: (run: (state: FilmingState) => void) => listen<FilmingState>("filming-changed", (e) => run(e.payload)),
+
+  screenChoice: () => invoke<ScreenChoice>("screen_choice"),
+  screenState: () => invoke<CaptureState>("screen_state"),
+  startScreen: (contentId: string, sceneId: string | null, source: string, sound: string | null, hide: boolean) =>
+    invoke<void>("start_screen", { contentId, sceneId, source, sound, hide }),
+  finishScreen: () => invoke<void>("finish_screen"),
+  discardScreen: () => invoke<void>("discard_screen"),
+  onScreenChanged: (run: (state: CaptureState) => void) => listen<CaptureState>("screen-changed", (e) => run(e.payload)),
+
+  chooseTables: () => open({ multiple: true, title: "Importer des tables de couleurs", filters: [{ name: "Table de couleurs", extensions: ["cube"] }] }),
+  importTables: (paths: string[]) => invoke<string[]>("import_tables", { paths }),
+  /** Points de la table en RGBA. Vide si le réglage ne change rien. */
+  colorTable: (grade: Grade) => invoke<ArrayBuffer>("color_table", { grade }),
+  loudness: (contentId: string) => invoke<Loudness>("measure_loudness", { contentId }),
 
   speech: () => invoke<SpeechStatus>("speech_status"),
   installSpeech: () => invoke<void>("install_speech"),

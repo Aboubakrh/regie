@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::domain::{
     clock::Clock,
+    console::Loudness,
     entity::{Aspect, Category, Kind},
     error::Result,
     montage::{Montage, Template},
@@ -138,6 +139,8 @@ pub trait MediaTools: Send + Sync {
     fn inspect(&self, source: &Path, still: bool) -> Result<Blend>;
     /// Dessine les vingt-quatre étapes d'un modèle dans une seule image : six par ligne.
     fn strip(&self, template: &Template, aspect: Aspect, target: &Path) -> Result<()>;
+    /// Volume perçu du mélange complet. `near` : endroit des fichiers temporaires.
+    fn loudness(&self, montage: &Montage, near: &Path) -> Result<Loudness>;
     /// `live` reçoit l'image en cours d'assemblage.
     fn render(
         &self,
@@ -165,6 +168,29 @@ pub trait Microphone: Send + Sync {
     fn inputs(&self) -> Result<Vec<Input>>;
     /// Transmet le son en mono jusqu'à ce que `stop` passe à vrai.
     fn listen(&self, input: &str, stop: &Arc<AtomicBool>, heard: OnSamples) -> Result<()>;
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScreenChoice {
+    /// Le bureau affiche sa propre fenêtre pour choisir quoi filmer.
+    pub asked_by_system: bool,
+    pub sources: Vec<Input>,
+}
+
+pub trait Screen: Send + Sync {
+    fn choice(&self) -> ScreenChoice;
+    /// Filme jusqu'à ce que `stop` passe à vrai. `ready` est appelé juste avant la
+    /// première image, `started` juste après. `sound` est un micro, enregistré avec l'image.
+    fn record(
+        &self,
+        source: &str,
+        sound: Option<&str>,
+        target: &Path,
+        stop: &AtomicBool,
+        ready: &dyn Fn(),
+        started: &dyn Fn(),
+    ) -> Result<()>;
 }
 
 /// Ce que Régie sait du téléphone.

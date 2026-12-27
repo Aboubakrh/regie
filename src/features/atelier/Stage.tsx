@@ -1,18 +1,21 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { DownloadSimple, FolderOpen, Pause, Play, SkipBack, X } from "@phosphor-icons/react";
 import { useStrip, useTreated, type MediaUrls } from "../../data/hooks";
 import { aspectRatio, sceneStateLabel } from "../../domain/labels";
-import { clock, laneVolume, type Placed } from "../../domain/timeline";
+import { clock, isPicture, type Placed } from "../../domain/timeline";
 import { gainAt, positionIn } from "../../domain/mix";
 import { placeCaptions, wordsOf } from "../../domain/captions";
 import { dress } from "../../domain/transitions";
 import { RAW } from "../../domain/voice";
-import type { Aspect, Asset, CaptionEffect, Content, Cue, Job, Span } from "../../domain/types";
+import { motionOf } from "../../domain/picture";
+import type { Aspect, Asset, CaptionEffect, Content, Cue, Job, Layer, Span } from "../../domain/types";
 import { Button, IconButton, Progress } from "../../ui/controls";
 import { gateway } from "../../data/gateway";
 import { useToast } from "../../ui/feedback";
 import { crossingMs, draw } from "./crossing";
-import { usePlaybackValue, type Playback } from "./playback";
+import { useFollow, usePlaybackValue, type Playback } from "./playback";
+import { Picture, useBoxSize, type Probe } from "./Picture";
+import { busId, type Mixer } from "../audio/engine";
 
 interface Props {
   content: Content;
@@ -25,32 +28,44 @@ interface Props {
   voice: Span[];
   urls: MediaUrls;
   playback: Playback;
+  layers: Layer[];
+  mixer: Mixer;
+  /** Reçoit l'image du plan, ou du calque `probed`. */
+  probe?: Probe;
+  probed?: string;
+  /** Poignées du calque choisi. */
+  handles?: ReactNode;
+  /** Boutons ajoutés à la barre de lecture. */
+  tools?: ReactNode;
 }
 
 /** Le montage tel qu'il est maintenant : plans prêts en vidéo, les autres en texte. */
-export function Stage({ content, placed, cues, assets, models, voice, urls, playback }: Props) {
+export function Stage({ content, placed, cues, assets, models, voice, urls, playback, layers, mixer, probe, probed, handles, tools }: Props) {
   const playing = usePlaybackValue(playback, (p) => p.playing);
   return (
     <div className="viewer">
       <Frame aspect={content.aspect}>
-        <Film content={content} placed={placed} models={models} urls={urls} playing={playing} playback={playback} />
+        <div className="picture-stack">
+          <Film content={content} placed={placed} models={models} urls={urls} playing={playing} playback={playback} mixer={mixer} probe={probed ? undefined : probe} />
+          <Layers {...{ layers, assets, urls, playing, playback, mixer, probe, probed }} />
+        </div>
         <CaptionLayer content={content} placed={placed} cues={cues} assets={assets} playback={playback} />
         <Curtain length={content.endingMs} playback={playback} />
+        {handles}
       </Frame>
       {cues.map((cue) => {
         const asset = assets.find((a) => a.id === cue.assetId);
-        const lane = laneVolume(content.lanes, cue.track, cue.lane);
-        return asset && urls.has(asset.hash) && <Sound key={cue.id} cue={cue} lane={lane} asset={asset} urls={urls} voice={voice} playing={playing} playback={playback} />;
+        return asset && urls.has(asset.hash) && <Sound key={cue.id} cue={cue} mixer={mixer} asset={asset} urls={urls} voice={voice} playing={playing} playback={playback} />;
       })}
-      <Transport playback={playback} playing={playing} />
+      <Transport playback={playback} playing={playing}>{tools}</Transport>
     </div>
   );
 }
 
-type FilmProps = Pick<Props, "content" | "placed" | "models" | "urls" | "playback"> & { playing: boolean };
+type FilmProps = Pick<Props, "content" | "placed" | "models" | "urls" | "playback" | "mixer" | "probe"> & { playing: boolean };
 
 /** Les plans, et le passage de l'un à l'autre. */
-function Film({ content, placed, models, urls, playing, playback }: FilmProps) {
+function Film({ content, placed, models, urls, playing, playback, mixer, probe }: FilmProps) {
   const current = usePlaybackValue(playback, (p) => indexAt(placed, p.time));
   const crossing = usePlaybackValue(playback, (p) => {
     const scene = placed[indexAt(placed, p.time)];
@@ -114,7 +129,7 @@ function Film({ content, placed, models, urls, playing, playback }: FilmProps) {
               else layers.current.delete(p.scene.id);
             }}
           >
-            <Plan placed={p} role={role} playing={playing} urls={urls} playback={playback} />
+            <Plan placed={p} role={role} playing={playing} urls={urls} playback={playback} mixer={mixer} probe={probe} />
           </div>
         );
       })}
@@ -204,7 +219,7 @@ function CaptionText({ words, text, effect, now }: { words: string[]; text: stri
   return <span>{text}</span>;
 }
 
-export function Frame({ aspect, children }: { aspect: Aspect; children: React.ReactNode }) {
+export function Frame({ aspect, children }: { aspect: Aspect; children: ReactNode }) {
   return (
     <div className="viewer-space">
       <div className="viewer-frame" style={{ "--ratio": aspectRatio[aspect] } as CSSProperties}>
@@ -228,17 +243,35 @@ interface PlanProps {
   playing: boolean;
   urls: MediaUrls;
   playback: Playback;
+  mixer: Mixer;
+  probe?: Probe;
 }
 
-function Plan({ placed, role, playing, urls, playback }: PlanProps) {
+function Plan({ placed, role, playing, urls, playback, mixer, probe }: PlanProps) {
   const { scene, asset, number, start } = placed;
-  const style = { objectFit: scene.fit };
-  const film = asset?.category === "video" ? urls.film(asset.hash) : undefined;
-  if (film) {
-    return <PlanFilm key={film} url={film} hash={asset!.hash} urls={urls} style={style} volume={scene.volume} start={start} inMs={scene.inMs} role={role} playing={playing} playback={playback} />;
+  if (asset && isPicture(asset) && urls.has(asset.hash)) {
+    const { x, y, w, h } = scene.area;
+    return (
+      <div className="plan-area" style={{ left: percent(x), top: percent(y), width: percent(w), height: percent(h) }}>
+        <Picture
+          key={`${asset.hash}${urls.film(asset.hash)}`}
+          asset={asset}
+          urls={urls}
+          playback={playback}
+          look={scene}
+          fit={scene.fit}
+          framing={scene.framing}
+          since={(time) => (role === "next" ? 0 : time - start)}
+          position={(time) => scene.inMs + (role === "next" ? 0 : (time - start) * scene.speed)}
+          speed={scene.speed}
+          playing={playing && role !== "next"}
+          leads={role === "current"}
+          sound={{ mixer, bus: "film:0", volume: role === "current" ? scene.volume : 0 }}
+          probe={role === "current" ? probe : undefined}
+        />
+      </div>
+    );
   }
-  const image = asset?.category === "image" ? urls.file(asset.hash) : undefined;
-  if (image) return <img src={image} alt="" style={style} />;
   return (
     <div className="viewer-card">
       <small>
@@ -250,110 +283,84 @@ function Plan({ placed, role, playing, urls, playback }: PlanProps) {
   );
 }
 
-/** Empêche un signe double de se retrouver seul en début de ligne. */
-const unbreakable = (text: string) => text.replace(/ (?=[:;!?»])/g, "\u00a0");
+const percent = (v: number) => `${v * 100}%`;
 
-/** Garde un lecteur calé sur l'horloge du montage. */
-function useFollow(
-  ref: React.RefObject<HTMLMediaElement | null>,
-  playback: Playback,
-  target: (time: number) => number | null,
-  playing: boolean,
-) {
-  const wanted = useRef(target);
-  useEffect(() => {
-    wanted.current = target;
-  });
-  useEffect(() => {
-    const media = ref.current;
-    if (!media) return;
-    const follow = () => {
-      const at = wanted.current(playback.time);
-      if (at === null || media.readyState === 0) {
-        if (!media.paused) media.pause();
-        return;
-      }
-      const seconds = Math.min(at / 1000, Math.max(0, (media.duration || 0) - 0.04));
-      const drift = Math.abs(media.currentTime - seconds);
-      // En lecture, un petit écart est inaudible ; un saut, lui, s'entend.
-      if (drift > (playing ? 0.25 : 0.02) && !media.seeking) media.currentTime = seconds;
-      const finished = at / 1000 >= (media.duration || 0) - 0.04;
-      if (playing && media.paused && !finished) void media.play().catch(() => {});
-      if ((!playing || finished) && !media.paused) media.pause();
-    };
-    follow();
-    const stop = playback.subscribe(follow);
-    media.addEventListener("loadedmetadata", follow);
-    media.addEventListener("seeked", follow);
-    return () => {
-      stop();
-      media.removeEventListener("loadedmetadata", follow);
-      media.removeEventListener("seeked", follow);
-    };
-  }, [ref, playback, playing]);
-}
-
-interface PlanFilmProps {
-  url: string;
-  hash: string;
-  urls: MediaUrls;
-  style: CSSProperties;
-  volume: number;
-  start: number;
-  inMs: number;
-  role: Role;
+interface LayersProps extends Pick<Props, "layers" | "assets" | "urls" | "playback" | "mixer" | "probe" | "probed"> {
   playing: boolean;
-  playback: Playback;
 }
 
-function PlanFilm({ url, hash, urls, style, volume, start, inMs, role, playing, playback }: PlanFilmProps) {
-  const ref = useRef<HTMLVideoElement>(null);
-  const active = role === "current";
-  // Au-delà de 100 %, le son vient d'une copie deux fois plus forte.
-  const loud = useTreated({ ...RAW, loud: volume > 1 }, hash);
-  useFollow(ref, playback, (time) => (role === "next" ? inMs : inMs + time - start), playing && role !== "next");
-  useEffect(() => {
-    if (ref.current) ref.current.volume = Math.min(1, volume);
-  }, [volume]);
-  useEffect(() => {
-    if (!active) return;
-    playback.isReady = () => {
-      const video = ref.current;
-      return !video || video.error !== null || video.ended || video.readyState >= 2;
+/** Les calques, chargés un peu avant leur arrivée. */
+function Layers({ layers, assets, urls, playing, playback, mixer, probe, probed }: LayersProps) {
+  const sorted = [...layers].sort((a, b) => a.lane - b.lane || a.startMs - b.startMs || a.id.localeCompare(b.id));
+  const near = usePlaybackValue(playback, ({ time }) => sorted.filter((l) => time > l.startMs - 1500 && time < l.startMs + l.durationMs + 100).map((l) => l.id).join());
+  return sorted.filter((l) => near.includes(l.id)).map((layer) => {
+    const asset = assets.find((a) => a.id === layer.assetId);
+    if (!asset || !isPicture(asset) || !urls.has(asset.hash)) return null;
+    return <LayerView key={layer.id} {...{ layer, asset, urls, playing, playback, mixer }} probe={probed === layer.id ? probe : undefined} />;
+  });
+}
+
+function LayerView({ layer, asset, urls, playing, playback, mixer, probe }: Pick<Props, "urls" | "playback" | "mixer" | "probe"> & { layer: Layer; asset: Asset; playing: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const size = useBoxSize(ref);
+  const inside = (time: number) => time >= layer.startMs && time < layer.startMs + layer.durationMs;
+  const visible = usePlaybackValue(playback, (p) => inside(p.time) || (p.time === p.total && inside(p.time - 1)));
+  useLayoutEffect(() => {
+    const apply = () => {
+      if (!ref.current) return;
+      const { opacity, dx, dy } = motionOf(layer, Math.min(playback.time, layer.startMs + layer.durationMs - 1));
+      ref.current.style.opacity = String((opacity * layer.opacity) / 100);
+      // En parts de sa propre taille : le cadre n'a pas besoin d'être mesuré.
+      ref.current.style.transform = `translate(${(dx / layer.w) * 100}%, ${(dy / layer.h) * 100}%) rotate(${layer.rotation}deg)`;
     };
-    return () => {
-      playback.isReady = () => true;
-    };
-  }, [active, playback]);
+    apply();
+    return playback.subscribe(apply);
+  }, [layer, playback]);
+  const round = asset.durationMs - (layer.repeat ? 0 : layer.inMs);
+  const from = layer.repeat ? 0 : layer.inMs;
+  const small = Math.min(size.w, size.h);
   return (
-    <>
-      <video ref={ref} src={url} poster={urls.poster(hash)} style={style} muted={volume === 0 || !active || !!loud} preload="auto" playsInline />
-      {loud && active && <LoudSound url={urls.voice(loud)} volume={volume / 2} at={(time) => inMs + time - start} playing={playing} playback={playback} />}
-    </>
+    <div
+      ref={ref}
+      className="overlay"
+      style={{
+        left: percent(layer.x - layer.w / 2),
+        top: percent(layer.y - layer.h / 2),
+        width: percent(layer.w),
+        height: percent(layer.h),
+        visibility: visible ? "visible" : "hidden",
+        borderRadius: layer.shape === "circle" ? small / 2 : layer.shape === "rounded" ? small * 0.08 : 0,
+        mixBlendMode: layer.mode === "softlight" ? "soft-light" : layer.mode,
+      }}
+    >
+      <Picture
+        key={`${asset.hash}${urls.film(asset.hash)}`}
+        asset={asset}
+        urls={urls}
+        playback={playback}
+        look={layer}
+        fit="cover"
+        key_={layer.key}
+        layered
+        since={(time) => time - layer.startMs}
+        position={(time) => {
+          const at = Math.max(0, time - layer.startMs);
+          return from + (layer.repeat ? at % Math.max(100, round) : at);
+        }}
+        playing={playing && visible}
+        sound={{ mixer, bus: "film:0", volume: visible ? layer.volume : 0 }}
+        probe={visible ? probe : undefined}
+      />
+    </div>
   );
 }
 
-interface LoudProps {
-  url: string | undefined;
-  volume: number;
-  at: (time: number) => number;
-  playing: boolean;
-  playback: Playback;
-}
-
-function LoudSound({ url, volume, at, playing, playback }: LoudProps) {
-  const ref = useRef<HTMLAudioElement>(null);
-  useFollow(ref, playback, at, playing);
-  useEffect(() => {
-    if (ref.current) ref.current.volume = Math.min(1, volume);
-  }, [volume]);
-  return <audio ref={ref} src={url} preload="auto" />;
-}
+/** Empêche un signe double de se retrouver seul en début de ligne. */
+const unbreakable = (text: string) => text.replace(/ (?=[:;!?»])/g, "\u00a0");
 
 interface SoundProps {
   cue: Cue;
-  /** Volume de sa piste. */
-  lane: number;
+  mixer: Mixer;
   asset: Asset;
   urls: MediaUrls;
   voice: Span[];
@@ -361,25 +368,28 @@ interface SoundProps {
   playback: Playback;
 }
 
-function Sound({ cue, lane, asset, urls, voice, playing, playback }: SoundProps) {
+function Sound({ cue, mixer, asset, urls, voice, playing, playback }: SoundProps) {
   const ref = useRef<HTMLAudioElement>(null);
   const original = usePlaybackValue(playback, (p) => p.original);
-  const loud = cue.volume * lane > 1;
-  const treated = useTreated({ ...(cue.track === "voice" && !original ? cue.treatment : RAW), loud }, asset.hash);
+  const treated = useTreated(cue.track === "voice" && !original ? { ...cue.treatment, loud: false } : RAW, asset.hash);
   const url = treated ? urls.voice(treated) : urls.file(asset.hash);
-  const share = loud && treated ? 0.5 : 1;
+  const bus = busId(cue.track, cue.lane);
   useFollow(ref, playback, (time) => positionIn(cue, asset.durationMs, time), playing);
+  const wire = useRef<ReturnType<Mixer["connect"]>>(null);
   useEffect(() => {
-    const adjust = () => {
-      if (ref.current) ref.current.volume = Math.min(1, gainAt(cue, playback.time, voice) * lane * share);
-    };
+    if (!ref.current) return;
+    wire.current = mixer.connect(ref.current, bus);
+    return () => wire.current?.close();
+  }, [mixer, bus]);
+  useEffect(() => {
+    const adjust = () => wire.current?.gain(gainAt(cue, playback.time, voice));
     adjust();
     return playback.subscribe(adjust);
-  }, [cue, lane, share, voice, playback]);
-  return <audio ref={ref} src={url} preload="auto" />;
+  }, [cue, bus, voice, mixer, playback]);
+  return <audio ref={ref} src={url} crossOrigin="anonymous" preload="auto" />;
 }
 
-function Transport({ playback, playing }: { playback: Playback; playing: boolean }) {
+function Transport({ playback, playing, children }: { playback: Playback; playing: boolean; children?: ReactNode }) {
   const now = usePlaybackValue(playback, (p) => clock(p.time));
   const total = usePlaybackValue(playback, (p) => clock(p.total));
   return (
@@ -391,6 +401,7 @@ function Transport({ playback, playing }: { playback: Playback; playing: boolean
       <span className="time">
         {now} <span className="muted">sur {total}</span>
       </span>
+      {children}
     </div>
   );
 }

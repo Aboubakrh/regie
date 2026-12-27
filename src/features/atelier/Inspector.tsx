@@ -1,14 +1,17 @@
-import { ArrowsHorizontal, CopySimple, FilmStrip, Plus, Scissors, Trash, X } from "@phosphor-icons/react";
+import { ArrowsHorizontal, CopySimple, FilmStrip, PaintBrush, Plus, Scissors, Trash, X } from "@phosphor-icons/react";
 import { gateway } from "../../data/gateway";
-import { aspectLabel, fitLabel, sceneStateLabel, trackLabel } from "../../domain/labels";
-import { clock, freeLane, nextStep, productionOf, type Placed } from "../../domain/timeline";
-import type { Asset, Content, Cue, Lane, Patch, SceneState } from "../../domain/types";
+import type { MediaUrls } from "../../data/hooks";
+import { aspectLabel, aspectRatio, busLabel, fitLabel, sceneStateLabel, trackLabel } from "../../domain/labels";
+import { clock, freeLane, isPicture, nextStep, productionOf, type Placed } from "../../domain/timeline";
+import { WHOLE, withSpeed } from "../../domain/picture";
+import type { Area, Asset, Content, Cue, Lane, Patch, SceneState } from "../../domain/types";
 import { Button, DraftArea, IconButton, RangeField, SecondsField, Select, Tabs, VolumeField } from "../../ui/controls";
 import { useToast } from "../../ui/feedback";
 import { CaptionLook } from "../speech/CaptionLook";
 import { CaptionSettings } from "../speech/CaptionSettings";
 import { usePatch } from "../usePatch";
 import { usePlaybackValue, type Playback } from "./playback";
+import { FramingPad } from "./FramingPad";
 import { TransitionSettings } from "./TransitionSettings";
 import { VoiceSettings } from "./VoiceSettings";
 
@@ -27,6 +30,11 @@ interface Props {
   assets: Asset[];
   total: number;
   playback: Playback;
+  urls: MediaUrls;
+  onDraftScene: (change: Patch<"scene"> | null) => void;
+  onSaveScene: (change: Patch<"scene">) => void;
+  /** Ouvre la page Image. */
+  onLook: () => void;
   /** Pose le son du plan sur une piste, à part de l'image. */
   onDetach: () => void;
   onEverywhere: () => void;
@@ -46,7 +54,17 @@ export function Inspector(props: Props) {
   );
 }
 
-function SceneSettings({ content, playback, scene: placed, models, asked, onDetach, onEverywhere, onAddAfter, onDuplicate, onDelete, onClose }: Props & { scene: Placed }) {
+const SPEEDS = { "0.25": "Ralenti ×0,25", "0.5": "Ralenti ×0,5", "0.75": "Ralenti ×0,75", "1": "Normale", "1.25": "Rapide ×1,25", "1.5": "Rapide ×1,5", "2": "Rapide ×2", "3": "Rapide ×3", "4": "Rapide ×4", "6": "Rapide ×6", "8": "Rapide ×8" };
+
+const PLACES: Record<string, { label: string; area: Area }> = {
+  whole: { label: "Tout l’écran", area: WHOLE },
+  top: { label: "En haut", area: { x: 0, y: 0, w: 1, h: 0.55 } },
+  bottom: { label: "En bas", area: { x: 0, y: 0.45, w: 1, h: 0.55 } },
+  middle: { label: "Au milieu", area: { x: 0, y: 0.2, w: 1, h: 0.6 } },
+};
+const placeOf = (area: Area) => Object.entries(PLACES).find(([, p]) => p.area.x === area.x && p.area.y === area.y && p.area.w === area.w && p.area.h === area.h)?.[0] ?? "own";
+
+function SceneSettings({ urls, onDraftScene, onSaveScene, onLook, content, playback, scene: placed, models, asked, onDetach, onEverywhere, onAddAfter, onDuplicate, onDelete, onClose }: Props & { scene: Placed }) {
   const patch = usePatch("scene");
   const { scene, asset, number } = placed;
   const set = (change: Patch<"scene">) => patch(scene.id, change);
@@ -76,15 +94,23 @@ function SceneSettings({ content, playback, scene: placed, models, asked, onDeta
           <SecondsField label="Commence à (s)" value={scene.inMs} max={Math.max(0, asset.durationMs - 100)} onSave={(inMs) => set({ inMs })} />
         )}
       </div>
-      {asset?.category === "video" && scene.inMs + scene.durationMs > asset.durationMs + 50 && (
+      {asset?.category === "video" && scene.inMs + scene.durationMs * scene.speed > asset.durationMs + 50 && (
         <p className="notice">
           Le fichier s’arrête avant la fin du plan : sa dernière image reste affichée.{" "}
-          <button type="button" className="link" onClick={() => set({ durationMs: Math.max(300, asset.durationMs - scene.inMs) })}>
+          <button type="button" className="link" onClick={() => set({ durationMs: Math.max(300, Math.floor((asset.durationMs - scene.inMs) / scene.speed)) })}>
             Ajuster la durée
           </button>
         </p>
       )}
+      {asset?.category === "video" && (
+        <Select label="Vitesse" value={String(scene.speed)} options={(String(scene.speed) in SPEEDS ? SPEEDS : { ...SPEEDS, [scene.speed]: `×${scene.speed}` }) as Record<string, string>} onChange={(speed) => set(withSpeed(scene, Number(speed)))} />
+      )}
       {asset && <Select label="Cadrage" value={scene.fit} options={fitLabel} onChange={(fit) => set({ fit })} />}
+      {asset && isPicture(asset) && urls.has(asset.hash) && (
+        <FramingPad placed={placed} target={{ w: aspectRatio[content.aspect] * scene.area.w, h: scene.area.h }} urls={urls} playback={playback} onDraft={onDraftScene} onSave={onSaveScene} />
+      )}
+      {asset && <Select label="Place à l’écran" value={placeOf(scene.area)} options={{ ...Object.fromEntries(Object.entries(PLACES).map(([key, { label }]) => [key, label])), ...(placeOf(scene.area) === "own" ? { own: "Autre" } : {}) }} onChange={(key) => PLACES[key] && set({ area: PLACES[key].area })} />}
+      {asset && <Button icon={PaintBrush} onClick={onLook}>Couleurs et effets</Button>}
       {asset?.hasAudio && <VolumeField label="Son du plan" value={scene.volume} onSave={(volume) => set({ volume })} />}
       {asset?.hasAudio && <Button icon={Scissors} title="Le son devient un morceau à part, à couper, déplacer ou traiter" onClick={onDetach}>Détacher le son</Button>}
       <TransitionSettings
@@ -99,7 +125,7 @@ function SceneSettings({ content, playback, scene: placed, models, asked, onDeta
           playback.playUntil(placed.start + scene.transitionMs + 400);
         }}
       />
-      {asset?.hasAudio && scene.volume > 0 && <CaptionSettings content={content} asset={asset} onSeek={(at) => playback.seek(placed.start + at - scene.inMs)} />}
+      {asset?.hasAudio && scene.volume > 0 && <CaptionSettings content={content} asset={asset} onSeek={(at) => playback.seek(placed.start + (at - scene.inMs) / scene.speed)} />}
       <div className="buttons">
         <Button icon={Plus} onClick={onAddAfter}>Plan après</Button>
         <Button icon={CopySimple} onClick={onDuplicate}>Dupliquer</Button>
@@ -163,7 +189,7 @@ function LaneSettings({ lane, content, cues, onLane, onClose }: Props & { lane: 
   return (
     <>
       <header>
-        <h2>Piste {trackLabel[lane.track]} {lane.index + 1}</h2>
+        <h2>Piste {busLabel[lane.track]} {lane.index + 1}</h2>
         <IconButton label="Fermer" icon={X} onClick={onClose} />
       </header>
       <VolumeField label="Volume de la piste" value={lane.volume} onSave={(volume) => onLane(lane, { volume })} />

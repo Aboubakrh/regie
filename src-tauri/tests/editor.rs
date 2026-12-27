@@ -269,6 +269,11 @@ fn chaque_piste_a_son_volume() {
     }
     save(&pc, Kind::Scene, Some(&first), json!({"volume": 1.8}));
     let volumes = || pc.studio.montage(&content, draft()).unwrap().sounds.iter().map(|s| s.volume).collect::<Vec<_>>();
+    let lanes = || {
+        let mut all: Vec<_> = pc.studio.montage(&content, draft()).unwrap().buses[1..].iter().map(|b| b.volume).collect();
+        all.sort_by(f64::total_cmp);
+        all
+    };
     assert_eq!(volumes(), [1.5, 1.5]);
     save(
         &pc,
@@ -276,9 +281,7 @@ fn chaque_piste_a_son_volume() {
         Some(&content),
         json!({"lanes": [{"track": "sfx", "index": 1, "volume": 0.5, "muted": false}]}),
     );
-    let mut mixed = volumes();
-    mixed.sort_by(f64::total_cmp);
-    assert_eq!(mixed, [0.75, 1.5]);
+    assert_eq!(lanes(), [0.5, 1.0]);
     save(
         &pc,
         Kind::Content,

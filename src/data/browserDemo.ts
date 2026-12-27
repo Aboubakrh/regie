@@ -1,16 +1,18 @@
 /** Développement dans un navigateur : imite les commandes Rust en mémoire. Absent de l'app livrée. */
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { addDays, today } from "../domain/dates";
+import { PLAIN, WHOLE } from "../domain/picture";
 import type { Kind } from "../domain/types";
 
 type Row = Record<string, unknown> & { id: string };
 
 const blank: Record<Kind, object> = {
-  content: { hook: "", script: "", caption: "", hashtags: "", notes: "", status: "idea", platform: "tiktok", format: "video", style: "editorial", aspect: "portrait", captionStyle: "none", captionPlace: "bottom", captionEffect: "none", captionSize: 100, captionColor: "", captionAccent: "", endingMs: 0, lanes: [], scheduledFor: null, publishedAt: null, parentId: null },
+  content: { hook: "", script: "", caption: "", hashtags: "", notes: "", status: "idea", platform: "tiktok", format: "video", style: "editorial", aspect: "portrait", captionStyle: "none", captionPlace: "bottom", captionEffect: "none", captionSize: 100, captionColor: "", captionAccent: "", endingMs: 0, lanes: [], masterVolume: 1, loudness: null, scheduledFor: null, publishedAt: null, parentId: null },
   task: { notes: "", area: "", due: null, done: false },
   routine: { target: "content", weekday: 1, count: 1, active: true },
   resource: { type: "links", state: "todo", url: "", price: "", notes: "" },
-  scene: { contentId: "", position: 0, narration: "", direction: "", state: "todo", assetId: null, inMs: 0, durationMs: 4000, fit: "cover", volume: 0, transition: "none", transitionMs: 500, transitionAsset: null },
+  scene: { contentId: "", position: 0, narration: "", direction: "", state: "todo", assetId: null, inMs: 0, durationMs: 4000, fit: "cover", volume: 0, transition: "none", transitionMs: 500, transitionAsset: null, speed: 1, framing: [], area: WHOLE, grade: PLAIN, effects: [] },
+  layer: { contentId: "", assetId: "", lane: 0, startMs: 0, inMs: 0, durationMs: 4000, x: 0.5, y: 0.5, w: 0.5, h: 0.5, rotation: 0, opacity: 100, mode: "normal", shape: "rect", key: "none", entrance: "fade", exit: "fade", motionMs: 300, volume: 0, repeat: false, grade: PLAIN, effects: [] },
   asset: { contentId: null, category: "file", origin: "import", hash: "", size: 0, durationMs: 0, width: 0, height: 0, hasAudio: false, version: 1, captions: [], blend: null, updatedAt: null },
   cue: { contentId: "", assetId: "", track: "voice", lane: 0, startMs: 0, inMs: 0, durationMs: 0, volume: 1, fadeInMs: 0, fadeOutMs: 0, duck: 0, repeat: false, treatment: { noise: 0, warmth: 0, clarity: 0, compression: 0, sibilance: 0, room: 0, pitch: 0, leveled: false, loud: false } },
 };
@@ -47,6 +49,7 @@ export function startDemo() {
       ...[1, 2, 3].map((n) => ({ ...make("asset", { title: `plan-0${n}.mp4`, contentId: "demo-0", category: "video", hash: `h${n}`, size: 8_400_000 * n, durationMs: 4000 }), id: `file-${n - 1}` })),
       { ...make("asset", { title: "voix.mp3", contentId: "demo-0", category: "audio", hash: "h4", size: 640_000, durationMs: 29_000, hasAudio: true }), id: "file-3" },
     ],
+    layer: [make("layer", { title: "logo.png", contentId: "demo-0", assetId: "file-1", startMs: 2000 })],
     cue: [make("cue", { title: "voix.mp3", contentId: "demo-0", assetId: "file-3", durationMs: 29_000 })],
   };
   const status = {
@@ -96,6 +99,11 @@ export function startDemo() {
       case "transition_strip": return "";
       case "treat_voice": return "h4";
       case "list_microphones": return [{ id: "m", name: "Micro interne" }];
+      case "screen_choice": return { askedBySystem: false, sources: [{ id: "0,0,1920,1080", name: "Écran 1 (1920 × 1080)" }] };
+      case "screen_state": return { step: "idle", elapsedMs: 0, assetId: null, sceneId: null, title: null, error: null };
+      case "import_tables": return [];
+      case "color_table": return new ArrayBuffer(0);
+      case "measure_loudness": return { lufs: -18.4, peak: -3.2 };
       case "filming_state": return { phone: { state: "absent" }, copying: null, taken: null, error: null };
       case "filming_picture": return new ArrayBuffer(0);
       case "speech_status": return { installed: true, installing: false, size: 574_041_195 };

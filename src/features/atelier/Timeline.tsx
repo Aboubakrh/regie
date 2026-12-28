@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { ArrowClockwise, ArrowCounterClockwise, BookmarkSimple, ImageSquare, Intersect, MagnifyingGlassMinus, MagnifyingGlassPlus, PencilLine, Plus, Scissors, SpeakerHigh, SpeakerSlash, TextT, type Icon } from "@phosphor-icons/react";
+import { BookmarkSimple, ImageSquare, Intersect, PencilLine, Plus, SpeakerHigh, SpeakerSlash, TextT, type Icon } from "@phosphor-icons/react";
 import { useWaveform, type MediaUrls } from "../../data/hooks";
 import { effectLabel, entranceLabel, filterLabel, idleLabel, modeLabel, trackLabel, transitionLabel } from "../../domain/labels";
 import { clock, coverKind, coverNames, coverTitle, laneVolume, lanesOf, type CoverKind, type Placed } from "../../domain/timeline";
+import { coverPlace, cuttable, soundPlace, type Clip as Piece, type PlacedMarker } from "../../domain/clips";
 import { gainAt } from "../../domain/mix";
 import { shiftFraming } from "../../domain/picture";
 import type { Asset, Cue, Lane, Layer, Marker, Patch, Span, Track } from "../../domain/types";
 import { Button, IconButton } from "../../ui/controls";
 import { usePanel } from "../../ui/panels";
-import { history, useHistory } from "../history";
+import { usePreferences } from "../../ui/preferences";
 import { crossingMs } from "./crossing";
 import type { Playback } from "./playback";
+import { Aim, ToolBar, type Tool, type ToolActions } from "./Tools";
 
 /** Une piste se nomme « voice:0 ». */
 export type Selection = { type: "scene" | "cue" | "lane" | "layer" | "marker"; id: string; /** Ouvre les réglages de transition du plan. */ transition?: boolean } | null;
@@ -26,6 +28,8 @@ const parseDrag = (e: DragEvent) => {
 const WAVE_RATE = 25;
 const SHORTEST = 300;
 const ROW = 34;
+/** Barre d'outils. */
+const BAR = 38;
 /** Hauteur des pistes d'images : toutes la même, plans compris. */
 const TALL = { min: 40, usual: 52, max: 96 };
 /** Distance à laquelle un bord s'aimante, en pixels. */
@@ -43,11 +47,13 @@ interface View {
   to: number;
 }
 
-interface Props {
+interface Props extends ToolActions {
+  tool: Tool;
+  clips: Piece[];
   placed: Placed[];
   cues: Cue[];
   layers: Layer[];
-  markers: Marker[];
+  markers: PlacedMarker[];
   lanes: Lane[];
   assets: Asset[];
   total: number;
@@ -71,19 +77,27 @@ interface Props {
   onAddLane: (track: Track) => void;
   onMute: (lane: Lane) => void;
   onChangeCue: (id: string, change: Patch<"cue">) => void;
-  /** Coupe la sélection au curseur, si elle s'y trouve. */
-  onSplit: () => void;
+  /** Sans piste : toutes. */
+  onCut: (time: number, place: string | null) => void;
+  onMark: (startMs: number, durationMs: number, place: string) => void;
+  /** Autre passage du même fichier : montré pendant le geste, gardé à la fin. */
+  onSlip: (type: "scene" | "cue" | "layer", id: string, inMs: number, done: boolean) => void;
+  /** Montre tout le montage à chaque changement. */
+  whole: number;
   voice: Span[];
 }
 
 export function Timeline(props: Props) {
-  const { placed, cues, layers, markers, lanes, assets, total, playback, urls, selection, onSelect } = props;
+  const { tool, clips, placed, cues, layers, markers, lanes, assets, total, playback, urls, selection, onSelect } = props;
   const rows = lanesOf(lanes, cues);
   // Le calque du dessus est aussi en haut de la ligne de temps.
   // Une piste libre attend toujours au-dessus des autres.
   const covers = Array.from({ length: Math.max(0, ...layers.map((l) => l.lane)) + 2 }, (_, i) => i).reverse();
   const { size } = usePanel("timeline");
-  const spare = size - 13 - 26 - (markers.length > 0 ? 24 : 0) - ROW;
+  const { magnet } = usePreferences();
+  const free = markers.filter((m) => !m.on);
+  const area = useRef<HTMLDivElement>(null);
+  const spare = size - BAR - 13 - 26 - (free.length > 0 ? 24 : 0) - ROW;
   // Tout montrer si possible, sinon au moins les images jusqu'aux plans : les sons se font défiler.
   const roomy = Math.floor((spare - ROW * rows.length) / covers.length);
   const tall = Math.min(TALL.max, Math.max(TALL.min, roomy, Math.min(TALL.usual, Math.floor(spare / covers.length))));
@@ -91,7 +105,6 @@ export function Timeline(props: Props) {
   const activeCover = selection?.type === "layer" ? (layers.find((l) => l.id === selection.id)?.lane ?? -1) : -1;
   const chosenCue = selection?.type === "cue" ? cues.find((c) => c.id === selection.id) : undefined;
   const names = coverTracks(layers, covers.length - 1);
-  const { undo, redo } = useHistory();
   const scroller = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(800);
   const [zoom, setZoom] = useState(1);
@@ -168,9 +181,10 @@ export function Timeline(props: Props) {
   useEffect(() => {
     const plans = scroller.current?.querySelector<HTMLElement>(".track.plans");
     const box = scroller.current?.parentElement;
-    if (plans && box) box.scrollTop = Math.max(0, plans.offsetTop + plans.offsetHeight + 13 - box.clientHeight);
+    if (plans && box) box.scrollTop = Math.max(0, BAR + plans.offsetTop + plans.offsetHeight + 13 - box.clientHeight);
   }, []);
-  const { reveal } = props;
+  const { reveal, whole: asked } = props;
+  useEffect(() => setZoom(1), [asked]);
   useEffect(() => {
     const p = placed.find((s) => s.scene.id === reveal?.id);
     if (!p) return;
@@ -186,22 +200,47 @@ export function Timeline(props: Props) {
 
   /** Aimante un instant au bord le plus proche. */
   const snapped = (time: number, points: number[]) => {
+    if (!magnet) return Math.round(time);
     const near = points.reduce((best, p) => (Math.abs(p - time) < Math.abs(best - time) ? p : best), Infinity);
     return Math.abs(near - time) * scale <= MAGNET ? Math.round(near) : Math.round(time);
   };
   const edges = (except?: string) => [0, playback.time, ...placed.map((p) => p.end), ...markers.filter((m) => m.id !== except).flatMap((m) => [m.startMs, m.startMs + m.durationMs]), ...[...cues, ...layers].filter((c) => c.id !== except).flatMap((c) => [c.startMs, c.startMs + c.durationMs])];
+  const marksOn = (id: string) => (origin: number) => markers.filter((m) => m.on === id).map((marker) => markBlock(marker, origin));
+  const markBlock = (marker: PlacedMarker, origin = 0) => (
+    <MarkBlock
+      key={marker.id}
+      marker={marker}
+      origin={origin}
+      scale={scale}
+      selected={selection?.type === "marker" && selection.id === marker.id}
+      snap={(time) => snapped(time, edges(marker.id))}
+      onSelect={() => {
+        onSelect({ type: "marker", id: marker.id });
+        playback.seek(marker.startMs);
+      }}
+      onChange={(change) => props.onChangeMarker(marker.id, change)}
+    />
+  );
+  const slip = tool === "slip";
 
   return (
-    <section className="timeline" aria-label="Ligne de temps" style={{ "--rows": rows.length, "--covers": covers.length - 1, "--tall": `${tall}px`, "--marks": markers.length > 0 ? "24px" : "0px" } as CSSProperties}>
+    <section className="timeline" aria-label="Ligne de temps" style={{ "--rows": rows.length, "--covers": covers.length - 1, "--tall": `${tall}px`, "--marks": free.length > 0 ? "24px" : "0px" } as CSSProperties}>
+      <ToolBar
+        tool={tool}
+        chosen={selection !== null && ["scene", "cue", "layer"].includes(selection.type)}
+        deletable={selection !== null && selection.type !== "lane"}
+        zoomed={zoom > 1}
+        closest={zoom >= closest}
+        onZoom={(factor) => (factor === null ? setZoom(1) : zoomBy(factor))}
+        onTool={props.onTool}
+        onSplit={props.onSplit}
+        onKeep={props.onKeep}
+        onDuplicate={props.onDuplicate}
+        onDelete={props.onDelete}
+      />
       <div className="track-names">
-        <div className="ruler-tools">
-          <IconButton label="Annuler (Ctrl Z)" icon={ArrowCounterClockwise} disabled={!undo} onClick={() => void history.undo()} />
-          <IconButton label="Rétablir (Ctrl Maj Z)" icon={ArrowClockwise} disabled={!redo} onClick={() => void history.redo()} />
-          <IconButton label="Couper au curseur (S)" icon={Scissors} disabled={!selection || selection.type === "lane"} onClick={props.onSplit} />
-          <IconButton label="Voir plus large (Ctrl + molette)" icon={MagnifyingGlassMinus} disabled={zoom <= 1} onClick={() => zoomBy(1 / 1.6)} />
-          <IconButton label="Voir de plus près (Ctrl + molette)" icon={MagnifyingGlassPlus} disabled={zoom >= closest} onClick={() => zoomBy(1.6)} />
-        </div>
-        <div className="mark-name">{markers.length > 0 && "Repères"}</div>
+        <div className="ruler-tools"></div>
+        <div className="mark-name">{free.length > 0 && "Repères"}</div>
         <div className="track-name adds">
           <Button icon={TextT} title="Poser un texte au curseur (T)" onClick={() => props.onAddCard("text")}>Texte</Button>
           <Button icon={PencilLine} title="Poser une flèche, un cadre ou un pictogramme au curseur" onClick={() => props.onAddCard("drawing")}>Dessin</Button>
@@ -228,6 +267,8 @@ export function Timeline(props: Props) {
       <div className="track-scroll" ref={scroller}>
         <div
           className="tracks"
+          ref={area}
+          data-tool={tool}
           style={{ width: Math.max(width, total * scale + 60) }}
           onPointerDown={(e) => {
             // Un clic dans le vide déplace le curseur et ferme les réglages.
@@ -238,24 +279,12 @@ export function Timeline(props: Props) {
           }}
         >
           <Ruler total={total} scale={scale} view={view} onScrub={scrub} />
-          <div className="marks">
-            {markers.map((marker) => (
-              <MarkBlock
-                key={marker.id}
-                marker={marker}
-                scale={scale}
-                selected={selection?.type === "marker" && selection.id === marker.id}
-                snap={(time) => snapped(time, edges(marker.id))}
-                onSelect={() => {
-                  onSelect({ type: "marker", id: marker.id });
-                  playback.seek(marker.startMs);
-                }}
-                onChange={(change) => props.onChangeMarker(marker.id, change)}
-              />
-            ))}
+          <div className="marks" data-place="">
+            {free.map((marker) => markBlock(marker))}
           </div>
           {covers.map((lane, row) => (
             <div
+              data-place={coverPlace(lane)}
               className={`track covers ${row > 0 ? "tall" : ""} ${lane === activeCover ? "active" : ""}`}
               key={lane}
               onDragOver={(e) => e.preventDefault()}
@@ -293,6 +322,8 @@ export function Timeline(props: Props) {
                       return { shift: coverTop(target) - coverTop(row), place: { lane: covers.length - 1 - target } };
                     }}
                     onChange={(change) => props.onChangeLayer(layer.id, change)}
+                    marks={marksOn(layer.id)}
+                    onSlip={slip ? (inMs, done) => props.onSlip("layer", layer.id, inMs, done) : undefined}
                   >
                     {(_, width) => (
                       <Footage
@@ -314,6 +345,7 @@ export function Timeline(props: Props) {
             </div>
           ))}
           <div
+            data-place="plans"
             className={`track plans ${selection?.type === "scene" ? "active" : ""}`}
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => {
@@ -337,8 +369,10 @@ export function Timeline(props: Props) {
                   if (playback.time < p.start || playback.time >= p.end) playback.seek(Math.min(p.start + crossingMs(p), p.end - 1));
                 }}
                 onCrossing={() => onSelect({ type: "scene", id: p.scene.id, transition: true })}
-                snap={(time) => snapped(time, [playback.time, ...cues.flatMap((c) => [c.startMs, c.startMs + c.durationMs])])}
+                snap={(time) => snapped(time, [playback.time, ...[...cues, ...layers, ...free].flatMap((c) => [c.startMs, c.startMs + c.durationMs])])}
                 onTrim={(change) => props.onTrimScene(p.scene.id, change)}
+                marks={marksOn(p.scene.id)}
+                onSlip={slip ? (inMs, done) => props.onSlip("scene", p.scene.id, inMs, done) : undefined}
                 onDropItem={(type, id, after) => {
                   if (type === "scene") props.onMoveScene(id, after ? i + 1 : i);
                   if (type === "asset") props.onAssign(p.scene.id, id);
@@ -348,6 +382,7 @@ export function Timeline(props: Props) {
           </div>
           {rows.map((lane, row) => (
             <div
+              data-place={soundPlace(lane.track, lane.index)}
               className={`track ${chosenCue?.track === lane.track && chosenCue.lane === lane.index ? "active" : ""} ${laneVolume(lanes, lane.track, lane.index) === 0 ? "muted-lane" : ""}`}
               key={laneId(lane)}
               onDragOver={(e) => e.preventDefault()}
@@ -373,11 +408,24 @@ export function Timeline(props: Props) {
                     return { shift: (rows.indexOf(target) - row) * ROW, place: { track: target.track, lane: target.index } };
                   }}
                   onChange={(change) => props.onChangeCue(cue.id, change)}
+                  marks={marksOn(cue.id)}
+                  onSlip={slip ? (inMs, done) => props.onSlip("cue", cue.id, inMs, done) : undefined}
                 />
               ))}
             </div>
           ))}
           <Playhead playback={playback} scale={scale} scroller={scroller} onScrub={scrub} />
+          {(tool === "blade" || tool === "marker") && (
+            <Aim
+              tool={tool}
+              area={area}
+              scale={scale}
+              timeAt={(x) => snapped(timeAt(x), edges())}
+              cuts={(time, place) => clips.some((c) => (place === null || c.place === place) && cuttable(c, time))}
+              onCut={props.onCut}
+              onMark={props.onMark}
+            />
+          )}
         </div>
       </div>
     </section>
@@ -522,7 +570,9 @@ function Playhead({ playback, scale, scroller, onScrub }: { playback: Playback; 
 }
 
 interface MarkProps {
-  marker: Marker;
+  marker: PlacedMarker;
+  /** Début du bloc qui le porte, sur la ligne de temps. */
+  origin: number;
   scale: number;
   selected: boolean;
   snap: (time: number) => number;
@@ -531,7 +581,7 @@ interface MarkProps {
 }
 
 /** Un repère : un point, ou un passage quand on tire son bord droit. */
-function MarkBlock({ marker, scale, selected, snap, onSelect, onChange }: MarkProps) {
+function MarkBlock({ marker, origin, scale, selected, snap, onSelect, onChange }: MarkProps) {
   const moved = (dx: number) => ({ startMs: Math.abs(dx) < 4 ? marker.startMs : Math.max(0, snap(marker.startMs + dx / scale)) });
   const stretched = (dx: number) => {
     const durationMs = Math.max(0, snap(marker.startMs + marker.durationMs + dx / scale) - marker.startMs);
@@ -541,7 +591,7 @@ function MarkBlock({ marker, scale, selected, snap, onSelect, onChange }: MarkPr
   const right = usePointerDrag((dx) => dx && onChange(stretched(dx)));
   const shown = { ...marker, ...(body.dx ? moved(body.dx) : right.dx ? stretched(right.dx) : {}) };
   return (
-    <div className={`mark ${shown.durationMs > 0 ? "span" : ""}`} style={{ left: shown.startMs * scale, minWidth: shown.durationMs * scale }}>
+    <div className={`mark ${shown.durationMs > 0 ? "span" : ""} ${marker.on ? "pinned" : ""}`} style={{ left: (shown.startMs - origin) * scale, minWidth: shown.durationMs * scale }}>
       {shown.durationMs > 0 && <i style={{ width: shown.durationMs * scale }} aria-hidden />}
       <button type="button" aria-pressed={selected} title={`${marker.title}, ${clock(marker.startMs)}`} onClick={onSelect} {...body.handlers}>
         <BookmarkSimple size={13} weight="fill" aria-hidden />
@@ -576,6 +626,21 @@ function usePointerDrag(onEnd: (dx: number, dy: number) => void) {
   };
 }
 
+type Slip = (inMs: number, done: boolean) => void;
+
+/** Début du passage montré quand on tire l'image vers la droite de `by`, sans sortir du fichier. Un bloc déjà plus long que son fichier ne saute pas. */
+const slidTo = (inMs: number, by: number, latest: number) => Math.round(Math.max(0, Math.min(Math.max(latest, inMs), inMs - by)));
+
+/** Fait défiler le fichier dans un bloc qui ne bouge pas. */
+function useSlip(onSlip: Slip | undefined, at: (dx: number) => number) {
+  const drag = usePointerDrag((dx) => dx && onSlip?.(at(dx), true));
+  const shown = onSlip && drag.dx ? at(drag.dx) : null;
+  useEffect(() => {
+    if (shown !== null) onSlip?.(shown, false);
+  }, [shown]);
+  return { shown, handlers: drag.handlers };
+}
+
 interface SceneBlockProps {
   placed: Placed;
   scale: number;
@@ -586,10 +651,13 @@ interface SceneBlockProps {
   onCrossing: () => void;
   snap: (time: number) => number;
   onTrim: (change: Patch<"scene">) => void;
+  marks: (origin: number) => ReactNode;
+  /** Présent quand l'outil Contenu est pris. */
+  onSlip?: Slip;
   onDropItem: (type: string, id: string, after: boolean) => void;
 }
 
-function SceneBlock({ placed, scale, urls, tall, selected, snap, onSelect, onCrossing, onTrim, onDropItem }: SceneBlockProps) {
+function SceneBlock({ placed, scale, urls, tall, selected, snap, onSelect, onCrossing, onTrim, onDropItem, marks, onSlip }: SceneBlockProps) {
   const { scene, asset, number, start } = placed;
   const [over, setOver] = useState(false);
   const trimmedEnd = (dx: number) => ({ durationMs: Math.max(SHORTEST, snap(start + scene.durationMs + dx / scale) - start) });
@@ -603,10 +671,12 @@ function SceneBlock({ placed, scale, urls, tall, selected, snap, onSelect, onCro
   const left = usePointerDrag((dx) => dx && onTrim(trimmedStart(dx)));
   const { durationMs } = right.dx ? trimmedEnd(right.dx) : left.dx ? trimmedStart(left.dx) : scene;
   const crossing = crossingMs(placed);
+  const origin = left.dx ? start + scene.durationMs - durationMs : start;
+  const slide = useSlip(asset?.category === "video" ? onSlip : undefined, (dx) => slidTo(scene.inMs, dx / scale * scene.speed, asset!.durationMs - scene.durationMs * scene.speed));
   return (
     <div
       className={`plan ${scene.state} ${placed.asset ? "filled" : scene.narration ? "" : "vacant"} ${over ? "over" : ""}`}
-      style={{ left: (left.dx ? start + scene.durationMs - durationMs : start) * scale, width: Math.max(8, durationMs * scale) }}
+      style={{ left: origin * scale, width: Math.max(8, durationMs * scale) }}
       onDragOver={(e) => {
         e.preventDefault();
         setOver(true);
@@ -626,7 +696,8 @@ function SceneBlock({ placed, scale, urls, tall, selected, snap, onSelect, onCro
         aria-pressed={selected}
         aria-label={`Plan ${number}, ${clock(scene.durationMs)}. ${scene.narration}`}
         title={placed.asset ? undefined : `Plan ${number} : pas encore d’image`}
-        draggable
+        draggable={!onSlip}
+        {...(onSlip ? slide.handlers : {})}
         onDragStart={(e) => {
           e.dataTransfer.setData("text/plain", dragData("scene", scene.id));
           e.dataTransfer.effectAllowed = "move";
@@ -642,7 +713,7 @@ function SceneBlock({ placed, scale, urls, tall, selected, snap, onSelect, onCro
             width={durationMs * scale}
             height={tall}
             name={`${number}. ${scene.narration || asset.title}`}
-            note={[scene.speed !== 1 && `Vitesse ${String(scene.speed).replace(".", ",")}`, ...looksOf(scene)].filter(Boolean).join(" / ")}
+            note={slide.shown !== null ? `Commence à ${mark(slide.shown, 100)}` : [scene.speed !== 1 && `Vitesse ${String(scene.speed).replace(".", ",")}`, ...looksOf(scene)].filter(Boolean).join(" / ")}
           />
         ) : (
           <span className="plan-text">{number}{scene.narration && `. ${scene.narration}`}</span>
@@ -656,6 +727,7 @@ function SceneBlock({ placed, scale, urls, tall, selected, snap, onSelect, onCro
       )}
       {/* Sans preventDefault, WebKit commence une sélection et coupe le geste. */}
       <span className="handle start" title="Couper le début" onMouseDown={(e) => e.preventDefault()} {...left.handlers} />
+      {marks(origin)}
       <span className="handle" title="Changer la durée" onMouseDown={(e) => e.preventDefault()} {...right.handlers} />
     </div>
   );
@@ -673,6 +745,8 @@ interface CueBlockProps {
   rowAt: (dy: number) => { shift: number; place: { track: Track; lane: number } };
   onSelect: () => void;
   onChange: (change: Patch<"cue">) => void;
+  marks: (origin: number) => ReactNode;
+  onSlip?: Slip;
 }
 
 function CueBlock({ cue, asset, voice, view, ...rest }: CueBlockProps) {
@@ -708,9 +782,11 @@ interface BlockProps<T extends Clip, P> {
   onSelect: () => void;
   onChange: (change: Partial<Clip> & Partial<P>) => void;
   children: (shown: T, width: number) => ReactNode;
+  marks: (origin: number) => ReactNode;
+  onSlip?: Slip;
 }
 
-function Block<T extends Clip, P>({ item, label, title, file, scale, selected, tone, snap, rowAt, onSelect, onChange, children }: BlockProps<T, P>) {
+function Block<T extends Clip, P>({ item, label, title, file, scale, selected, tone, snap, rowAt, onSelect, onChange, children, marks, onSlip }: BlockProps<T, P>) {
   type Change = Partial<Clip>;
   const moved = (dx: number): Change => {
     if (Math.abs(dx) < 4) return {};
@@ -735,14 +811,16 @@ function Block<T extends Clip, P>({ item, label, title, file, scale, selected, t
   });
   const left = usePointerDrag((dx) => dx && onChange(trimmedStart(dx) as Partial<Clip> & Partial<P>));
   const right = usePointerDrag((dx) => dx && onChange(trimmedEnd(dx) as Partial<Clip> & Partial<P>));
-  const shown: T = { ...item, ...(body.dx ? moved(body.dx) : left.dx ? trimmedStart(left.dx) : right.dx ? trimmedEnd(right.dx) : {}) };
+  const slide = useSlip(item.repeat ? undefined : onSlip, (dx) => slidTo(item.inMs, dx / scale, file - item.durationMs));
+  const shown: T = { ...item, ...(slide.shown !== null ? { inMs: slide.shown } : body.dx ? moved(body.dx) : left.dx ? trimmedStart(left.dx) : right.dx ? trimmedEnd(right.dx) : {}) };
   const width = Math.max(8, shown.durationMs * scale);
   return (
     <div className="cue-box" style={{ left: shown.startMs * scale, width, transform: body.dy ? `translateY(${rowAt(body.dy).shift}px)` : undefined, zIndex: body.dy ? 1 : undefined }}>
-      <button type="button" className="cue" data-tone={tone} aria-pressed={selected} aria-label={label} title={title} onClick={onSelect} {...body.handlers}>
+      <button type="button" className="cue" data-tone={tone} aria-pressed={selected} aria-label={label} title={title} onClick={onSelect} {...(onSlip ? slide.handlers : body.handlers)}>
         {children(shown, width)}
       </button>
       <span className="handle start" title="Couper le début" onMouseDown={(e) => e.preventDefault()} {...left.handlers} />
+      {marks(body.dx ? item.startMs : shown.startMs)}
       <span className="handle" title="Couper la fin" onMouseDown={(e) => e.preventDefault()} {...right.handlers} />
     </div>
   );

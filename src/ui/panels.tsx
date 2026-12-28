@@ -8,17 +8,17 @@ const PANELS = {
   library: { label: "Fichiers", size: 256, min: 200, max: 520, side: "left" },
   inspector: { label: "Réglages", size: 280, min: 220, max: 520, side: "right" },
   details: { label: "Fiche", size: 272, min: 220, max: 460, side: "right" },
-  timeline: { label: "Ligne de temps", size: 300, min: 218, max: 640, side: "bottom" },
+  timeline: { label: "Ligne de temps", size: 340, min: 256, max: 680, side: "bottom" },
 } as const;
 export type PanelName = keyof typeof PANELS;
 
 export function usePanel(name: PanelName) {
   const { panels } = usePreferences();
   const saved = panels[name];
-  const { size: usual } = PANELS[name];
+  const { size: usual, min, max } = PANELS[name];
   const save = (change: { size?: number; open?: boolean }) =>
     setPreferences({ panels: { ...panels, [name]: { size: usual, open: true, ...saved, ...change } } });
-  return { size: saved?.size ?? usual, open: saved?.open ?? true, save };
+  return { size: Math.min(max, Math.max(min, saved?.size ?? usual)), open: saved?.open ?? true, save };
 }
 
 /** Bord à tirer. La taille n'est enregistrée qu'au relâchement. */

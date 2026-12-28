@@ -173,6 +173,8 @@ pub struct Marker {
     pub start_ms: u64,
     /// 0 : un simple point.
     pub duration_ms: u64,
+    /// Plan, son ou calque qu'il suit. `start_ms` compte alors dans son fichier. Vide : le montage.
+    pub on: String,
 }
 
 /// Réglage d'une piste son entière.

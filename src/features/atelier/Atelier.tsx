@@ -4,8 +4,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { gateway } from "../../data/gateway";
 import { recordsKey, useJobs, useMediaUrls, useRecords, useRemove, useSave, useVoiceSpans } from "../../data/hooks";
 import { aspectRatio } from "../../domain/labels";
-import { PLAIN, WHOLE, arrange, fitIn, shiftFraming, type Arrangement } from "../../domain/picture";
-import { coverTitle, freeLane, guessTrack, isAnimated, isPicture, laneOf, lanesOf, placeCover, placeScenes, plainLane, positionBefore, totalDuration, type CoverKind } from "../../domain/timeline";
+import { clipsOf, coverPlace, cuttable, keepAfter, pinMarker, placeMarkers, type Clip } from "../../domain/clips";
+import { PLAIN, WHOLE, arrange, fitIn, type Arrangement } from "../../domain/picture";
+import { coverKind, coverTitle, freeLane, guessTrack, isAnimated, isPicture, laneOf, lanesOf, placeCover, placeScenes, plainLane, positionBefore, totalDuration, type CoverKind } from "../../domain/timeline";
 import { fitText } from "../../domain/card";
 import { placeSound, suggestSounds, type Suggestion } from "../../domain/suggestions";
 import type { Asset, Content, Cue, Lane, Layer, Look, Marker, Patch, Scene, Track } from "../../domain/types";
@@ -22,6 +23,7 @@ import { ScreenDialog } from "../screen/ScreenDialog";
 import { history } from "../history";
 import { SuggestDialog, type Picked } from "../shelf/SuggestDialog";
 import { fetchInto } from "../shelf/useKeep";
+import { setPreferences, usePreferences } from "../../ui/preferences";
 import { usePatch } from "../usePatch";
 import { useUndoableRemove } from "../useUndoableRemove";
 import { Inspector } from "./Inspector";
@@ -36,6 +38,8 @@ import type { Probe } from "./Picture";
 import { usePlayback, usePlaybackValue } from "./playback";
 import { FileViewer, RenderStage, Stage } from "./Stage";
 import { Timeline, laneId, type Selection } from "./Timeline";
+import { toolFor, type Tool } from "./Tools";
+import { useCut } from "./useCut";
 import { useImport } from "./useImport";
 
 /** Trois façons de travailler sur la même ligne de temps. */
@@ -99,6 +103,14 @@ function Workshop({ content, data, page, onPage, onRecord, asked, onShown }: Pro
   const playback = usePlayback(total);
   const toast = useToast();
   const [selection, setSelection] = useState<Selection>(null);
+  const [tool, setTool] = useState<Tool>("select");
+  const [whole, setWhole] = useState(0);
+  const copied = useRef<Clip | null>(null);
+  const { magnet } = usePreferences();
+  const cut = useCut(content.id);
+  const clips = clipsOf(placed, cues, layers, assets);
+  /** À leur place dans le montage, même ceux qui suivent un bloc. */
+  const markers = placeMarkers(content.markers, clips);
   const [composing, setComposing] = useState(false);
   const [suggestions, setSuggestions] = useState<Suggestion[] | null>(null);
   const client = useQueryClient();
@@ -136,7 +148,7 @@ function Workshop({ content, data, page, onPage, onRecord, asked, onShown }: Pro
   const scene = selection?.type === "scene" ? placed.find((p) => p.scene.id === selection.id) : undefined;
   const cue = selection?.type === "cue" ? cues.find((c) => c.id === selection.id) : undefined;
   const layer = selection?.type === "layer" ? layers.find((l) => l.id === selection.id) : undefined;
-  const marker = selection?.type === "marker" ? content.markers.find((m) => m.id === selection.id) : undefined;
+  const marker = selection?.type === "marker" ? markers.find((m) => m.id === selection.id) : undefined;
   useEffect(() => {
     const wanted = asked && placed.find((p) => p.scene.id === asked.id);
     if (!asked) return;
@@ -367,37 +379,52 @@ function Workshop({ content, data, page, onPage, onRecord, asked, onShown }: Pro
       report(e);
     }
   };
-  /** Le morceau de droite devient un nouvel élément, réglé comme l'original. */
-  const split = () => {
+  const chosenClip = clips.find((c) => c.type === selection?.type && c.id === selection.id);
+  /** Ce que visent les outils au curseur : le bloc choisi s'il y est, sinon le plan affiché. */
+  const aimed = (time: number) => [chosenClip, ...clips.filter((c) => c.type === "scene")].find((c) => c && cuttable(c, time));
+  const nothing = () => toast({ text: "Place d’abord le curseur à l’intérieur d’un bloc" });
+  const split = async (everywhere: boolean) => {
     const time = Math.round(playback.time);
-    if (scene) {
-      const at = time - scene.start;
-      if (at < 300 || scene.end - time < 300) return toast({ text: "Place d’abord le curseur à l’intérieur du plan choisi" });
-      const { id: _id, createdAt: _date, position: _position, ...copy } = scene.scene;
-      void history.together(async () => {
-        await patchScene(scene.scene.id, { durationMs: at });
-        const inMs = copy.inMs + (scene.asset?.category === "video" ? Math.round(at * copy.speed) : 0);
-        await addScene(scene.number, { ...copy, narration: "", transition: "none", inMs, durationMs: copy.durationMs - at, framing: shiftFraming(copy.framing, at) });
-      });
-    } else if (cue) {
-      const at = time - cue.startMs;
-      if (at < 300 || cue.durationMs - at < 300) return toast({ text: "Place d’abord le curseur à l’intérieur du son choisi" });
-      if (cue.repeat) return toast({ text: "Un son répété ne se coupe pas. Décoche « Répéter » d’abord." });
-      const { id: _id, createdAt: _date, ...copy } = cue;
-      void history.together(async () => {
-        await patchCue(cue.id, { durationMs: at, fadeOutMs: 0 });
-        await newCue({ ...copy, startMs: time, inMs: cue.inMs + at, durationMs: cue.durationMs - at, fadeInMs: 0 });
-      });
-    } else if (layer) {
-      const at = time - layer.startMs;
-      if (at < 300 || layer.durationMs - at < 300) return toast({ text: "Place d’abord le curseur à l’intérieur du calque choisi" });
-      const { id: _id, createdAt: _date, ...copy } = layer;
-      const film = assets.find((a) => a.id === layer.assetId)?.category === "video";
-      void history.together(async () => {
-        await patchLayer(layer.id, { durationMs: at, exit: "none" });
-        await newLayer({ ...copy, startMs: time, inMs: film && !layer.repeat ? layer.inMs + at : layer.inMs, durationMs: layer.durationMs - at, entrance: "none" });
-      });
+    const target = aimed(time);
+    if (!target && !(everywhere && clips.some((c) => cuttable(c, time)))) return nothing();
+    const made = await cut(time, (c) => everywhere || c.id === target?.id);
+    if (made && !everywhere) setSelection(made);
+  };
+  const patchClip = (clip: Clip, change: ReturnType<typeof keepAfter>) => (clip.type === "scene" ? patchScene(clip.id, change) : clip.type === "cue" ? patchCue(clip.id, change) : patchLayer(clip.id, change));
+  /** Garde ce qui est après ou avant le curseur. */
+  const keep = (side: "after" | "before") => {
+    const time = Math.round(playback.time);
+    const clip = aimed(time);
+    if (!clip) return nothing();
+    void patchClip(clip, side === "after" ? keepAfter(clip, time) : { durationMs: Math.round(time - clip.start) });
+    // Les plans suivants se recollent : le curseur reste sur la même image.
+    if (side === "after" && clip.type === "scene") playback.seek(clip.start);
+  };
+  const slip = (type: Clip["type"], id: string, inMs: number, done: boolean) => {
+    if (type === "cue") return void (done && patchCue(id, { inMs }));
+    const next = { kind: type, id, change: { inMs } } as Draft;
+    if (done) commit(next);
+    else setDraft(next);
+  };
+  /** Pose une copie : un plan après `after`, le reste à cet instant, sur sa piste si elle est libre. */
+  const putCopy = (clip: Clip, startMs: number, after: number) => {
+    const durationMs = clip.end - clip.start;
+    if (clip.type === "scene") {
+      const { id: _id, createdAt: _date, position: _position, ...copy } = clip.record;
+      return void addScene(after, copy);
     }
+    const { id: _id, createdAt: _date, ...copy } = clip.record;
+    const free = !clips.some((c) => c.place === clip.place && c.start < startMs + durationMs && startMs < c.end);
+    if (clip.type === "cue") return void newCue({ ...(copy as Omit<Cue, "id" | "createdAt">), startMs, lane: free ? clip.record.lane : freeLane(cues, clip.record.track, startMs, startMs + durationMs) });
+    const { lane, ...rest } = copy as Omit<Layer, "id" | "createdAt">;
+    void addCover(free && clip.place === coverPlace(lane) ? lane : undefined, coverKind(clip.record), { ...rest, startMs });
+  };
+  const duplicate = () => chosenClip && putCopy(chosenClip, chosenClip.end, scene?.number ?? placed.length);
+  const paste = () => copied.current && putCopy(copied.current, Math.round(playback.time), Math.min(placed.length, current + 1));
+  const nameOf = (id: string) => {
+    const clip = clips.find((c) => c.id === id);
+    if (!clip) return null;
+    return clip.type === "scene" ? `le plan ${placed.findIndex((p) => p.scene.id === id) + 1}` : `« ${clip.type === "cue" ? clip.record.title : coverTitle(clip.record)} »`;
   };
   /** Le son quitte l'image et devient un morceau de la piste voix. */
   const detach = () => {
@@ -445,23 +472,34 @@ function Workshop({ content, data, page, onPage, onRecord, asked, onShown }: Pro
     void patchContent(content.id, { lanes: [...content.lanes, added] });
     setSelection({ type: "lane", id: laneId(added) });
   };
-  const saveMarkers = (markers: Marker[]) => patchContent(content.id, { markers: markers.sort((a, b) => a.startMs - b.startMs) });
-  const changeMarker = (id: string, change: Partial<Marker>) => void saveMarkers(content.markers.map((m) => (m.id === id ? { ...m, ...change } : m)));
-  const addMarker = () => {
-    const startMs = Math.round(playback.time);
-    const near = content.markers.find((m) => Math.abs(m.startMs - startMs) < 100);
-    if (near) return setSelection({ type: "marker", id: near.id });
-    const taken = new Set(content.markers.map((m) => m.title));
+  const saveMarkers = (all: Marker[]) => patchContent(content.id, { markers: all.sort((a, b) => a.startMs - b.startMs) });
+  /** `change` compte dans le montage. */
+  const changeMarker = (id: string, change: Partial<Marker>) => {
+    const shown = markers.find((m) => m.id === id);
+    if (!shown) return;
+    const timed = "startMs" in change || "durationMs" in change;
+    const next = pinMarker({ ...shown, ...change }, clips.find((c) => c.id === shown.on));
+    void saveMarkers(content.markers.map((m) => (m.id !== id ? m : timed ? next : { ...m, ...change })));
+  };
+  /** Sur un bloc, le repère le suivra. */
+  const placeMarker = (startMs: number, durationMs: number, clip: Clip | undefined, quiet: boolean) => {
+    const near = markers.find((m) => m.on === (clip?.id ?? "") && Math.abs(m.startMs - startMs) < 100);
+    if (near && durationMs === 0) return setSelection({ type: "marker", id: near.id });
+    const taken = new Set(markers.map((m) => m.title));
     let n = 1;
     while (taken.has(`Repère ${n}`)) n++;
-    const added = { id: crypto.randomUUID(), title: `Repère ${n}`, startMs, durationMs: 0 };
+    const added = pinMarker({ id: crypto.randomUUID(), title: `Repère ${n}`, startMs, durationMs, on: "" }, clip);
     void saveMarkers([...content.markers, added]);
+    if (!quiet) setSelection({ type: "marker", id: added.id });
+  };
+  const addMarker = () => {
+    const time = Math.round(playback.time);
     // En lecture, on pose des repères sans s'arrêter ni changer de volet.
-    if (!playback.playing) setSelection({ type: "marker", id: added.id });
+    placeMarker(time, 0, clips.find((c) => c.id === selection?.id && c.start <= time && time < c.end), playback.playing);
   };
   /** Va au repère d'avant (-1) ou d'après (1). */
   const jump = (way: 1 | -1) => {
-    const next = way > 0 ? content.markers.filter((m) => m.startMs > playback.time + 20).sort((a, b) => a.startMs - b.startMs)[0] : content.markers.filter((m) => m.startMs < playback.time - 20).sort((a, b) => b.startMs - a.startMs)[0];
+    const next = way > 0 ? markers.filter((m) => m.startMs > playback.time + 20).sort((a, b) => a.startMs - b.startMs)[0] : markers.filter((m) => m.startMs < playback.time - 20).sort((a, b) => b.startMs - a.startMs)[0];
     if (next) playback.seek(next.startMs);
   };
   const strips = [laneOf(content.lanes, "film", 0), ...rows];
@@ -487,8 +525,29 @@ function Workshop({ content, data, page, onPage, onRecord, asked, onShown }: Pro
         if (target.closest("button") && !target.closest(".timeline")) return;
         e.preventDefault();
         playback.toggle();
-      } else if (e.key.toLowerCase() === "s" && !e.ctrlKey && !e.metaKey) {
-        split();
+      } else if ((e.ctrlKey || e.metaKey) && ["c", "d", "v"].includes(e.key.toLowerCase())) {
+        const key = e.key.toLowerCase();
+        // Du texte sélectionné se copie normalement.
+        if (key === "c" && (!chosenClip || String(window.getSelection()))) return;
+        if (key === "v" && !copied.current) return;
+        e.preventDefault();
+        if (key === "c") copied.current = chosenClip ?? null;
+        else if (key === "d") duplicate();
+        else paste();
+      } else if (e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+      } else if (e.key.toLowerCase() === "s") {
+        split(e.shiftKey);
+      } else if (e.key === "Escape" && tool !== "select") {
+        setTool("select");
+      } else if (toolFor(e.key) && placed.length > 0) {
+        setTool(toolFor(e.key)!);
+      } else if (e.key.toLowerCase() === "q" || e.key.toLowerCase() === "w") {
+        keep(e.key.toLowerCase() === "q" ? "after" : "before");
+      } else if (e.key.toLowerCase() === "n") {
+        setPreferences({ magnet: !magnet });
+      } else if (e.key.toLowerCase() === "f") {
+        setWhole((n) => n + 1);
       } else if (e.key.toLowerCase() === "t" && !e.ctrlKey && !e.metaKey && !e.altKey && page === "atelier" && placed.length > 0) {
         e.preventDefault();
         void addCard("text");
@@ -607,8 +666,8 @@ function Workshop({ content, data, page, onPage, onRecord, asked, onShown }: Pro
           tools={
             <>
               <IconButton label="Poser un repère ici (M)" icon={BookmarkSimple} onClick={addMarker} />
-              {content.markers.length > 0 && <IconButton label="Repère précédent (Page haut)" icon={CaretLeft} onClick={() => jump(-1)} />}
-              {content.markers.length > 0 && <IconButton label="Repère suivant (Page bas)" icon={CaretRight} onClick={() => jump(1)} />}
+              {markers.length > 0 && <IconButton label="Repère précédent (Page haut)" icon={CaretLeft} onClick={() => jump(-1)} />}
+              {markers.length > 0 && <IconButton label="Repère suivant (Page bas)" icon={CaretRight} onClick={() => jump(1)} />}
             </>
           }
           handles={layer && page === "atelier" && (
@@ -657,7 +716,7 @@ function Workshop({ content, data, page, onPage, onRecord, asked, onShown }: Pro
       )}
       {inspector.open && page === "atelier" && marker && (
         <aside className="inspector" aria-label="Réglages">
-          <MarkerSettings key={marker.id} marker={marker} onSave={(change) => changeMarker(marker.id, change)} onDelete={deleteSelection} onClose={() => setSelection(null)} onPlay={() => {
+          <MarkerSettings key={marker.id} marker={marker} on={nameOf(marker.on)} onSave={(change) => changeMarker(marker.id, change)} onDelete={deleteSelection} onClose={() => setSelection(null)} onPlay={() => {
             playback.pause();
             playback.seek(marker.startMs);
             playback.playUntil(marker.startMs + marker.durationMs);
@@ -684,11 +743,7 @@ function Workshop({ content, data, page, onPage, onRecord, asked, onShown }: Pro
         total={total}
         playback={playback}
         onAddAfter={() => scene && void addScene(scene.number)}
-        onDuplicate={() => {
-          if (!scene) return;
-          const { id: _id, createdAt: _date, position: _position, ...copy } = scene.scene;
-          void addScene(scene.number, copy);
-        }}
+        onDuplicate={duplicate}
         onDelete={deleteSelection}
         onClose={() => setSelection(null)}
       />}
@@ -697,7 +752,17 @@ function Workshop({ content, data, page, onPage, onRecord, asked, onShown }: Pro
         placed={placed}
         cues={cues}
         layers={layers}
-        markers={content.markers}
+        markers={markers}
+        clips={clips}
+        tool={tool}
+        whole={whole}
+        onTool={setTool}
+        onCut={(time, place) => void cut(time, (c) => place === null || c.place === place)}
+        onMark={(startMs, durationMs, place) => placeMarker(startMs, durationMs, clips.find((c) => c.place === place && c.start <= startMs && startMs < c.end), true)}
+        onKeep={keep}
+        onDuplicate={duplicate}
+        onDelete={deleteSelection}
+        onSlip={slip}
         onChangeMarker={changeMarker}
         reveal={asked}
         onAddLayer={(id, startMs, lane) => void obtain(id, (asset) => addLayer(asset, startMs, lane))}
@@ -728,7 +793,7 @@ function Workshop({ content, data, page, onPage, onRecord, asked, onShown }: Pro
         onAddSceneWith={(id) => void obtain(id, (asset) => isPicture(asset) && addScene(placed.length, pictureOf(asset, false)))}
         onAddCue={(id, track, startMs, lane) => void obtain(id, (asset) => addCue(asset, track, startMs, lane, id.startsWith("bruit/") ? 0.5 : undefined))}
         onChangeCue={(id, change) => void patchCue(id, change)}
-        onSplit={split}
+        onSplit={() => split(false)}
         voice={voice}
       />
     </div>

@@ -173,9 +173,34 @@ Pour voir les images en plus grand, tire vers le haut le bord de la ligne de tem
 
 En glissant un bloc, ses bords s'aimantent à ceux des autres pistes. Pour donner à un calque le début et la durée du plan qu'il recouvre, choisis-le, puis clique sur **Caler sur le plan** dans ses réglages. Une vidéo plus courte que le plan garde sa propre durée.
 
+### Couper avec les ciseaux
+
+1. Prends l'outil **Ciseaux** au-dessus de la ligne de temps, ou appuie sur **C**.
+2. Un trait suit ta souris et donne le temps exact. Clique sur un plan, un son ou un calque : il est coupé à cet endroit.
+3. Continue de cliquer pour couper ailleurs. **Échap** rend la souris normale.
+
+Avec **Maj**, un clic coupe toutes les pistes d'un coup. Le trait s'aimante au curseur rouge, aux repères et aux bords des autres blocs.
+
+### Les autres outils
+
+- **Choisir** (V) : sélectionner, déplacer et raccourcir les blocs.
+- **Repère** (R) : marquer un plan, un son ou une piste d'un clic.
+- **Contenu** (G) : tirer dans une vidéo ou un son pour changer le passage montré. Le bloc garde sa place et sa durée.
+- **S** coupe au curseur rouge ce qui est choisi, sinon le plan affiché. **Maj + S** coupe toutes les pistes.
+- **Q** retire ce qui est avant le curseur, **W** ce qui est après.
+- **Ctrl + D** duplique, **Ctrl + C** et **Ctrl + V** copient un bloc au curseur.
+- L'**aimant** (N) colle les bords entre eux. Éteins-le pour un placement libre.
+- **F** montre tout le montage.
+
 ### Marquer un moment pour y revenir
 
-Place le curseur, puis appuie sur **M** ou clique sur le marque-page sous la vidéo. Tu peux aussi le faire pendant la lecture.
+Prends l'outil **Repère**, puis clique dans la ligne de temps :
+
+- sur un plan, un son ou un calque, le repère s'accroche au bloc et le suit quand tu le déplaces ou le coupes ;
+- sur un endroit vide, il marque un moment du montage et va dans la rangée **Repères** ;
+- tire au lieu de cliquer pour marquer tout un passage.
+
+Pendant la lecture, appuie sur **M** pour poser un repère au curseur. Il s'accroche au bloc choisi, s'il est sous le curseur.
 
 - Clique sur un repère pour y revenir. **Page haut** et **Page bas** passent de l'un à l'autre.
 - Pour marquer tout un passage, tire le bord droit du repère. **Lire ce passage** ne joue que lui.
@@ -377,7 +402,12 @@ Ces réglages sont propres à chaque PC.
 - **Ctrl + +**, **Ctrl + −**, **Ctrl + 0** : taille du texte
 - **Espace** : lire ou mettre en pause, dans le montage
 - **Flèches** : avancer d'une image, ou d'une seconde avec Maj
-- **S** : couper au curseur
+- **V**, **C**, **R**, **G** : choisir, ciseaux, repère, contenu
+- **S** : couper au curseur, et toutes les pistes avec Maj
+- **Q**, **W** : retirer ce qui est avant ou après le curseur
+- **Ctrl + D**, **Ctrl + C**, **Ctrl + V** : dupliquer, copier, coller un bloc
+- **N** : aimant
+- **F** : voir tout le montage
 - **T** : ajouter un texte
 - **M** : poser un repère
 - **Page haut**, **Page bas** : repère d'avant, repère d'après
@@ -404,7 +434,7 @@ Sous Linux, accepte la demande de partage de ton bureau. Il faut les paquets `gs
 
 ### Des réglages manquent sur l'autre PC
 
-Les étiquettes et la bibliothèque commune demandent Régie 0.13 ou plus récent sur tous tes PC.
+Les étiquettes et la bibliothèque commune demandent Régie 0.13, et les repères posés sur un bloc Régie 0.15, ou plus récent sur tous tes PC.
 
 ### Un transfert reste en attente
 

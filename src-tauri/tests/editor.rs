@@ -270,7 +270,8 @@ fn chaque_piste_a_son_volume() {
     save(&pc, Kind::Scene, Some(&first), json!({"volume": 1.8}));
     let volumes = || pc.studio.montage(&content, draft()).unwrap().sounds.iter().map(|s| s.volume).collect::<Vec<_>>();
     let lanes = || {
-        let mut all: Vec<_> = pc.studio.montage(&content, draft()).unwrap().buses[1..].iter().map(|b| b.volume).collect();
+        let mut all: Vec<_> =
+            pc.studio.montage(&content, draft()).unwrap().buses[1..].iter().map(|b| b.volume).collect();
         all.sort_by(f64::total_cmp);
         all
     };
@@ -289,4 +290,16 @@ fn chaque_piste_a_son_volume() {
         json!({"lanes": [{"track": "sfx", "index": 1, "volume": 0.5, "muted": true}]}),
     );
     assert_eq!(volumes(), [1.5]);
+}
+
+#[test]
+fn un_repere_se_souvient_du_bloc_qui_le_porte() {
+    let pc = pc("Linux");
+    // Un repère d'une version précédente n'a pas de bloc.
+    let former = json!({"id": "a", "title": "Intro", "startMs": 1200, "durationMs": 0});
+    let pinned = json!({"id": "b", "title": "Rire", "startMs": 400, "durationMs": 900, "on": "plan-1"});
+    let content = save(&pc, Kind::Content, None, json!({"title": "Repères", "markers": [former, pinned]}));
+    let all = pc.workspace.list(Kind::Content).unwrap();
+    let markers = &all.iter().find(|c| c["id"] == content.as_str()).unwrap()["markers"];
+    assert_eq!((&markers[0]["on"], &markers[1]), (&json!(""), &pinned));
 }

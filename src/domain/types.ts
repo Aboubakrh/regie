@@ -57,6 +57,8 @@ export interface Marker {
   startMs: number;
   /** 0 : un simple point. */
   durationMs: number;
+  /** Plan, son ou calque qu'il suit : son début compte alors dans le fichier. Vide : le montage. */
+  on: string;
 }
 
 export interface Task extends Entity {

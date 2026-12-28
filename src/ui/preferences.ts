@@ -20,6 +20,8 @@ export interface Preferences {
   /** Taille du texte en mode lecture, en pixels. */
   readerText: number;
   microphone: string | null;
+  /** Les bords s'aimantent dans la ligne de temps. */
+  magnet: boolean;
   /** `null` : reconnue automatiquement. */
   spokenLanguage: string | null;
 }
@@ -27,7 +29,7 @@ export interface Preferences {
 const KEY = "regie-preferences";
 export const DEFAULTS: Preferences = {
   theme: "system", font: null, zoom: 1, calm: false, startPage: "production", platform: "tiktok", format: "video", style: "editorial",
-  panels: {}, readerText: 23, microphone: null, spokenLanguage: null,
+  panels: {}, readerText: 23, microphone: null, magnet: true, spokenLanguage: null,
 };
 export const ZOOM = { min: 0.8, max: 1.5, step: 0.1 };
 const dark = window.matchMedia("(prefers-color-scheme: dark)");

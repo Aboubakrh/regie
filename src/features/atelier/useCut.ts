@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { gateway } from "../../data/gateway";
 import { recordsKey } from "../../data/hooks";
 import { clipsIn, cuttable, handOver, keepAfter, type Clip } from "../../domain/clips";
+import { moveMarkers, removeRanges, settleRanges, type Range } from "../../domain/passages";
 import { placeScenes, positionBefore } from "../../domain/timeline";
 import type { EntityMap, Kind, Patch } from "../../domain/types";
 import { useToast } from "../../ui/feedback";
@@ -64,7 +65,7 @@ export function useCut(contentId: string) {
   };
 
   /** Coupe à cet instant les blocs que `pick` garde. Renvoie le dernier morceau créé. */
-  return (time: number, pick: (clip: Clip) => boolean): Promise<{ type: Clip["type"]; id: string } | undefined> => {
+  const cut = (time: number, pick: (clip: Clip) => boolean): Promise<{ type: Clip["type"]; id: string } | undefined> => {
     const work = async () => {
       const found = clipsIn(contentId, read("scene"), read("cue"), read("layer"), read("asset")).filter((c) => cuttable(c, time) && pick(c));
       const clips = found.filter((c) => c.type !== "cue" || !c.record.repeat);
@@ -80,4 +81,74 @@ export function useCut(contentId: string) {
     queue.current = done.catch(report);
     return done.catch(() => undefined);
   };
+
+  /** Retire ces passages de toutes les pistes et recolle la suite. Renvoie les passages vraiment retirés. */
+  const extract = (wanted: Range[]): Promise<Range[]> => {
+    const work = async () => {
+      const clips = clipsIn(contentId, read("scene"), read("cue"), read("layer"), read("asset"));
+      const ranges = settleRanges(wanted, clips);
+      if (ranges.length === 0) return [];
+      const edits = removeRanges(clips, ranges);
+      const scenes = clips.filter((c) => c.type === "scene");
+      const made = new Map<string, string[]>();
+      const steps: { type: Kind; undo: () => Promise<unknown>; redo: () => Promise<unknown> }[] = [];
+      const run = async (step: (typeof steps)[number]) => {
+        steps.push(step);
+        await step.redo();
+      };
+      const back = async () => {
+        for (const step of [...steps].reverse()) await step.undo();
+      };
+      try {
+        // Les nouveaux morceaux d'abord, les blocs qui partent en dernier : une panne ne perd rien.
+        for (const { clip, pieces } of edits) {
+          const { id: _id, createdAt: _date, ...copy } = clip.record;
+          const ids = [clip.id];
+          for (const [i, piece] of pieces.entries()) {
+            if (i === 0) continue;
+            const place: Patch<"scene"> = {};
+            if (clip.type === "scene") {
+              const { position } = clip.record;
+              const next = scenes[scenes.indexOf(clip) + 1]?.record;
+              const room = next && "position" in next ? next.position - position : 1;
+              place.position = position + (room * i) / pieces.length;
+            }
+            const created = await gateway.save(clip.type, null, { ...copy, ...piece.patch, ...place });
+            steps.push({ type: clip.type, undo: () => gateway.remove(clip.type, created.id), redo: () => gateway.restore(clip.type, created.id) });
+            ids.push(created.id);
+          }
+          made.set(clip.id, ids);
+        }
+        for (const { clip, pieces } of edits) {
+          if (pieces.length === 0) {
+            await run({ type: clip.type, undo: () => gateway.restore(clip.type, clip.id), redo: () => gateway.remove(clip.type, clip.id) });
+            continue;
+          }
+          const { patch } = pieces[0];
+          const former = Object.fromEntries(Object.keys(patch).map((key) => [key, clip.record[key as keyof typeof clip.record]]));
+          await run({ type: clip.type, undo: () => gateway.save(clip.type, clip.id, former), redo: () => gateway.save(clip.type, clip.id, patch) });
+        }
+        const markers = read("content").find((c) => c.id === contentId)?.markers ?? [];
+        if (markers.length > 0) {
+          const after = moveMarkers(markers, edits, made, ranges);
+          await run({ type: "content", undo: () => gateway.save("content", contentId, { markers }), redo: () => gateway.save("content", contentId, { markers: after }) });
+        }
+      } catch (e) {
+        await back().catch(() => {});
+        await refresh(["scene", "cue", "layer", "content"]);
+        throw e;
+      }
+      const kinds = steps.map((s) => s.type);
+      const forth = async () => {
+        for (const step of steps) await step.redo();
+      };
+      history.add({ undo: () => back().finally(() => refresh(kinds)), redo: () => forth().finally(() => refresh(kinds)) });
+      await refresh(kinds);
+      return ranges;
+    };
+    const done = queue.current.then(work);
+    queue.current = done.catch(report);
+    return done.catch(() => []);
+  };
+  return { cut, extract };
 }

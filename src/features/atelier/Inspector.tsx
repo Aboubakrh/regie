@@ -1,17 +1,18 @@
-import { ArrowsHorizontal, CopySimple, FilmStrip, PaintBrush, Plus, Scissors, Trash, X } from "@phosphor-icons/react";
+import { ArrowsHorizontal, BookmarksSimple, CopySimple, FilmStrip, PaintBrush, Plus, Scissors, Stamp, Trash, X } from "@phosphor-icons/react";
 import { gateway } from "../../data/gateway";
 import type { MediaUrls } from "../../data/hooks";
 import { aspectLabel, aspectRatio, busLabel, fitLabel, sceneStateLabel, trackLabel } from "../../domain/labels";
 import { clock, freeLane, isPicture, nextStep, productionOf, type Placed } from "../../domain/timeline";
 import { WHOLE, withSpeed } from "../../domain/picture";
-import type { Area, Asset, Content, Cue, Lane, Patch, SceneState } from "../../domain/types";
+import type { Area, Aspect, Asset, Content, Cue, Lane, Patch, SceneState } from "../../domain/types";
 import { Button, DraftArea, IconButton, RangeField, SecondsField, Select, Tabs, VolumeField } from "../../ui/controls";
+import { Swatches } from "../../ui/Swatches";
 import { useToast } from "../../ui/feedback";
 import { CaptionLook } from "../speech/CaptionLook";
 import { CaptionSettings } from "../speech/CaptionSettings";
 import { usePatch } from "../usePatch";
 import { usePlaybackValue, type Playback } from "./playback";
-import { FramingPad } from "./FramingPad";
+import { FramingPad, type Subject } from "./FramingPad";
 import { TransitionSettings } from "./TransitionSettings";
 import { VoiceSettings } from "./VoiceSettings";
 
@@ -33,6 +34,12 @@ interface Props {
   urls: MediaUrls;
   onDraftScene: (change: Patch<"scene"> | null) => void;
   onSaveScene: (change: Patch<"scene">) => void;
+  /** Garder ou reprendre un habillage. */
+  onTemplate: (action: "save" | "use") => void;
+  /** Change le format et replace les éléments. */
+  onAspect: (aspect: Aspect) => void;
+  /** Cadre ce plan, ou tous, sur ce qui bouge ou sur le visage. */
+  onFollow: (subject: Subject, everywhere: boolean) => Promise<void>;
   /** Ouvre la page Image. */
   onLook: () => void;
   /** Pose le son du plan sur une piste, à part de l'image. */
@@ -62,9 +69,10 @@ const PLACES: Record<string, { label: string; area: Area }> = {
   bottom: { label: "En bas", area: { x: 0, y: 0.45, w: 1, h: 0.55 } },
   middle: { label: "Au milieu", area: { x: 0, y: 0.2, w: 1, h: 0.6 } },
 };
+const BACKDROPS = { "": "Aucun", "#F3EFE4": "Papier", "#FBFAF6": "Blanc cassé", "#1B1C1E": "Noir", "#2E4A96": "Bleu", "#9E4230": "Brique" };
 const placeOf = (area: Area) => Object.entries(PLACES).find(([, p]) => p.area.x === area.x && p.area.y === area.y && p.area.w === area.w && p.area.h === area.h)?.[0] ?? "own";
 
-function SceneSettings({ urls, onDraftScene, onSaveScene, onLook, content, playback, scene: placed, models, asked, onDetach, onEverywhere, onAddAfter, onDuplicate, onDelete, onClose }: Props & { scene: Placed }) {
+function SceneSettings({ urls, onDraftScene, onSaveScene, onLook, content, playback, scene: placed, models, asked, onDetach, onEverywhere, onAddAfter, onDuplicate, onDelete, onClose, onFollow, placed: all }: Props & { scene: Placed }) {
   const patch = usePatch("scene");
   const { scene, asset, number } = placed;
   const set = (change: Patch<"scene">) => patch(scene.id, change);
@@ -82,12 +90,13 @@ function SceneSettings({ urls, onDraftScene, onSaveScene, onLook, content, playb
         {asset ? (
           <div className="attached">
             <span className="ellipsis" title={asset.title}>{asset.title}</span>
-            <IconButton label="Retirer du plan" icon={X} onClick={() => set({ assetId: null, state: "doing" })} />
+            <IconButton label="Retirer du plan" icon={X} onClick={() => set({ assetId: null, state: scene.backdrop ? "done" : "doing" })} />
           </div>
         ) : (
           <p className="muted">Glisse un fichier sur le plan, ou utilise son bouton « Placer ».</p>
         )}
       </div>
+      {!asset && <Swatches label="Ou un fond uni, pour un texte ou du code" value={scene.backdrop} options={BACKDROPS} free onChange={(backdrop) => set({ backdrop, state: backdrop ? "done" : "doing" })} />}
       <div className="form-pair">
         <SecondsField label="Durée (s)" value={scene.durationMs} min={300} onSave={(durationMs) => set({ durationMs })} />
         {asset?.category === "video" && (
@@ -107,7 +116,7 @@ function SceneSettings({ urls, onDraftScene, onSaveScene, onLook, content, playb
       )}
       {asset && <Select label="Cadrage" value={scene.fit} options={fitLabel} onChange={(fit) => set({ fit })} />}
       {asset && isPicture(asset) && urls.has(asset.hash) && (
-        <FramingPad placed={placed} target={{ w: aspectRatio[content.aspect] * scene.area.w, h: scene.area.h }} urls={urls} playback={playback} onDraft={onDraftScene} onSave={onSaveScene} />
+        <FramingPad placed={placed} target={{ w: aspectRatio[content.aspect] * scene.area.w, h: scene.area.h }} urls={urls} playback={playback} onDraft={onDraftScene} onSave={onSaveScene} onFollow={onFollow} several={all.some((p) => p !== placed && p.asset?.category === "video")} />
       )}
       {asset && <Select label="Place à l’écran" value={placeOf(scene.area)} options={{ ...Object.fromEntries(Object.entries(PLACES).map(([key, { label }]) => [key, label])), ...(placeOf(scene.area) === "own" ? { own: "Autre" } : {}) }} onChange={(key) => PLACES[key] && set({ area: PLACES[key].area })} />}
       {asset && <Button icon={PaintBrush} onClick={onLook}>Couleurs et effets</Button>}
@@ -203,7 +212,7 @@ function LaneSettings({ lane, content, cues, onLane, onClose }: Props & { lane: 
   );
 }
 
-function Overview({ content, placed, cues, assets, playback }: Props) {
+function Overview({ content, placed, cues, assets, playback, onAspect, onTemplate }: Props) {
   const patch = usePatch("content");
   const toast = useToast();
   const production = productionOf(content, placed.map((p) => p.scene), cues, assets);
@@ -215,9 +224,16 @@ function Overview({ content, placed, cues, assets, playback }: Props) {
   return (
     <>
       <header><h2>Montage</h2></header>
-      <Select label="Format de l’image" value={content.aspect} options={aspectLabel} onChange={(aspect) => patch(content.id, { aspect })} />
+      <Select label="Format de l’image" value={content.aspect} options={aspectLabel} onChange={onAspect} />
       <SecondsField label="Fondu au noir à la fin (s)" value={content.endingMs} max={5_000} onSave={(endingMs) => void patch(content.id, { endingMs })} />
       {assets.some((a) => a.captions.length > 0) && <CaptionLook content={content} />}
+      <div className="field">
+        <span className="legend">Modèle de vidéo</span>
+        <div className="buttons">
+          {placed.length > 0 && <Button icon={BookmarksSimple} title="Garde le début, la fin, les textes, la musique et les réglages pour tes prochaines vidéos" onClick={() => onTemplate("save")}>Garder l’habillage</Button>}
+          <Button icon={Stamp} title="Ajoute le début, la fin, les textes et la musique d’un modèle" onClick={() => onTemplate("use")}>Reprendre un modèle</Button>
+        </div>
+      </div>
       {placed.length > 0 && (
         <p>
           {clock(production.covered)} d’images prêtes sur {clock(production.total)}.

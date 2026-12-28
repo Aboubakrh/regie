@@ -1,10 +1,13 @@
 //! Règles métier pures : aucune dépendance à Tauri, SQLite ou au réseau.
+pub mod attention;
 pub mod card;
 pub mod clock;
+pub mod code;
 pub mod console;
 pub mod entity;
 pub mod error;
 pub mod export;
+pub mod format;
 pub mod grade;
 pub mod media;
 pub mod mix;
@@ -18,6 +21,7 @@ pub mod routine;
 pub mod settings;
 pub mod sfx;
 pub mod storyboard;
+pub mod template;
 pub mod transcript;
 pub mod transfer;
 pub mod transition;

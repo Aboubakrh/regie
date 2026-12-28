@@ -1,4 +1,4 @@
-import type { Align, Backing, Bus, CardFont, Figure, Idle, EffectKind, Entrance, Filter, Key, Mode, Shape, Blend, CaptionEffect, CaptionPlace, CaptionStyle, Quality, Transition, Aspect, Content, Fit, Format, Job, Platform, Resource, SceneState, Section, SoundFamily, Status, Style, Track } from "./types";
+import type { CodeAction, Align, Backing, Bus, CardFont, Figure, Idle, EffectKind, Entrance, Filter, Key, Mode, Shape, Blend, CaptionEffect, CaptionPlace, CaptionStyle, Quality, Transition, Aspect, Content, Fit, Format, Job, Platform, Resource, SceneState, Section, SoundFamily, Status, Style, Track } from "./types";
 
 export const STATUSES: Status[] = ["idea", "script", "production", "ready", "published"];
 export const statusLabel: Record<Status, string> = {
@@ -125,7 +125,8 @@ export const shapeLabel: Record<Shape, string> = { rect: "Droit", rounded: "Arro
 export const keyLabel: Record<Key, string> = { none: "Aucun", green: "Fond vert", blue: "Fond bleu" };
 export const entranceLabel: Record<Entrance, string> = { none: "Aucun", fade: "Fondu", left: "Par la gauche", right: "Par la droite", up: "Par le haut", down: "Par le bas", pop: "Rebond", grow: "Grandit", zoom: "De tout près", write: "S’écrit", words: "Mot par mot" };
 export const idleLabel: Record<Idle, string> = { none: "Aucun", zoom: "Zoom lent", float: "Flotte", pulse: "Bat", swing: "Se balance" };
-export const figureLabel: Record<Exclude<Figure, "text" | "icon">, string> = { arrow: "Flèche", curve: "Flèche courbe", line: "Trait", box: "Cadre", circle: "Cercle", block: "Surligneur", check: "Coche", cross: "Croix" };
+export const codeActionLabel: Record<CodeAction, string> = { write: "Écrire", mark: "Surligner", cut: "Retirer", result: "Résultat" };
+export const figureLabel: Record<Exclude<Figure, "text" | "icon" | "code">, string> = { arrow: "Flèche", curve: "Flèche courbe", line: "Trait", box: "Cadre", circle: "Cercle", block: "Surligneur", check: "Coche", cross: "Croix" };
 export const fontLabel: Record<CardFont, string> = { sans: "Titre", serif: "Livre", hand: "Écrit à la main", code: "Code" };
 export const backingLabel: Record<Backing, string> = { none: "Rien", plate: "Plaque", outline: "Contour" };
 export const alignLabel: Record<Align, string> = { left: "Gauche", center: "Centre", right: "Droite" };
@@ -139,6 +140,7 @@ export const jobLabel: Record<Job["kind"], string> = {
   receive: "Réception de l’autre PC",
   model: "Téléchargement",
   transcribe: "Transcription",
+  watch: "Cadrage automatique",
 };
 
 /** Déclinaisons proposées pour recycler un contenu. */

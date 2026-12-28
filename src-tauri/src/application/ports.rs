@@ -7,6 +7,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::domain::{
+    attention::Change,
     clock::Clock,
     console::Loudness,
     entity::{Aspect, Category, Kind},
@@ -145,6 +146,24 @@ pub trait MediaTools: Send + Sync {
     fn inspect(&self, source: &Path, still: bool) -> Result<Blend>;
     /// Dessine les vingt-quatre étapes d'un modèle dans une seule image : six par ligne.
     fn strip(&self, template: &Template, aspect: Aspect, target: &Path) -> Result<()>;
+    /// Où l'image change, au fil d'un passage. Les instants comptent depuis `from_ms`.
+    fn changes(
+        &self,
+        source: &Path,
+        size: (u32, u32),
+        from_ms: u64,
+        length_ms: u64,
+        progress: OnProgress,
+    ) -> Result<Vec<(u64, Change)>>;
+    /// Milieu du visage au fil d'un passage, quand il est visible.
+    fn faces(
+        &self,
+        source: &Path,
+        size: (u32, u32),
+        from_ms: u64,
+        length_ms: u64,
+        progress: OnProgress,
+    ) -> Result<Vec<(u64, Option<(f64, f64)>)>>;
     /// Images d'un GIF rangées en grille, `FRAME_COLUMNS` par ligne.
     fn frames(&self, source: &Path, duration_ms: u64, target: &Path) -> Result<()>;
     /// Volume perçu du mélange complet. `near` : endroit des fichiers temporaires.

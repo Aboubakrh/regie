@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use super::{
+    entity::Aspect,
     error::{Error, Result},
     settings::{Quality, Settings},
 };
@@ -39,6 +40,9 @@ pub struct Export {
     /// `None` : dossier de la vidéo.
     #[serde(default)]
     pub folder: Option<PathBuf>,
+    /// Formats voulus, un fichier chacun. Vide : celui de la vidéo.
+    #[serde(default)]
+    pub aspects: Vec<Aspect>,
     /// Sortie rapide, qui accepte les plans sans image.
     #[serde(default)]
     pub draft: bool,
@@ -56,6 +60,7 @@ impl Export {
             subtitles: false,
             name: String::new(),
             folder: None,
+            aspects: Vec::new(),
             draft,
         }
     }

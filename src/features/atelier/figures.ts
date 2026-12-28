@@ -5,6 +5,7 @@ import {
 } from "@phosphor-icons/react";
 import type { Card, Entrance, Figure, Patch } from "../../domain/types";
 import { PLAIN_CARD, wordCount } from "../../domain/card";
+import { SAMPLE_CODE } from "../../domain/code";
 import type { Size } from "../../domain/picture";
 
 export const PICTOGRAMS: [string, Icon][] = [
@@ -16,12 +17,12 @@ export const PICTOGRAMS: [string, Icon][] = [
 ];
 
 /** Taille de départ, en parts du petit côté de la vidéo. */
-const SIZES: Record<Exclude<Figure, "text">, [number, number]> = {
+const SIZES: Record<Exclude<Figure, "text" | "code">, [number, number]> = {
   icon: [0.3, 0.3], arrow: [0.42, 0.16], curve: [0.36, 0.28], line: [0.5, 0.05], box: [0.55, 0.3], circle: [0.45, 0.3], block: [0.5, 0.09], check: [0.22, 0.18], cross: [0.18, 0.18],
 };
 export const isStroke = (figure: Figure) => !["text", "icon", "block"].includes(figure);
 
-export function figurePatch(card: Card, figure: Exclude<Figure, "text">, frame: Size, path = ""): Patch<"layer"> {
+export function figurePatch(card: Card, figure: Exclude<Figure, "text" | "code">, frame: Size, path = ""): Patch<"layer"> {
   const unit = Math.min(frame.w, frame.h);
   const [w, h] = SIZES[figure];
   return {
@@ -43,6 +44,8 @@ export const TEXT_STYLES: Record<string, Partial<Card>> = {
 };
 export const TEXT_CARD: Card = { ...PLAIN_CARD, ...TEXT_STYLES.Titre, text: "Ton texte" };
 export const ARROW_CARD: Card = { ...PLAIN_CARD, figure: "arrow", color: "#FF5C5C", backing: "outline", back: "#FBFAF6", size: 0.08 };
+
+export const CODE_CARD: Card = { ...PLAIN_CARD, figure: "code", font: "code", text: SAMPLE_CODE.text, code: SAMPLE_CODE.code };
 
 /** Temps qu'il faut pour écrire ce texte à un rythme lisible. */
 export function pace(card: Card, entrance: Entrance, durationMs: number): number {

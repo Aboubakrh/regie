@@ -19,10 +19,11 @@ use super::{
 };
 use crate::domain::{
     error::{Error, Result},
-    transcript::{Word, captions, passages, spelled_like, text},
+    transcript::{Word, captions, passages, settle, spelled_like, text},
 };
 
 pub const LISTEN_RATE: usize = 16_000;
+const HESITANT: &str = "Euh, alors, hum… je, je voulais dire, euh, voilà.";
 const MODEL_JOB: &str = "modele-voix";
 
 #[derive(Serialize)]
@@ -128,7 +129,7 @@ impl Speech {
 
     /// Ajoute ce qui est dit dans ce fichier à la fin du script.
     pub fn dictate(&self, content_id: &str, asset_id: &str, language: Option<String>) -> Result<Dictation> {
-        let words = self.listen(content_id, asset_id, language, "")?;
+        let words = self.listen(content_id, asset_id, language, "", false)?;
         let text = text(&words);
         let former = self.studio.extend_script(content_id, &text)?;
         Ok(Dictation { text, former })
@@ -137,20 +138,34 @@ impl Speech {
     /// Crée les sous-titres d'une voix. Renvoie leur nombre.
     pub fn caption(&self, content_id: &str, asset_id: &str, language: Option<String>) -> Result<usize> {
         let script = self.studio.script(content_id)?;
-        let words = spelled_like(self.listen(content_id, asset_id, language, &script)?, &script);
+        let words = spelled_like(self.listen(content_id, asset_id, language, &script, false)?, &script);
         let lines = captions(&words);
         self.studio.set_captions(content_id, asset_id, &lines)?;
         Ok(lines.len())
     }
 
-    fn listen(&self, content_id: &str, asset_id: &str, language: Option<String>, script: &str) -> Result<Vec<Word>> {
+    /// Écoute chaque mot, hésitations comprises, pour monter la vidéo en lisant. Renvoie leur nombre.
+    pub fn read(&self, content_id: &str, asset_id: &str, language: Option<String>) -> Result<usize> {
+        let script = self.studio.script(content_id)?;
+        let words = spelled_like(self.listen(content_id, asset_id, language, "", true)?, &script);
+        self.studio.set_words(asset_id, &words)?;
+        Ok(words.len())
+    }
+
+    /// `faithful` : garder les hésitations, et caler les mots au plus juste.
+    fn listen(
+        &self,
+        content_id: &str,
+        asset_id: &str,
+        language: Option<String>,
+        script: &str,
+        faithful: bool,
+    ) -> Result<Vec<Word>> {
         if !self.model.exists() {
             return Err(Error::Invalid("Le modèle de transcription n’est pas encore installé".into()));
         }
-        let _one_at_a_time = self
-            .listening
-            .try_lock()
-            .map_err(|_| Error::Invalid("Une autre transcription est en cours".into()))?;
+        let _one_at_a_time =
+            self.listening.try_lock().map_err(|_| Error::Invalid("Une autre transcription est en cours".into()))?;
         let cancel = Arc::new(AtomicBool::new(false));
         *lock(&self.cancel) = cancel.clone();
         let settings = self.preferences.get();
@@ -170,8 +185,22 @@ impl Speech {
             let length = (samples.len() * 1_000 / LISTEN_RATE) as u64;
             let parts = passages(&self.studio.speech_in(&asset.hash)?, languages.len() != 1, length);
             // Le vocabulaire en dernier : c'est ce que le modèle retient le mieux.
-            let hint = format!("{} {}", script.chars().take(300).collect::<String>(), settings.vocabulary);
-            self.transcriber.transcribe(&self.model, &samples, &parts, &languages, hint.trim(), &cancel, progress)
+            // Un début hésitant montre au modèle qu'il doit tout écrire.
+            let start = if faithful { HESITANT } else { "" };
+            let hint = format!("{start}{} {}", script.chars().take(300).collect::<String>(), settings.vocabulary);
+            let mut words = self.transcriber.transcribe(
+                &self.model,
+                &samples,
+                &parts,
+                &languages,
+                hint.trim(),
+                &cancel,
+                progress,
+            )?;
+            if faithful {
+                settle(&mut words, &samples, LISTEN_RATE);
+            }
+            Ok(words)
         });
         self.jobs.finish(&job);
         let words = words?;

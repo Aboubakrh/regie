@@ -3591,7 +3591,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "regie"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "chrono",
  "fontdb",
@@ -3602,6 +3602,7 @@ dependencies = [
  "rand",
  "resvg",
  "rusqlite",
+ "rustface",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -3768,6 +3769,12 @@ checksum = "cfcb3a22ef46e85b45de6ee7e79d063319ebb6594faafcf1c225ea92ab6e9b92"
 dependencies = [
  "semver",
 ]
+
+[[package]]
+name = "rustface"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a4f424114377bca2895e448e98949a3afa2cfcbb2fce1945bcc4fc815dc65760"
 
 [[package]]
 name = "rustix"

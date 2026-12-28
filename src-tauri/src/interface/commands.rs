@@ -21,7 +21,7 @@ use crate::{
         preferences::Preferences,
         recording::Recordings,
         speech::{Dictation, Speech, SpeechStatus},
-        studio::{Library, Studio},
+        studio::{Applied, Library, Studio, Subject},
         transfers::{TransferView, Transfers},
         workspace::Workspace,
     },
@@ -34,6 +34,7 @@ use crate::{
         music::Recipe,
         online::{Page, Query},
         peer::Device,
+        picture::Framing,
         settings::Settings,
         sfx::{self, Effect},
         voice::{Span, Treatment},
@@ -341,8 +342,28 @@ pub fn caption(speech: Ears, content_id: String, asset_id: String, language: Opt
 }
 
 #[tauri::command(async)]
+pub fn read_words(speech: Ears, content_id: String, asset_id: String, language: Option<String>) -> Result<usize> {
+    speech.read(&content_id, &asset_id, language)
+}
+
+#[tauri::command(async)]
 pub fn cancel_transcription(speech: Ears) {
     speech.cancel();
+}
+
+#[tauri::command(async)]
+pub fn save_template(studio: Atelier, content_id: String, title: String, kept: Vec<String>) -> Result<Value> {
+    studio.save_template(&content_id, &title, &kept)
+}
+
+#[tauri::command(async)]
+pub fn apply_template(studio: Atelier, content_id: String, template_id: String, with_script: bool) -> Result<Applied> {
+    studio.apply_template(&content_id, &template_id, with_script)
+}
+
+#[tauri::command(async)]
+pub fn follow(studio: Atelier, scene_id: String, subject: Subject) -> Result<Vec<Framing>> {
+    studio.follow(&scene_id, subject)
 }
 
 #[tauri::command(async)]

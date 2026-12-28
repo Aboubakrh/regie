@@ -8,7 +8,7 @@ use resvg::{
 };
 
 use crate::domain::{
-    card::{Card, Font, color},
+    card::{Card, Figure, Font, color},
     error::{Error, Result},
     picture::Entrance,
 };
@@ -49,8 +49,9 @@ fn fonts() -> &'static FontdbResolver {
     })
 }
 
-pub fn svg(card: &Card, (w, h): (u32, u32), unit: f64, entrance: Entrance, shown: f64) -> String {
-    card.svg((w.into(), h.into()), unit, family(card.font), entrance, shown)
+pub fn svg(card: &Card, (w, h): (u32, u32), unit: f64, entrance: Entrance, step: (f64, f64)) -> String {
+    let font = if card.figure == Figure::Code { Font::Code } else { card.font };
+    card.svg((w.into(), h.into()), unit, family(font), entrance, step)
 }
 
 pub fn png(svg: &str, (w, h): (u32, u32), hex: &str) -> Result<Vec<u8>> {
@@ -94,14 +95,15 @@ mod tests {
             assert_eq!(alone.faces().next().unwrap().families[0].0, family(font));
         }
         let card = Card { text: "Régie".into(), size: 0.2, ..Card::default() };
-        let size = |shown| png(&svg(&card, (600, 240), 1000.0, Entrance::Write, shown), (600, 240), "").unwrap().len();
+        let size =
+            |shown| png(&svg(&card, (600, 240), 1000.0, Entrance::Write, (shown, 0.0)), (600, 240), "").unwrap().len();
         assert!(size(1.0) > size(0.5) && size(0.5) > size(0.0));
     }
 
     #[test]
     fn le_vide_garde_la_couleur_du_dessin() {
         let card = Card { figure: Figure::Block, color: "#FF0000".into(), backing: Backing::None, ..Card::default() };
-        let file = png(&svg(&card, (40, 20), 1000.0, Entrance::Write, 0.5), (40, 20), &card.color).unwrap();
+        let file = png(&svg(&card, (40, 20), 1000.0, Entrance::Write, (0.5, 0.0)), (40, 20), &card.color).unwrap();
         let mut reader = png::Decoder::new(std::io::Cursor::new(file)).read_info().unwrap();
         let mut data = vec![0; reader.output_buffer_size().unwrap()];
         reader.next_frame(&mut data).unwrap();

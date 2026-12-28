@@ -18,6 +18,8 @@ L'atelier a 16 transitions, accepte des modèles importés (masques en noir et b
 
 L'écran du PC s'enregistre directement sur un plan. On choisit la partie montrée, avec un zoom qui suit l'action, et on pose un visage, un logo ou une vidéo par-dessus. Une page **Image** règle la lumière, les couleurs (tables `.cube` comprises) et les effets ; une page **Son** a une table de mixage avec égaliseur, compression et volume visé en LUFS.
 
+On peut aussi monter en lisant : la page **Paroles** écrit ce qui est dit, et supprimer une phrase coupe la vidéo. Le code s'anime à l'écran (frappe, surlignage, résultat), le cadre suit tout seul l'action ou le visage, une vidéo réussie sert de modèle à la suivante, et le même montage sort en vertical, en carré et en horizontal.
+
 Le script se lit aussi en plein écran, comme un livre ou un prompteur, et la voix s'enregistre au micro pendant qu'il défile. La voix peut être traitée sans toucher à l'original, et Régie compose elle-même des musiques libres d'usage (techno, house, afro, trap, lo-fi, ambiance).
 
 Un téléphone Android, en USB ou par Wi-Fi, filme les plans : son image s'affiche dans Régie, et chaque prise se place sur le plan choisi, sans rien installer sur le téléphone.

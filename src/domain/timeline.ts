@@ -1,4 +1,4 @@
-import { linesOf } from "./card";
+import { linesOf } from "./svg";
 import { figureLabel } from "./labels";
 import type { Asset, Bus, Content, Cue, Lane, Layer, Scene, Track } from "./types";
 
@@ -9,6 +9,9 @@ export interface Placed {
   end: number;
   asset: Asset | undefined;
 }
+
+/** Ce plan a quelque chose à montrer. */
+export const isFilled = (p: Placed) => p.asset !== undefined || (p.scene.assetId === null && p.scene.backdrop !== "");
 
 /** Place les plans bout à bout, dans l'ordre du montage. */
 export function placeScenes(contentId: string, scenes: Scene[], assets: Asset[]): Placed[] {
@@ -84,8 +87,8 @@ export function freeLane(cues: Pick<Cue, "track" | "lane" | "startMs" | "duratio
 export const isAnimated = (asset: Asset | undefined) => asset?.category === "image" && /\.gif$/i.test(asset.title);
 
 /** Ce qu'une piste au-dessus des plans contient. */
-export type CoverKind = "media" | "text" | "drawing";
-export const coverKind = (layer: Pick<Layer, "card">): CoverKind => (!layer.card ? "media" : layer.card.figure === "text" ? "text" : "drawing");
+export type CoverKind = "media" | "text" | "drawing" | "code";
+export const coverKind = (layer: Pick<Layer, "card">): CoverKind => (!layer.card ? "media" : layer.card.figure === "text" || layer.card.figure === "code" ? layer.card.figure : "drawing");
 
 /**
  * Piste où poser un nouvel élément : avec ses semblables s'il y a la place, sinon une piste neuve.
@@ -102,11 +105,11 @@ export function placeCover(layers: Layer[], kind: CoverKind, start: number, end:
   if (kind !== "media") return { lane: top + 1, shift: false };
   return { lane: lastMedia + 1, shift: lastMedia < top };
 }
-export const coverNames: Record<CoverKind, string> = { media: "Images", text: "Texte", drawing: "Dessin" };
+export const coverNames: Record<CoverKind, string> = { media: "Images", text: "Texte", drawing: "Dessin", code: "Code" };
 
 /** Nom d'un élément : ce qu'il dit, ce qu'il dessine, ou son fichier. */
 export const coverTitle = ({ title, card }: Pick<Layer, "title" | "card">) =>
-  !card || card.figure === "icon" ? title : card.figure === "text" ? linesOf(card.text).join(" ") || "Texte vide" : figureLabel[card.figure];
+  card?.figure === "code" ? card.code?.name || "Code" : !card || card.figure === "icon" ? title : card.figure === "text" ? linesOf(card.text).join(" ") || "Texte vide" : figureLabel[card.figure];
 
 export interface Production {
   content: Content;
@@ -123,7 +126,7 @@ export interface Production {
 export function productionOf(content: Content, scenes: Scene[], allCues: Cue[], assets: Asset[]): Production {
   const placed = placeScenes(content.id, scenes, assets);
   const cues = allCues.filter((c) => c.contentId === content.id);
-  const filled = placed.filter((p) => isPicture(p.asset));
+  const filled = placed.filter((p) => isPicture(p.asset) || isFilled(p));
   return {
     content,
     placed,

@@ -77,6 +77,15 @@ Un écran est large, une vidéo TikTok est étroite. Clique sur le plan, puis da
 
 **Zoom lent** avance doucement dans l'image pendant tout le plan. **Cadrage**, réglé sur **Image entière, fond flou**, montre tout l'écran sans bandes noires.
 
+### Cadrer tout seul
+
+Dans les réglages d'un plan filmé, **Cadrage automatique** place les points à ta place :
+
+- **Suivre l'action** zoome là où l'image change : la ligne que tu tapes, le menu que tu ouvres. Idéal pour un écran filmé. Quand tout l'écran change d'un coup, la vue s'élargit.
+- **Suivre le visage** garde la personne au centre du cadre.
+
+Coche **Sur tous les plans filmés** pour le faire partout. Tu peux ensuite bouger ou retirer chaque point, et Ctrl + Z annule tout. Régie regarde les images, pas ta souris : une animation dans un coin de l'écran peut l'attirer.
+
 ### Écran et visage ensemble
 
 1. Mets l'écran sur un plan.
@@ -86,6 +95,16 @@ Un écran est large, une vidéo TikTok est étroite. Clique sur le plan, puis da
 ### Accélérer ou ralentir un plan
 
 **Vitesse**, dans les réglages du plan, va de ×0,25 à ×8. Pratique pour une installation ou une longue frappe. Le son du plan suit la vitesse : baisse son volume si tu parles par-dessus.
+
+### Monter en lisant le texte
+
+Ouvre l'onglet **Paroles**, puis clique sur **Écouter la vidéo**. Régie écrit tout ce que tu as dit, mot à mot.
+
+- **Clique sur un mot** : la lecture part de là.
+- **Sélectionne une phrase**, puis **Suppr** : son passage part de la vidéo, et la suite se recolle.
+- **Les boutons au-dessus du texte** comptent les hésitations, les répétitions et les silences. Clique sur l'un d'eux, regarde la liste, décoche ce que tu gardes, puis retire le reste d'un coup.
+
+Les textes, les sons et les repères posés sur la vidéo suivent la coupe. Ctrl + Z remet tout. Écoute le résultat avant d'exporter : la transcription peut manquer un « euh » ou couper un peu court.
 
 ### Dicter le script
 
@@ -233,11 +252,23 @@ Place le curseur, puis clique sur **Texte** ou appuie sur **T**. Écris à droit
 
 Clique sur **Dessin**. Tu as des flèches, des cadres, un cercle, une coche, une croix, et des pictogrammes comme le serveur, la base de données, le nuage ou le terminal. Choisis la couleur et le contour, puis place le dessin sur ce que tu expliques.
 
+### Montrer du code qui s'écrit
+
+1. Clique sur **Code**, colle ton code, et donne le nom du fichier : les couleurs suivent le langage.
+2. Sélectionne des lignes dans le code et place le curseur de lecture au bon moment.
+3. Choisis ce qui se passe : **Écrire** tape les lignes, **Surligner** les montre, **Retirer** les enlève, **Résultat** affiche ce que le programme répond.
+
+Le code reste net à toutes les tailles. Garde peu de lignes : dix se lisent bien sur un téléphone, trente non.
+
+Pour un plan sans vidéo derrière, choisis **Ou un fond uni** dans ses réglages.
+
 ### Animer un texte, un dessin ou une image
 
 - **Arrivée** : fondu, glissé, rebond, zoom. Un texte peut aussi s'écrire lettre par lettre ou apparaître mot par mot, et une flèche se tracer.
 - **Pendant** : un mouvement léger tant que l'élément est affiché.
 - **Départ** : la façon dont il disparaît.
+
+**Animer cet élément** le déplace librement : place le curseur de lecture, puis bouge, agrandis, tourne ou rends transparent l'élément dans l'image. Chaque changement crée un point, et l'élément va d'un point au suivant.
 
 Pour expliquer un concept par étapes, pose plusieurs éléments et décale leur début : ils arrivent l'un après l'autre.
 
@@ -326,6 +357,17 @@ Chaque son, chaque plan et chaque piste a son volume, de 0 à 200 %. Au-delà de
 - Clique sur un plan ou un son pour ouvrir ses réglages : cadrage, volume, point de départ.
 - **Caler les plans sur la voix** ajuste toutes les durées pour finir en même temps que la voix.
 
+### Repartir d'une vidéo réussie
+
+Quand une vidéo te plaît, clique à côté dans la ligne de temps pour voir le volet **Montage**, puis sur **Garder l'habillage**. Coche les plans qui reviennent à chaque fois, comme l'intro et la fin. Le modèle retient aussi les textes, les dessins, la musique, les bruitages, les sous-titres et les volumes. Ta voix n'est pas reprise.
+
+Pour la vidéo suivante :
+
+- **Partir d'un modèle**, tant qu'elle n'a pas de plans : ton script se découpe entre le début et la fin, et la musique prend la bonne durée.
+- **Reprendre un modèle**, si elle est déjà montée : tes plans ne bougent pas, le début se place avant et la fin après.
+
+Les fichiers du modèle vont dans la bibliothèque commune, dossier « Modèles ». Ne les y supprime pas.
+
 ### Gagner de la place
 
 Les boutons en haut de l'écran ferment ou rouvrent les volets de gauche et de droite. Tire le bord d'un volet pour changer sa taille, y compris la ligne de temps et le menu. Un double-clic sur le bord rétablit la taille d'origine.
@@ -341,6 +383,8 @@ Clique sur **Exporter**, en haut à droite, puis choisis :
 Sans autre choix, le fichier va dans le dossier de la vidéo, sous-dossier `Montages`. **Changer** en choisit un autre, et Régie s'en souvient. Un ancien export n'est jamais écrasé.
 
 À la fin, la vidéo s'ouvre dans le montage. **Ouvrir le dossier** te montre le fichier, et **Enregistrer sous** en fait une copie où tu veux, par exemple sur une clé USB. **Enregistrer sous** marche aussi pour chaque fichier de la vidéo : ouvre-le d'abord depuis la liste de gauche.
+
+**Formats, un fichier chacun** sort la même vidéo en vertical, en carré et en horizontal. Les textes et les images se replacent tout seuls, et deux moitiés d'écran l'une sur l'autre passent côte à côte. Regarde chaque format avant, avec les trois boutons sous l'image du montage : rien ne change dans ta vidéo. Pour garder ton visage dans le cadre partout, utilise **Suivre le visage**.
 
 Coche **Ajouter les sous-titres dans un fichier SRT** pour les donner à YouTube.
 
@@ -434,7 +478,7 @@ Sous Linux, accepte la demande de partage de ton bureau. Il faut les paquets `gs
 
 ### Des réglages manquent sur l'autre PC
 
-Les étiquettes et la bibliothèque commune demandent Régie 0.13, et les repères posés sur un bloc Régie 0.15, ou plus récent sur tous tes PC.
+Les étiquettes et la bibliothèque commune demandent Régie 0.13, les repères posés sur un bloc Régie 0.15, et le code animé, les mouvements libres, l'onglet Paroles et les modèles de vidéo Régie 0.16, ou plus récent sur tous tes PC.
 
 ### Un transfert reste en attente
 

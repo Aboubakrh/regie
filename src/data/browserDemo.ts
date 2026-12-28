@@ -11,13 +11,30 @@ const blank: Record<Kind, object> = {
   task: { notes: "", area: "", due: null, done: false },
   routine: { target: "content", weekday: 1, count: 1, active: true },
   resource: { type: "links", state: "todo", url: "", price: "", notes: "" },
-  scene: { contentId: "", position: 0, narration: "", direction: "", state: "todo", assetId: null, inMs: 0, durationMs: 4000, fit: "cover", volume: 0, transition: "none", transitionMs: 500, transitionAsset: null, speed: 1, framing: [], area: WHOLE, grade: PLAIN, effects: [] },
-  layer: { contentId: "", assetId: "", card: null, lane: 0, startMs: 0, inMs: 0, durationMs: 4000, x: 0.5, y: 0.5, w: 0.5, h: 0.5, rotation: 0, opacity: 100, mode: "normal", shape: "rect", key: "none", entrance: "fade", exit: "fade", idle: "none", motionMs: 300, volume: 0, repeat: false, grade: PLAIN, effects: [] },
-  asset: { contentId: null, folder: "", category: "file", origin: "import", hash: "", size: 0, durationMs: 0, width: 0, height: 0, hasAudio: false, version: 1, captions: [], tags: [], credit: "", blend: null, updatedAt: null },
+  scene: { contentId: "", position: 0, narration: "", direction: "", state: "todo", assetId: null, inMs: 0, durationMs: 4000, fit: "cover", volume: 0, transition: "none", transitionMs: 500, transitionAsset: null, speed: 1, framing: [], backdrop: "", area: WHOLE, grade: PLAIN, effects: [] },
+  layer: { contentId: "", assetId: "", card: null, moves: [], lane: 0, startMs: 0, inMs: 0, durationMs: 4000, x: 0.5, y: 0.5, w: 0.5, h: 0.5, rotation: 0, opacity: 100, mode: "normal", shape: "rect", key: "none", entrance: "fade", exit: "fade", idle: "none", motionMs: 300, volume: 0, repeat: false, grade: PLAIN, effects: [] },
+  asset: { contentId: null, folder: "", category: "file", origin: "import", hash: "", size: 0, durationMs: 0, width: 0, height: 0, hasAudio: false, version: 1, captions: [], words: [], tags: [], credit: "", blend: null, updatedAt: null },
+  template: { settings: {}, scenes: [], layers: [], cues: [] },
   cue: { contentId: "", assetId: "", track: "voice", lane: 0, startMs: 0, inMs: 0, durationMs: 0, volume: 1, fadeInMs: 0, fadeOutMs: 0, duck: 0, repeat: false, treatment: { noise: 0, warmth: 0, clarity: 0, compression: 0, sibilance: 0, room: 0, pitch: 0, leveled: false, loud: false } },
 };
 let next = 0;
 const make = (kind: Kind, values: object): Row => ({ ...blank[kind], ...values, id: `demo-${next++}`, createdAt: null }) as Row;
+
+/** Une voix avec ses hésitations, une phrase redite et un long silence. */
+const spokenDemo = () => {
+  let at = 300;
+  return "Ton code est bon. C’est euh c’est ton ordinateur qui te ment. / Chez toi, tout marche. Sur le serveur, sur le serveur, plus rien. // Première cause : la version de Node n’est pas la même. / Deuxième cause : euh un fichier que Git n’a jamais vu. / Troisième cause : une variable d’environnement oubliée. / Un conteneur règle les trois d’un coup."
+    .split(" ")
+    .flatMap((text) => {
+      if (/^\/+$/.test(text)) {
+        at += text.length * 700;
+        return [];
+      }
+      const word = { text: ` ${text}`, startMs: at, endMs: at + 120 + text.length * 45 };
+      at = word.endMs;
+      return [word];
+    });
+};
 
 export function startDemo() {
   const d = (n: number) => addDays(today(), n);
@@ -47,11 +64,15 @@ export function startDemo() {
     ].map((narration, i) => make("scene", { title: "Plan", contentId: "demo-0", position: i, narration, durationMs: 3500 + i * 700, ...(i < 3 ? { assetId: `file-${i}`, state: "done" } : { state: i === 3 ? "doing" : "todo" }) })),
     asset: [
       ...[1, 2, 3].map((n) => ({ ...make("asset", { title: `plan-0${n}.mp4`, contentId: "demo-0", category: "video", hash: `h${n}`, size: 8_400_000 * n, durationMs: 4000 }), id: `file-${n - 1}` })),
-      { ...make("asset", { title: "voix.mp3", contentId: "demo-0", category: "audio", hash: "h4", size: 640_000, durationMs: 29_000, hasAudio: true }), id: "file-3" },
+      { ...make("asset", { title: "voix.mp3", contentId: "demo-0", category: "audio", hash: "h4", size: 640_000, durationMs: 29_000, hasAudio: true, words: spokenDemo() }), id: "file-3" },
       make("asset", { title: "logo.png", category: "image", hash: "h1", size: 42_000, tags: ["logo", "client"] }),
       make("asset", { title: "Jingle.mp3", category: "audio", hash: "h4", size: 90_000, durationMs: 3200, hasAudio: true, tags: ["intro"], folder: "Intros" }),
     ],
     layer: [make("layer", { title: "logo.png", contentId: "demo-0", assetId: "file-1", startMs: 2000 })],
+    template: [make("template", {
+      title: "Explication en trois causes", settings: { aspect: "portrait" }, cues: [], layers: [],
+      scenes: [[true, 1500], [false, 5000], [false, 5000], [false, 5000], [true, 2500]].map(([kept, durationMs]) => ({ kept, scene: { durationMs, assetId: null, backdrop: "" } })),
+    })],
     cue: [make("cue", { title: "voix.mp3", contentId: "demo-0", assetId: "file-3", durationMs: 29_000 })],
   };
   const status = {
@@ -129,6 +150,15 @@ export function startDemo() {
       case "speech_status": return { installed: true, installing: false, size: 574_041_195 };
       case "dictate": return { text: "Bonjour à tous.", former: "" };
       case "caption": return 3;
+      case "save_template": {
+        const { title } = args as unknown as { title: string };
+        const row = make("template", { title, settings: {}, scenes: [], layers: [], cues: [] });
+        db.template.push(row);
+        return row;
+      }
+      case "apply_template": return { created: [], changed: [], missing: 0 };
+      case "follow": return [{ atMs: 600, x: 0.5, y: 0.5, zoom: 1 }, { atMs: 1250, x: 0.7, y: 0.3, zoom: 1.8 }, { atMs: 2600, x: 0.7, y: 0.3, zoom: 1.8 }, { atMs: 3250, x: 0.7, y: 0.3, zoom: 1 }];
+      case "read_words": return 60;
       case "list_fonts": return ["Cantarell", "DejaVu Serif", "Georgia", "Noto Sans"];
       case "plugin:app|version": return "démo";
       case "sync_status": return status;

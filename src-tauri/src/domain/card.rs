@@ -4,7 +4,7 @@ use std::fmt::Write;
 
 use serde::{Deserialize, Serialize};
 
-use super::picture::Entrance;
+use super::{code::Code, picture::Entrance};
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -21,6 +21,8 @@ pub enum Figure {
     Block,
     Check,
     Cross,
+    /// Éditeur de code, réglé par `Card::code`.
+    Code,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,6 +69,7 @@ pub struct Card {
     pub path: String,
     /// Épaisseur du trait, en part du petit côté de la vidéo.
     pub thickness: f64,
+    pub code: Option<Code>,
 }
 
 impl Default for Card {
@@ -82,6 +85,7 @@ impl Default for Card {
             align: Align::Center,
             path: String::new(),
             thickness: 0.012,
+            code: None,
         }
     }
 }
@@ -99,7 +103,7 @@ pub fn color<'a>(hex: &'a str, other: &'a str) -> &'a str {
     if fine { hex } else { other }
 }
 
-fn escape(text: &str) -> String {
+pub(super) fn escape(text: &str) -> String {
     // Un caractère de commande rendrait le SVG illisible.
     let clean: String = text.chars().filter(|c| !c.is_control()).collect();
     clean.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
@@ -107,7 +111,15 @@ fn escape(text: &str) -> String {
 
 impl Card {
     /// `family` est le nom de la police. `shown` va de 0, rien, à 1, tout.
-    pub fn svg(&self, (w, h): (f64, f64), unit: f64, family: &str, entrance: Entrance, shown: f64) -> String {
+    /// `at` : millisecondes depuis le début du calque.
+    pub fn svg(
+        &self,
+        (w, h): (f64, f64),
+        unit: f64,
+        family: &str,
+        entrance: Entrance,
+        (shown, at): (f64, f64),
+    ) -> String {
         let shown = shown.clamp(0.0, 1.0);
         let mut body = String::new();
         let small = w.min(h);
@@ -122,6 +134,11 @@ impl Card {
         }
         match self.figure {
             Figure::Text => self.lines(&mut body, (w, h), letters, family, entrance == Entrance::Words, shown),
+            Figure::Code => {
+                if let Some(code) = &self.code {
+                    body.push_str(&code.svg(&self.text, (w, h), letters, family, at));
+                }
+            }
             Figure::Icon => self.icon(&mut body, (w, h), shown),
             Figure::Block => {
                 let _ = write!(
@@ -271,7 +288,7 @@ fn figure(kind: Figure, (w, h): Point) -> Vec<Vec<Point>> {
         }
         Figure::Check => vec![vec![(0.0, h * 0.55), (w * 0.36, h), (w, 0.0)]],
         Figure::Cross => vec![vec![(0.0, 0.0), (w, h)], vec![(w, 0.0), (0.0, h)]],
-        Figure::Text | Figure::Icon | Figure::Block => vec![],
+        Figure::Text | Figure::Icon | Figure::Block | Figure::Code => vec![],
     }
 }
 
@@ -306,7 +323,7 @@ mod tests {
     #[test]
     fn ecrit_un_texte_mot_par_mot_sans_le_deplacer() {
         let card = Card { text: "Un index\n<rapide> & sûr".into(), ..Card::default() };
-        let at = |shown| card.svg((400.0, 200.0), 1000.0, "Test", Entrance::Words, shown);
+        let at = |shown| card.svg((400.0, 200.0), 1000.0, "Test", Entrance::Words, (shown, 0.0));
         assert_eq!(at(1.0).matches("<tspan").count(), 2);
         assert!(at(1.0).contains("&lt;rapide&gt; &amp; sûr"));
         // À mi-chemin : deux mots et demi sur cinq.
@@ -319,12 +336,14 @@ mod tests {
     #[test]
     fn trace_une_fleche_peu_a_peu() {
         let card = Card { figure: Figure::Line, thickness: 0.01, ..Card::default() };
-        let at = |shown| card.svg((116.0, 40.0), 1000.0, "", Entrance::Write, shown);
+        let at = |shown| card.svg((116.0, 40.0), 1000.0, "", Entrance::Write, (shown, 0.0));
         assert!(at(0.5).contains(r#"d="M8.00 20.00L58.00 20.00""#), "{}", at(0.5));
         assert!(!at(0.0).contains("<path"));
         for figure in [Figure::Arrow, Figure::Curve, Figure::Box, Figure::Circle, Figure::Check, Figure::Cross] {
             assert!(
-                Card { figure, ..card.clone() }.svg((300.0, 200.0), 1080.0, "", Entrance::Write, 1.0).contains("<path")
+                Card { figure, ..card.clone() }
+                    .svg((300.0, 200.0), 1080.0, "", Entrance::Write, (1.0, 0.0))
+                    .contains("<path")
             );
         }
     }
@@ -336,6 +355,6 @@ mod tests {
             assert_eq!(color(bad, "x"), "x");
         }
         let card = Card { figure: Figure::Icon, path: "M0 0\"/><script>".into(), ..Card::default() };
-        assert!(!card.svg((10.0, 10.0), 100.0, "", Entrance::None, 1.0).contains("<script"));
+        assert!(!card.svg((10.0, 10.0), 100.0, "", Entrance::None, (1.0, 0.0)).contains("<script"));
     }
 }

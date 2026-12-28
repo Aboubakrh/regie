@@ -15,6 +15,8 @@ pub enum JobKind {
     /// Téléchargement du modèle de transcription.
     Model,
     Transcribe,
+    /// Cherche où regarder dans une vidéo.
+    Watch,
 }
 
 #[derive(Debug, Clone, Serialize)]

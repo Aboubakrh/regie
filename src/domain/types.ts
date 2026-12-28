@@ -137,6 +137,8 @@ export interface Look {
 
 export interface Scene extends Entity {
   contentId: string;
+  /** Fond uni d’un plan sans fichier, « #RRGGBB ». Vide : aucun. */
+  backdrop: string;
   position: number;
   narration: string;
   direction: string;
@@ -166,7 +168,7 @@ export type Entrance = "none" | "fade" | "left" | "right" | "up" | "down" | "pop
 /** Mouvement d’un calque tant qu’il est là. */
 export type Idle = "none" | "zoom" | "float" | "pulse" | "swing";
 
-export type Figure = "text" | "icon" | "arrow" | "curve" | "line" | "box" | "circle" | "block" | "check" | "cross";
+export type Figure = "text" | "icon" | "arrow" | "curve" | "line" | "box" | "circle" | "block" | "check" | "cross" | "code";
 export type CardFont = "sans" | "serif" | "hand" | "code";
 export type Backing = "none" | "plate" | "outline";
 export type Align = "left" | "center" | "right";
@@ -188,9 +190,41 @@ export interface Card {
   path: string;
   /** Épaisseur du trait, en part du petit côté de la vidéo. */
   thickness: number;
+  /** Présent pour un éditeur de code. */
+  code: Code | null;
+}
+export type CodeAction = "write" | "mark" | "cut" | "result";
+export interface CodeStep {
+  action: CodeAction;
+  /** Depuis le début du calque. Négatif après une coupe : c’est déjà fait. */
+  atMs: number;
+  /** Durée de la frappe ou de la mise en valeur. */
+  lengthMs: number;
+  /** Première et dernière ligne, à partir de 1. */
+  from: number;
+  to: number;
+  /** Ce qu’affiche le résultat. */
+  text: string;
+}
+export interface Code {
+  /** Nom du fichier. Son extension donne le langage. */
+  name: string;
+  dark: boolean;
+  steps: CodeStep[];
 }
 
 /** Image, vidéo, texte ou dessin posé par-dessus les plans. */
+/** Un point par lequel passe un calque. Il glisse de l’un à l’autre. */
+export interface Move {
+  /** Depuis le début du calque. */
+  atMs: number;
+  x: number;
+  y: number;
+  /** Par rapport à la taille du calque. */
+  size: number;
+  rotation: number;
+  opacity: number;
+}
 export interface Layer extends Entity {
   contentId: string;
   /** Vide pour un texte ou un dessin. */
@@ -216,6 +250,8 @@ export interface Layer extends Entity {
   entrance: Entrance;
   exit: Entrance;
   idle: Idle;
+  /** Vide : le calque reste à sa place. */
+  moves: Move[];
   motionMs: number;
   volume: number;
   repeat: boolean;
@@ -275,6 +311,8 @@ export interface Asset extends Entity {
   version: number;
   /** Ce qui est dit dans le fichier, en temps du fichier. */
   captions: Caption[];
+  /** Chaque mot entendu, hésitations comprises, pour monter en lisant. */
+  words: Caption[];
   /** Mots pour le retrouver dans la bibliothèque. */
   tags: string[];
   /** Auteur et licence à citer. Vide : rien à citer. */
@@ -412,6 +450,22 @@ export interface VoiceLevel {
   error: string | null;
 }
 
+/** Habillage d'une vidéo réussie, à reprendre pour la suivante. */
+export interface Template extends Entity {
+  settings: Partial<Content>;
+  /** `kept` : repris avec son image. Sinon, un emplacement à remplir. */
+  scenes: { kept: boolean; scene: Scene }[];
+  layers: Layer[];
+  cues: Cue[];
+}
+
+/** Ce qu'un modèle a changé, pour pouvoir l'annuler. */
+export interface Applied {
+  created: [Kind, string][];
+  changed: { kind: Kind; id: string; before: object; after: object }[];
+  missing: number;
+}
+
 export interface EntityMap {
   content: Content;
   task: Task;
@@ -421,6 +475,7 @@ export interface EntityMap {
   asset: Asset;
   cue: Cue;
   layer: Layer;
+  template: Template;
 }
 
 export type Kind = keyof EntityMap;
@@ -460,7 +515,7 @@ export interface Library {
 
 export interface Job {
   id: string;
-  kind: "writing" | "import" | "preview" | "render" | "receive" | "model" | "transcribe";
+  kind: "writing" | "import" | "preview" | "render" | "receive" | "model" | "transcribe" | "watch";
   contentId: string | null;
   label: string;
   progress: number | null;
@@ -499,6 +554,8 @@ export interface Export {
   subtitles: boolean;
   name: string;
   folder: string | null;
+  /** Un fichier par format. */
+  aspects: Aspect[];
   draft: boolean;
 }
 

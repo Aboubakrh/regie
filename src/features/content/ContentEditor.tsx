@@ -16,7 +16,7 @@ import { usePatch } from "../usePatch";
 import { useUndoableRemove } from "../useUndoableRemove";
 
 export type EditorTab = "text" | Page;
-const TABS: Record<EditorTab, string> = { text: "Texte", atelier: "Montage", image: "Image", sound: "Son" };
+const TABS: Record<EditorTab, string> = { text: "Texte", atelier: "Montage", speech: "Paroles", image: "Image", sound: "Son" };
 
 interface Props {
   id: string;
@@ -67,7 +67,7 @@ export function ContentEditor({ id, tab, onTab, onOpen, onBack }: Props) {
         <h1>{content.title}</h1>
         {isVideo && <Tabs label="Partie du contenu" value={tab} options={TABS} onChange={onTab} />}
         <div className="end">
-          {inAtelier && page !== "sound" && <PanelToggle panel="library" />}
+          {(page === "atelier" || page === "image") && <PanelToggle panel="library" />}
           <PanelToggle panel={inAtelier ? "inspector" : "details"} />
           <Button icon={BookOpen} title="Lire le script en plein écran, ou l’enregistrer" aria-label="Lire" onClick={() => setReading("read")}><span className="wide-only">Lire</span></Button>
           {!inAtelier && <Button icon={Microphone} title="Parler au lieu d’écrire" onClick={() => setDictating(true)}>Dicter</Button>}

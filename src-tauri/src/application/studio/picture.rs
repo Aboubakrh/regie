@@ -9,11 +9,13 @@ use serde_json::Value;
 
 use super::{Notice, Studio, failed};
 use crate::domain::{
-    entity::{Asset, Category, Kind, Layer, Origin},
+    card::Card,
+    entity::{Aspect, Asset, Category, Kind, Layer, Origin},
     error::{Error, Result},
+    format::refit_layer,
     grade::{Grade, Table},
     montage::{Finish, Overlay, Sound},
-    picture::{Area, Doses, Effect, Key, Shape},
+    picture::{Doses, Effect, Key, Move, Shape},
 };
 
 const CUBE: &str = ".cube";
@@ -68,6 +70,7 @@ impl Studio {
     pub(super) fn layers(
         &self,
         content_id: &str,
+        (from, to): (Aspect, Aspect),
         assets: &HashMap<String, Asset>,
         sounds: &mut Vec<Sound>,
         with_picture: bool,
@@ -76,10 +79,13 @@ impl Studio {
         let mut layers = self.all::<Layer>(Kind::Layer)?;
         layers.retain(|(_, l)| l.content_id == content_id && l.duration_ms > 0);
         layers.sort_by(|a, b| (a.1.lane, a.1.start_ms, &a.0).cmp(&(b.1.lane, b.1.start_ms, &b.0)));
+        layers.iter_mut().for_each(|(_, l)| refit_layer(l, from, to));
         let mut placed = Vec::new();
         for (_, layer) in &layers {
+            let (span, moves) = path_of(layer);
+            let larger = span.0 / layer.w.clamp(0.02, 4.0);
             let place = Overlay {
-                card: layer.card.clone(),
+                card: layer.card.clone().map(|c| Card { size: c.size * larger, thickness: c.thickness * larger, ..c }),
                 path: PathBuf::new(),
                 still: true,
                 size: (0, 0),
@@ -87,9 +93,8 @@ impl Studio {
                 in_ms: layer.in_ms,
                 duration_ms: layer.duration_ms,
                 repeat: layer.repeat,
-                place: Area { x: layer.x, y: layer.y, w: layer.w.clamp(0.02, 4.0), h: layer.h.clamp(0.02, 4.0) },
-                rotation: layer.rotation,
-                opacity: f64::from(layer.opacity.min(100)) / 100.0,
+                span,
+                moves,
                 mode: layer.mode,
                 shape: Shape::Rect,
                 key: Key::None,
@@ -143,4 +148,28 @@ impl Studio {
         }
         Ok(placed)
     }
+}
+
+/// Plus grande taille du calque et points de son mouvement, `size` allant alors jusqu'à 1 :
+/// il est dessiné en grand puis réduit, jamais l'inverse.
+fn path_of(layer: &Layer) -> ((f64, f64), Vec<Move>) {
+    let (w, h) = (layer.w.clamp(0.02, 4.0), layer.h.clamp(0.02, 4.0));
+    let still = Move {
+        at_ms: 0,
+        x: layer.x,
+        y: layer.y,
+        size: 1.0,
+        rotation: layer.rotation,
+        opacity: f64::from(layer.opacity.min(100)),
+    };
+    let mut moves = if layer.moves.is_empty() { vec![still] } else { layer.moves.clone() };
+    moves.sort_by_key(|m| m.at_ms);
+    moves.dedup_by_key(|m| m.at_ms);
+    for m in &mut moves {
+        m.size = m.size.clamp(0.01, 40.0);
+        m.opacity = m.opacity.clamp(0.0, 100.0);
+    }
+    let most = moves.iter().map(|m| m.size).fold(0.0, f64::max).min(4.0 / w.max(h)).max(0.01);
+    moves.iter_mut().for_each(|m| m.size /= most);
+    ((w * most, h * most), moves)
 }

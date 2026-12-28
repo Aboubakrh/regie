@@ -9,12 +9,16 @@ use std::{
 
 use super::{Notice, Studio, failed, lock, render_job, speed_of};
 use crate::{
-    application::jobs::{Job, JobKind},
+    application::{
+        jobs::{Job, JobKind},
+        ports::OnProgress,
+    },
     domain::{
         console::Loudness,
-        entity::{Asset, CaptionStyle, Category, Kind, Origin, Track},
+        entity::{Aspect, Asset, CaptionStyle, Category, Kind, Origin, Track},
         error::{Error, Result},
         export::Export,
+        format::refit_scene,
         media::folder_name,
         montage::{CaptionLook, Clip, Finish, Montage, Source},
         transcript::srt,
@@ -32,7 +36,9 @@ impl Studio {
                 .path(&asset.hash)
                 .ok_or_else(|| Error::Invalid(format!("« {} » n’est pas encore arrivé sur ce PC", asset.title)))
         };
-        let scenes = self.scenes(content_id)?;
+        let aspect = export.aspects.first().copied().unwrap_or(content.aspect);
+        let mut scenes = self.scenes(content_id)?;
+        scenes.iter_mut().for_each(|(_, s)| refit_scene(s, content.aspect, aspect));
         if scenes.is_empty() {
             return Err(Error::Invalid("Ajoute au moins un plan".into()));
         }
@@ -43,6 +49,7 @@ impl Studio {
                 Some(a) if a.category == Category::Video => Source::Video(local(a)?),
                 Some(a) if a.is_animated() => Source::Loop(local(a)?),
                 Some(a) if a.category == Category::Image => Source::Image(local(a)?),
+                None if !scene.backdrop.is_empty() => Source::Plain(scene.backdrop.clone()),
                 _ => Source::Missing,
             };
             clips.push(Clip {
@@ -69,14 +76,15 @@ impl Studio {
         }
         let mut buses = vec![content.bus(Track::Film, 0)];
         let mut sounds = self.sounds(content_id, &content, &assets, &mut buses, local)?;
-        let layers = self.layers(content_id, &assets, &mut sounds, !export.audio_only, local)?;
+        let layers =
+            self.layers(content_id, (content.aspect, aspect), &assets, &mut sounds, !export.audio_only, local)?;
         let shown = content.caption_style != CaptionStyle::None || export.subtitles;
         let captions = if shown { self.captions(content_id, &assets)? } else { Vec::new() };
         if export.subtitles && captions.is_empty() {
             return Err(Error::Invalid("Crée d’abord des sous-titres, ou décoche le fichier SRT".into()));
         }
         Ok(Montage {
-            aspect: content.aspect,
+            aspect,
             export,
             clips,
             layers,
@@ -115,8 +123,22 @@ impl Studio {
         if !self.tools.available() {
             return Err(Error::NoTools);
         }
-        let title = self.content(content_id)?.title;
-        let montage = self.montage(content_id, export)?;
+        let content = self.content(content_id)?;
+        let title = content.title;
+        let mut aspects = export.aspects.clone();
+        aspects.dedup();
+        if aspects.is_empty() || export.audio_only {
+            aspects = vec![content.aspect];
+        }
+        // Tout est vérifié avant de commencer : un fichier manquant n'arrête pas l'export à moitié.
+        let montages = aspects
+            .iter()
+            .enumerate()
+            .map(|(i, aspect)| {
+                let subtitles = export.subtitles && i == 0;
+                self.montage(content_id, Export { aspects: vec![*aspect], subtitles, ..export.clone() })
+            })
+            .collect::<Result<Vec<_>>>()?;
         let cancel = Arc::new(AtomicBool::new(false));
         {
             let mut renders = lock(&self.renders);
@@ -136,15 +158,26 @@ impl Studio {
         });
         let (studio, content_id) = (self.clone(), content_id.to_owned());
         thread::spawn(move || {
-            let result = studio.run_render(&content_id, &montage, &cancel, &job);
+            let count = montages.len();
+            let mut result = Err(Error::NotFound);
+            for (i, montage) in montages.iter().enumerate() {
+                let progress = |p: f64| studio.jobs.progress(&job, (i as f64 + p) / count as f64);
+                result = studio.run_render(&content_id, montage, &cancel, &job, &progress);
+                if result.is_err() {
+                    break;
+                }
+                (studio.notify)(Notice::Records);
+            }
             lock(&studio.renders).remove(&content_id);
             studio.jobs.finish(&job);
             match result {
                 Ok(path) => {
-                    (studio.notify)(Notice::Records);
                     (studio.notify)(Notice::Media);
                     let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                    (studio.notify)(Notice::Message(format!("Export terminé : {name}")));
+                    (studio.notify)(Notice::Message(match count {
+                        1 => format!("Export terminé : {name}"),
+                        _ => format!("Export terminé : {count} formats de « {title} »"),
+                    }));
                 }
                 Err(Error::Cancelled) => {}
                 Err(e) => (studio.notify)(Notice::Message(format!("Export de « {title} » : {e}"))),
@@ -153,13 +186,20 @@ impl Studio {
         Ok(())
     }
 
-    fn run_render(&self, content_id: &str, montage: &Montage, cancel: &AtomicBool, job: &str) -> Result<PathBuf> {
+    fn run_render(
+        &self,
+        content_id: &str,
+        montage: &Montage,
+        cancel: &AtomicBool,
+        job: &str,
+        progress: OnProgress,
+    ) -> Result<PathBuf> {
         let export = &montage.export;
         let output = self.vault.temporary(&format!("{job}.{}", export.extension()));
         let live = self.live_image(content_id);
         let rendered = self
             .tools
-            .render(montage, &output, &live, cancel, &|p| self.jobs.progress(job, p))
+            .render(montage, &output, &live, cancel, progress)
             .and_then(|()| self.deliver(content_id, montage, &output));
         let _ = fs::remove_file(&output);
         let _ = fs::remove_file(&live);
@@ -180,8 +220,15 @@ impl Studio {
         let extension = export.extension();
         let suffix = if export.draft { " brouillon" } else { "" };
         let chosen = export.name.trim();
-        let title = self.content(content_id)?.title;
-        let base = folder_name(if chosen.is_empty() { &title } else { chosen });
+        let content = self.content(content_id)?;
+        // Le format n'est écrit que s'il n'est pas celui de la vidéo.
+        let shape = match montage.aspect {
+            same if same == content.aspect => "",
+            Aspect::Portrait => " vertical",
+            Aspect::Square => " carré",
+            Aspect::Landscape => " horizontal",
+        };
+        let base = format!("{}{shape}", folder_name(if chosen.is_empty() { &content.title } else { chosen }));
         let first = (!chosen.is_empty() && !export.draft).then(|| base.clone());
         let stem = first
             .into_iter()

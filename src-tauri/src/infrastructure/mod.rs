@@ -2,6 +2,7 @@
 pub mod android;
 mod card;
 pub mod discovery;
+mod face;
 pub mod ffmpeg;
 mod graph;
 pub mod inbox;

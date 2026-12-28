@@ -2,8 +2,8 @@ import { useState } from "react";
 import { Export as ExportIcon, Eye, FolderOpen, Trash } from "@phosphor-icons/react";
 import { gateway } from "../../data/gateway";
 import { useRecords, useRemove, useSettings } from "../../data/hooks";
-import { qualityLabel } from "../../domain/labels";
-import { clock, laneVolume, placeScenes } from "../../domain/timeline";
+import { aspectLabel, qualityLabel } from "../../domain/labels";
+import { clock, laneVolume, placeScenes, isFilled } from "../../domain/timeline";
 import type { Aspect, Content, Export, Quality } from "../../domain/types";
 import { Button, Input, Select, Tabs } from "../../ui/controls";
 import { Dialog } from "../../ui/Dialog";
@@ -44,7 +44,7 @@ export function ExportDialog({ content, onClose, onShow }: { content: Content; o
   const { data: assets = [] } = useRecords("asset");
   const { data: cues = [] } = useRecords("cue");
   const placed = placeScenes(content.id, scenes, assets);
-  const empty = placed.filter((p) => !p.asset);
+  const empty = placed.filter((p) => !isFilled(p));
   const missing = empty.length;
   // Un plan qui a déjà un texte se garde : il attend son image.
   const blank = empty.filter((p) => !p.scene.narration.trim() && !p.scene.direction.trim());
@@ -56,6 +56,7 @@ export function ExportDialog({ content, onClose, onShow }: { content: Content; o
   const [choice, setChoice] = useState(remembered);
   const [name, setName] = useState("");
   const [subtitles, setSubtitles] = useState(false);
+  const [aspects, setAspects] = useState<Aspect[]>([content.aspect]);
   const [busy, setBusy] = useState(false);
   const fps = choice.fps ?? settings?.fps ?? 30;
   const quality = choice.quality ?? settings?.quality ?? "high";
@@ -81,6 +82,7 @@ export function ExportDialog({ content, onClose, onShow }: { content: Content; o
         subtitles: !draft && subtitles && captioned,
         name: draft ? "" : name.trim(),
         folder: draft ? null : choice.folder,
+        aspects: kind === "video" ? aspects : [],
         draft,
       });
       onClose();
@@ -102,7 +104,7 @@ export function ExportDialog({ content, onClose, onShow }: { content: Content; o
       toast({ text: blank.length === 1 ? "Plan vide retiré" : `${blank.length} plans vides retirés`, action: { label: "Annuler", run: () => void history.undo() } });
     }).catch((e) => toast({ text: String(e), tone: "error" })).finally(() => setBusy(false));
   const seconds = (ms: number) => (ms / 1000).toFixed(1).replace(".", ",");
-  const blocked = kind === "video" && missing > 0;
+  const blocked = kind === "video" && (missing > 0 || aspects.length === 0);
   return (
     <Dialog title="Exporter" onClose={onClose}>
       <form
@@ -122,7 +124,17 @@ export function ExportDialog({ content, onClose, onShow }: { content: Content; o
               <Select<Quality> label="Qualité" value={quality} options={qualityLabel} onChange={(value) => set({ quality: value })} />
               <Select label="Format" value={choice.codec} options={CODECS} onChange={(codec) => set({ codec })} />
             </div>
-            <p className="muted">{sizeOf(content.aspect, choice.side)} pixels.{choice.side > 1080 && " L’export sera nettement plus long."}</p>
+            <fieldset className="formats field">
+              <legend>Formats, un fichier chacun</legend>
+              {(Object.keys(aspectLabel) as Aspect[]).map((aspect) => (
+                <label key={aspect} className="check">
+                  <input type="checkbox" checked={aspects.includes(aspect)} onChange={(e) => setAspects((Object.keys(aspectLabel) as Aspect[]).filter((a) => (a === aspect ? e.target.checked : aspects.includes(a))))} />
+                  <span>{aspectLabel[aspect]}</span> <span className="muted">{sizeOf(aspect, choice.side)}</span>
+                </label>
+              ))}
+            </fieldset>
+            {aspects.some((a) => a !== content.aspect) && <p className="muted">Regarde chaque format avant, avec les boutons sous l’image du montage. « Suivre le visage », dans les réglages d’un plan, garde la personne dans le cadre partout.</p>}
+            <p className="muted">{aspects.length > 1 && "Les vidéos sortent l’une après l’autre."}{choice.side > 1080 && " L’export sera nettement plus long."}</p>
           </>
         )}
         {kind !== "draft" && (
@@ -155,7 +167,7 @@ export function ExportDialog({ content, onClose, onShow }: { content: Content; o
                 </li>
               ))}
             </ul>
-            <span>{blocked ? "L’export a besoin d’une image partout. Place un fichier sur ces plans, ou retire ceux qui ne servent pas." : "Dans un brouillon, un plan vide montre son texte."}</span>
+            <span>{kind === "video" ? "L’export a besoin d’une image partout. Place un fichier sur ces plans, ou retire ceux qui ne servent pas." : "Dans un brouillon, un plan vide montre son texte."}</span>
             {blank.length > 0 && blank.length < placed.length && <Button icon={Trash} disabled={busy} onClick={() => void clean()}>{blank.length === 1 ? `Retirer le plan ${blank[0].number}, vide` : `Retirer les ${blank.length} plans vides`}</Button>}
           </div>
         )}

@@ -1,6 +1,6 @@
 [package]
 name = "regie"
-version = "0.15.0"
+version = "0.16.0"
 description = "Régie de contenu locale, synchronisée entre deux PC"
 authors = ["Aboubakrh développement"]
 edition = "2024"
@@ -43,6 +43,7 @@ whisper-rs = { version = "0.16", features = ["raw-api"] }
 ureq = "3"
 resvg = { version = "0.51.0", default-features = false, features = ["system-fonts", "text"] }
 png = { version = "0.18.1", default-features = false }
+rustface = { version = "0.2", default-features = false }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

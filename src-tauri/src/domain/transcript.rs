@@ -7,7 +7,8 @@ use super::{
 };
 
 /// Mot entendu. `text` garde l'espace qui le précède : certaines langues n'en ont pas.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct Word {
     pub text: String,
     pub start_ms: u64,
@@ -39,6 +40,48 @@ impl Caption {
                 (start, self.start_ms + length * said / total, word)
             })
             .collect()
+    }
+}
+
+impl Caption {
+    /// Ce qui est dit de cette ligne entre deux instants : une coupe emporte les mots avec elle.
+    /// `heard` donne le vrai moment des mots quand il est connu. `src/domain/captions.ts` suit la même règle.
+    pub fn between(&self, from: u64, to: u64, heard: &[Word]) -> String {
+        if from <= self.start_ms && self.end_ms <= to {
+            return self.text.clone();
+        }
+        let mut words: Vec<(u64, &str)> = self.words().into_iter().map(|(a, b, w)| ((a + b) / 2, w)).collect();
+        let middle = |w: &Word| (w.start_ms + w.end_ms) / 2;
+        let exact: Vec<u64> = heard.iter().map(middle).filter(|m| (self.start_ms..self.end_ms).contains(m)).collect();
+        if exact.len() == words.len() {
+            words.iter_mut().zip(exact).for_each(|(word, at)| word.0 = at);
+        }
+        words.iter().filter(|(at, _)| (from..to).contains(at)).map(|(_, w)| *w).collect::<Vec<_>>().join(" ")
+    }
+}
+
+/// Place la limite entre deux mots serrés au moment le plus calme : une coupe n'y mord aucun son.
+pub fn settle(words: &mut [Word], samples: &[f32], rate: usize) {
+    const NEAR_MS: u64 = 150;
+    /// Tranche écoutée, en millisecondes.
+    const SLICE: u64 = 10;
+    let at = |ms: u64| (ms as usize * rate / 1_000).min(samples.len());
+    let energy = |ms: u64| {
+        let part = &samples[at(ms.saturating_sub(SLICE))..at(ms + SLICE)];
+        part.iter().map(|x| x * x).sum::<f32>() / part.len().max(1) as f32
+    };
+    for i in 1..words.len() {
+        let (left, right) = (&words[i - 1], &words[i]);
+        if right.start_ms > left.end_ms + NEAR_MS {
+            continue;
+        }
+        let near = (left.end_ms + right.start_ms) / 2;
+        // Jamais au-delà du milieu d'un mot.
+        let low = near.saturating_sub(NEAR_MS).max((left.start_ms + left.end_ms) / 2);
+        let high = (near + NEAR_MS).min((right.start_ms + right.end_ms) / 2);
+        let calm = (low..=high.max(low)).step_by(5).min_by(|a, b| energy(*a).total_cmp(&energy(*b))).unwrap_or(near);
+        words[i - 1].end_ms = calm;
+        words[i].start_ms = calm;
     }
 }
 
@@ -234,6 +277,30 @@ pub fn spelled_like(words: Vec<Word>, script: &str) -> Vec<Word> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_limite_entre_deux_mots_tombe_au_calme() {
+        let word = |start_ms, end_ms| Word { text: " a".into(), start_ms, end_ms };
+        // Du bruit partout, sauf autour de 560 ms.
+        let samples: Vec<f32> = (0..16_000).map(|i| if (8_800..9_120).contains(&i) { 0.0 } else { 0.5 }).collect();
+        let mut words = vec![word(0, 480), word(480, 900), word(1_400, 1_600)];
+        settle(&mut words, &samples, 16_000);
+        assert!((555..=565).contains(&words[0].end_ms), "{words:?}");
+        assert_eq!(words[0].end_ms, words[1].start_ms);
+        // Une vraie pause reste comme elle est.
+        assert_eq!((words[1].end_ms, words[2].start_ms), (900, 1_400));
+    }
+
+    #[test]
+    fn une_ligne_coupee_ne_garde_que_ses_mots() {
+        let line = Caption { start_ms: 1_000, end_ms: 3_000, text: "Bonjour euh les amis".into() };
+        assert_eq!(line.between(0, 9_000, &[]), "Bonjour euh les amis");
+        let heard: Vec<Word> = [(1_000, 1_400), (1_400, 2_400), (2_400, 2_600), (2_600, 3_000)]
+            .map(|(start_ms, end_ms)| Word { text: "x".into(), start_ms, end_ms })
+            .into();
+        assert_eq!(line.between(0, 1_400, &heard), "Bonjour");
+        assert_eq!(line.between(2_400, 9_000, &heard), "les amis");
+    }
 
     fn words(text: &str, step: u64) -> Vec<Word> {
         text.split(' ')

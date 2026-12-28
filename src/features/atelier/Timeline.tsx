@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { BookmarkSimple, ImageSquare, Intersect, PencilLine, Plus, SpeakerHigh, SpeakerSlash, TextT, type Icon } from "@phosphor-icons/react";
+import { Code, BookmarkSimple, ImageSquare, Intersect, PencilLine, Plus, SpeakerHigh, SpeakerSlash, TextT, type Icon } from "@phosphor-icons/react";
 import { useWaveform, type MediaUrls } from "../../data/hooks";
 import { effectLabel, entranceLabel, filterLabel, idleLabel, modeLabel, trackLabel, transitionLabel } from "../../domain/labels";
-import { clock, coverKind, coverNames, coverTitle, laneVolume, lanesOf, type CoverKind, type Placed } from "../../domain/timeline";
+import { clock, coverKind, coverNames, coverTitle, laneVolume, lanesOf, type CoverKind, type Placed, isFilled } from "../../domain/timeline";
 import { coverPlace, cuttable, soundPlace, type Clip as Piece, type PlacedMarker } from "../../domain/clips";
 import { gainAt } from "../../domain/mix";
 import { shiftFraming } from "../../domain/picture";
@@ -69,7 +69,7 @@ interface Props extends ToolActions {
   onAddCue: (assetId: string, track: Track, startMs: number, lane: number) => void;
   onAddLayer: (assetId: string, startMs: number, lane: number) => void;
   /** Pose un texte ou un dessin au curseur. */
-  onAddCard: (kind: "text" | "drawing") => void;
+  onAddCard: (kind: "text" | "drawing" | "code") => void;
   onChangeLayer: (id: string, change: Patch<"layer">) => void;
   onChangeMarker: (id: string, change: Partial<Marker>) => void;
   /** Plan à montrer en grand, même très court. */
@@ -244,6 +244,7 @@ export function Timeline(props: Props) {
         <div className="track-name adds">
           <Button icon={TextT} title="Poser un texte au curseur (T)" onClick={() => props.onAddCard("text")}>Texte</Button>
           <Button icon={PencilLine} title="Poser une flèche, un cadre ou un pictogramme au curseur" onClick={() => props.onAddCard("drawing")}>Dessin</Button>
+          <Button icon={Code} title="Poser un éditeur où ton code se tape tout seul" onClick={() => props.onAddCard("code")}>Code</Button>
         </div>
         {covers.slice(1).map((lane) => (
           <div className={`track-name tall ${lane === activeCover ? "active" : ""}`} key={lane} title="Une piste plus haute passe par-dessus les autres"><span className="ellipsis">{names[lane]}</span></div>
@@ -432,6 +433,12 @@ export function Timeline(props: Props) {
   );
 }
 
+/** Encre lisible sur cette couleur. */
+const contrast = (hex: string) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return 0.3 * r + 0.59 * g + 0.11 * b > 140 ? "#1E1C1B" : "#FBFAF6";
+};
+
 /** L'image juste avant la coupe, sans dépasser la fin du fichier. */
 const lastFrame = (asset: Asset, endMs: number) => Math.max(0, Math.min(endMs, asset.durationMs - 100) - 100);
 const looksOf = ({ grade, effects }: Pick<Layer, "grade" | "effects">) => [grade.filter !== "none" && filterLabel[grade.filter], ...effects.map((e) => effectLabel[e.kind])];
@@ -467,7 +474,7 @@ function Footage({ asset, poster, first, last, width, height, icon: Glyph, name,
   );
 }
 
-const COVER_ICONS: Record<CoverKind, Icon> = { media: ImageSquare, text: TextT, drawing: PencilLine };
+const COVER_ICONS: Record<CoverKind, Icon> = { media: ImageSquare, text: TextT, drawing: PencilLine, code: Code };
 
 /** Nom de chaque piste au-dessus des plans, d'après ce qu'elle contient. */
 function coverTracks(layers: Layer[], count: number): string[] {
@@ -675,7 +682,7 @@ function SceneBlock({ placed, scale, urls, tall, selected, snap, onSelect, onCro
   const slide = useSlip(asset?.category === "video" ? onSlip : undefined, (dx) => slidTo(scene.inMs, dx / scale * scene.speed, asset!.durationMs - scene.durationMs * scene.speed));
   return (
     <div
-      className={`plan ${scene.state} ${placed.asset ? "filled" : scene.narration ? "" : "vacant"} ${over ? "over" : ""}`}
+      className={`plan ${scene.state} ${isFilled(placed) ? "filled" : scene.narration ? "" : "vacant"} ${over ? "over" : ""}`}
       style={{ left: origin * scale, width: Math.max(8, durationMs * scale) }}
       onDragOver={(e) => {
         e.preventDefault();
@@ -695,7 +702,7 @@ function SceneBlock({ placed, scale, urls, tall, selected, snap, onSelect, onCro
         type="button"
         aria-pressed={selected}
         aria-label={`Plan ${number}, ${clock(scene.durationMs)}. ${scene.narration}`}
-        title={placed.asset ? undefined : `Plan ${number} : pas encore d’image`}
+        title={isFilled(placed) ? undefined : `Plan ${number} : pas encore d’image`}
         draggable={!onSlip}
         {...(onSlip ? slide.handlers : {})}
         onDragStart={(e) => {
@@ -716,7 +723,7 @@ function SceneBlock({ placed, scale, urls, tall, selected, snap, onSelect, onCro
             note={slide.shown !== null ? `Commence à ${mark(slide.shown, 100)}` : [scene.speed !== 1 && `Vitesse ${String(scene.speed).replace(".", ",")}`, ...looksOf(scene)].filter(Boolean).join(" / ")}
           />
         ) : (
-          <span className="plan-text">{number}{scene.narration && `. ${scene.narration}`}</span>
+          <span className="plan-text" style={isFilled(placed) ? { background: scene.backdrop, color: contrast(scene.backdrop) } : undefined}>{number}{scene.narration && `. ${scene.narration}`}</span>
         )}
       </button>
       {crossing > 0 && <span className="plan-crossing" title={transitionLabel[scene.transition]} style={{ width: Math.min(durationMs, crossing) * scale }} />}

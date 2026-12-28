@@ -161,6 +161,10 @@ pub fn run() {
             commands::import_voice,
             commands::dictate,
             commands::caption,
+            commands::follow,
+            commands::save_template,
+            commands::apply_template,
+            commands::read_words,
             commands::cancel_transcription,
             commands::set_peer_shares,
         ])

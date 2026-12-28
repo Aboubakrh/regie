@@ -18,6 +18,27 @@ impl Default for Framing {
     }
 }
 
+/// Un point par lequel passe un calque. Il glisse de l'un à l'autre.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Move {
+    /// Depuis le début du calque.
+    pub at_ms: u64,
+    pub x: f64,
+    pub y: f64,
+    /// Par rapport à la taille du calque.
+    pub size: f64,
+    pub rotation: f64,
+    /// De 0 à 100.
+    pub opacity: f64,
+}
+
+impl Default for Move {
+    fn default() -> Self {
+        Self { at_ms: 0, x: 0.5, y: 0.5, size: 1.0, rotation: 0.0, opacity: 100.0 }
+    }
+}
+
 /// Endroit de l'écran occupé par le plan, en fractions.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

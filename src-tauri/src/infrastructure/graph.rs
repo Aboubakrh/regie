@@ -7,11 +7,12 @@ use super::{
     subtitles,
 };
 use crate::domain::{
+    card::color,
     console::{Bus, PEAK_Q, compressor},
     entity::{Aspect, CaptionStyle},
     export::Codec,
     mix::ENVELOPE_RATE,
-    montage::{Look, Montage, Source, Template, to_frames},
+    montage::{Clip, Look, Montage, Source, Template, to_frames},
     picture::Shape,
     settings::Quality,
     transition::Blend,
@@ -306,10 +307,56 @@ pub fn loudness_args(montage: &Montage, envelopes: &[PathBuf]) -> Vec<String> {
     all
 }
 
-fn clip_input(clip: &crate::domain::montage::Clip, path: &Path, duration_ms: u64) -> Vec<String> {
+fn clip_input(clip: &Clip, path: &Path, duration_ms: u64) -> Vec<String> {
     // Une image de marge : la coupe exacte se fait plus bas, à l'image près.
     let length = (duration_ms as f64 * clip.speed) as u64 + 100;
     args!["-ss", seconds(clip.in_ms), "-t", seconds(length), "-i", path.display()]
+}
+
+/// Au-delà, les lecteurs se partagent la mémoire.
+const MANY: usize = 6;
+/// Plus long, relire le passage retiré coûterait plus cher qu'ouvrir le fichier une autre fois.
+const SKIPPED_MS: u64 = 5_000;
+
+/// Longueur de la suite qui commence à chaque plan : des morceaux du même fichier, dans l'ordre,
+/// séparés par de petites coupes. 0 pour un plan qui appartient à une suite commencée avant lui.
+/// Une vidéo montée par le texte en a des dizaines : un lecteur pour chacun remplirait la mémoire.
+fn runs(clips: &[Clip]) -> Vec<usize> {
+    let end = |c: &Clip| c.in_ms + (c.duration_ms as f64 * c.speed) as u64;
+    let follows = |a: &Clip, b: &Clip| {
+        matches!((&a.source, &b.source), (Source::Video(x), Source::Video(y)) if x == y)
+            && a.speed == b.speed
+            && b.crossing.is_none()
+            && b.in_ms >= end(a)
+            && b.in_ms - end(a) <= SKIPPED_MS
+    };
+    let mut runs = Vec::with_capacity(clips.len());
+    while runs.len() < clips.len() {
+        let rest = &clips[runs.len()..];
+        let long = 1 + rest.windows(2).take_while(|pair| follows(&pair[0], &pair[1])).count();
+        runs.push(long);
+        runs.extend(std::iter::repeat_n(0, long - 1));
+    }
+    runs
+}
+
+/// Une seule lecture pour toute la suite, dont chaque plan garde sa partie.
+fn shared_input(clips: &[Clip], path: &Path, first: usize) -> (Vec<String>, String) {
+    let from = clips[0].in_ms;
+    let length = |c: &Clip| (c.duration_ms as f64 * c.speed) as u64;
+    let last = &clips[clips.len() - 1];
+    // La transition qui suit prolonge le dernier plan : elle dure au plus cinq secondes.
+    let margin = (5_000.0 * last.speed) as u64;
+    let whole = last.in_ms - from + length(last) + margin;
+    let labels: String = (0..clips.len()).map(|n| format!("[r{}e]", first + n)).collect();
+    let mut parts = format!("split={}{labels}", clips.len());
+    for (n, clip) in clips.iter().enumerate() {
+        let start = clip.in_ms - from;
+        let more = if n + 1 == clips.len() { margin } else { 100 };
+        let (i, at, end) = (first + n, seconds(start), seconds(start + length(clip) + more));
+        parts += &format!(";[r{i}e]trim=start={at}:end={end},setpts=PTS-{at}/TB[r{i}]");
+    }
+    (args!["-ss", seconds(from), "-t", seconds(whole), "-i", path.display()], parts)
 }
 
 pub fn render_args(montage: &Montage, prepared: &Prepared) -> Vec<String> {
@@ -322,27 +369,52 @@ pub fn render_args(montage: &Montage, prepared: &Prepared) -> Vec<String> {
     let (frames, crossings) = (montage.frames(), montage.crossings());
     let mut film: Vec<String> = Vec::new();
     let mut decoders = prepared.decoders.iter();
+    // Entrée du son de chaque plan, puis de son image.
     let mut clips = Vec::new();
+    let mut heads = Vec::new();
+    let runs = if with_picture { runs(&montage.clips) } else { vec![1; montage.clips.len()] };
+    // Chaque lecteur garde des images en mémoire, d'autant plus qu'il a de fils.
+    let thrifty = runs.iter().filter(|n| **n > 0).count() > MANY;
 
     for (i, clip) in montage.clips.iter().enumerate() {
+        if let (Source::Video(path), true) = (&clip.source, runs[i] != 1) {
+            if runs[i] > 1 {
+                let (picture, parts) = shared_input(&montage.clips[i..i + runs[i]], path, i);
+                let file = files.add(picture);
+                graph.push(format!("[{file}:v:0]{parts}"));
+            }
+            heads.push(format!("[r{i}]"));
+            let heard = clip.volume > 0.0;
+            clips.push(heard.then(|| files.add([args!["-vn"], clip_input(clip, path, clip.duration_ms)].concat())));
+            continue;
+        }
         // Le plan continue pendant la transition du suivant.
         let tail = crossings.get(i + 1).copied().unwrap_or(0);
         let lasting = clip.duration_ms + tail * 1_000 / fps + 100;
         let input = match &clip.source {
-            Source::Video(path) => clip_input(clip, path, lasting),
+            Source::Video(path) => {
+                let few = if thrifty { args!["-threads", 2] } else { Vec::new() };
+                [few, clip_input(clip, path, lasting)].concat()
+            }
             Source::Image(path) => {
                 args!["-loop", 1, "-framerate", fps, "-t", seconds(lasting), "-i", path.display()]
             }
             Source::Loop(path) => args!["-stream_loop", -1, "-t", seconds(lasting), "-i", path.display()],
+            Source::Plain(hex) => {
+                let hex = color(hex, "#1B1C1E").replace('#', "0x");
+                args!["-f", "lavfi", "-t", seconds(lasting), "-i", format!("color=c={hex}:s={w}x{h}:r={fps}")]
+            }
             Source::Missing => {
                 args!["-f", "lavfi", "-t", seconds(lasting), "-i", format!("color=c={BACKGROUND}:s={w}x{h}:r={fps}")]
             }
         };
-        clips.push(Some(files.add(input)));
+        let file = files.add(input);
+        heads.push(format!("[{file}:v:0]"));
+        clips.push(Some(file));
     }
     for (i, clip) in montage.clips.iter().enumerate().filter(|_| with_picture) {
         let count = frames[i] + crossings.get(i + 1).copied().unwrap_or(0);
-        clip_filters(&mut graph, clip, i, (w, h), fps, count);
+        clip_filters(&mut graph, clip, i, std::mem::take(&mut heads[i]), (w, h), fps, count);
         let head = crossings[i];
         let parts: Vec<(&str, u64, u64)> = [("h", 0, head), ("c", head, frames[i]), ("t", frames[i], count)]
             .into_iter()

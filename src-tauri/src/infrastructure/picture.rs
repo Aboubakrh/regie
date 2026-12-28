@@ -3,7 +3,7 @@ use super::graph::BACKGROUND;
 use crate::domain::{
     entity::Fit,
     montage::{Clip, Finish, Overlay},
-    picture::{Doses, Entrance, Framing, Idle, Key, Mode, Shape, Window, window},
+    picture::{Doses, Entrance, Framing, Idle, Key, Mode, Move, Shape, Window, window},
 };
 
 /// Suite de filtres. Une branche écrit d'abord ce qui précède.
@@ -71,10 +71,18 @@ fn exact(fps: u64, count: u64) -> String {
     format!("tpad=stop={count}:stop_mode=clone,trim=end_frame={count},setpts=PTS-STARTPTS,fps={fps}")
 }
 
-/// Du fichier au plan dans son cadre, effets et couleurs compris. `count` : images à produire.
-pub fn clip_filters(graph: &mut Vec<String>, clip: &Clip, i: usize, size: (u32, u32), fps: u64, count: u64) {
+/// Du fichier au plan dans son cadre, effets et couleurs compris. `head` : son entrée. `count` : images à produire.
+pub fn clip_filters(
+    graph: &mut Vec<String>,
+    clip: &Clip,
+    i: usize,
+    head: String,
+    size: (u32, u32),
+    fps: u64,
+    count: u64,
+) {
     let (x, y, w, h) = clip.area.pixels(size);
-    let mut chain = Chain::new(graph, format!("[{i}:v:0]"), format!("v{i}"));
+    let mut chain = Chain::new(graph, head, format!("v{i}"));
     if clip.speed != 1.0 {
         chain.add(format!("setpts=PTS/{:.4}", clip.speed));
     }
@@ -329,7 +337,7 @@ pub fn shape_mask(shape: Shape, w: u32, h: u32) -> Vec<u8> {
 
 pub fn overlay_size(layer: &Overlay, (w, h): (u32, u32)) -> (u32, u32) {
     let even = |v: f64| ((v / 2.0).round() as u32 * 2).clamp(4, 7_680);
-    (even(layer.place.w * f64::from(w)), even(layer.place.h * f64::from(h)))
+    (even(layer.span.0 * f64::from(w)), even(layer.span.1 * f64::from(h)))
 }
 
 /// Départ depuis le bord, avec un ralenti à l'arrivée. `done` va de 0 à 1, `(x, y)` est le coin du calque.
@@ -365,14 +373,18 @@ fn fading(side: Entrance, motion: f64) -> f64 {
     }
 }
 
-/// Parts dessinées d'un texte ou d'une figure, image après image. La dernière est toujours complète.
-pub fn card_steps(layer: &Overlay, fps: u64) -> Vec<f64> {
+/// Part dessinée et moment, en millisecondes, de chaque image d'un texte ou d'une figure. La dernière reste à l'écran.
+pub fn card_steps(layer: &Overlay, fps: u64) -> Vec<(f64, f64)> {
+    if let Some(code) = layer.card.as_ref().and_then(|c| c.code.as_ref()) {
+        let end = code.end_ms().min(layer.duration_ms);
+        return (0..=(end * fps).div_ceil(1_000)).map(|n| (1.0, n as f64 * 1_000.0 / fps as f64)).collect();
+    }
     let motion = layer.motion(layer.duration_ms as f64 / 1_000.0);
     let count = (motion * fps as f64).ceil() as u64;
     if count == 0 || !matches!(layer.arrival(), Entrance::Write | Entrance::Words) {
-        return vec![1.0];
+        return vec![(1.0, 0.0)];
     }
-    (0..=count).map(|n| (n as f64 / fps as f64 / motion).min(1.0)).collect()
+    (0..=count).map(|n| ((n as f64 / fps as f64 / motion).min(1.0), 0.0)).collect()
 }
 
 /// Entrées d'un calque : le fichier, puis sa découpe s'il en a une.
@@ -421,8 +433,20 @@ pub fn overlay_filters(
         );
         alpha = chain.write(&format!("{alpha}{mask}"), "blend=all_mode=multiply:shortest=1");
     }
-    if layer.opacity < 1.0 {
-        alpha = chain.write(&alpha, &format!("lut=c0=val*{:.3}", layer.opacity.max(0.0)));
+    // Valeur de chaque point du mouvement. `n` compte les images depuis l'arrivée du calque.
+    let track = |of: &dyn Fn(&Move) -> f64, n: &str| {
+        let points: Vec<_> = layer.moves.iter().map(|m| (m.at_ms as f64 * fps as f64 / 1_000.0, of(m))).collect();
+        eased(&points, n)
+    };
+    let changes = |of: &dyn Fn(&Move) -> f64| layer.moves.iter().any(|m| (of(m) - of(&layer.moves[0])).abs() > 0.0001);
+    let (first, last) = (layer.moves[0], layer.moves[layer.moves.len() - 1]);
+    let opacity = |m: &Move| m.opacity / 100.0;
+    if changes(&opacity) {
+        // `eq` sait changer à chaque image : v * k, écrit comme un contraste.
+        let k = track(&opacity, "n");
+        alpha = chain.write(&alpha, &format!("eq=contrast='{k}':brightness='0.5*{k}-0.5':eval=frame"));
+    } else if opacity(&first) < 1.0 {
+        alpha = chain.write(&alpha, &format!("lut=c0=val*{:.3}", opacity(&first)));
     }
     chain.head = picture;
     chain.add("format=yuv420p");
@@ -451,10 +475,14 @@ pub fn overlay_filters(
         Idle::Pulse => sizes.push((format!("(1+0.06*pow(sin(PI*{t}/1.2),2))"), 1.06)),
         _ => {}
     }
+    if changes(&|m| m.size) {
+        sizes.push((track(&|m| m.size, "(on-1)"), 1.0));
+    }
+    let turns = changes(&|m| m.rotation);
     let turning = if layer.idle == Idle::Swing { 4.0 } else { 0.0 };
-    if sizes.is_empty() && turning == 0.0 {
-        if layer.rotation != 0.0 {
-            let angle = layer.rotation.to_radians();
+    if sizes.is_empty() && turning == 0.0 && !turns {
+        if first.rotation != 0.0 {
+            let angle = first.rotation.to_radians();
             chain.add(format!("rotate={angle:.5}:ow='rotw({angle:.5})':oh='roth({angle:.5})':c=black@0"));
         }
     } else {
@@ -462,7 +490,7 @@ pub fn overlay_filters(
         let most: f64 = sizes.iter().map(|(_, most)| most).product();
         let (fw, fh) = (f64::from(w) * most, f64::from(h) * most);
         let diagonal = fw.hypot(fh);
-        let turned = layer.rotation != 0.0 || turning > 0.0;
+        let turned = first.rotation != 0.0 || turns || turning > 0.0;
         // Rien ne se voit au-delà de deux écrans.
         let room = |side: f64, own: u32, screen: u32| {
             let side = if turned { diagonal } else { side } + 8.0;
@@ -478,10 +506,14 @@ pub fn overlay_filters(
         } else {
             sizes.iter().map(|(s, _)| s.as_str()).collect::<Vec<_>>().join("*")
         };
-        let angle = format!("({:.5}+{:.5}*sin(2*PI*{t}/2.4))", layer.rotation.to_radians(), f64::to_radians(turning));
+        let angle = format!(
+            "({}+{:.5}*sin(2*PI*{t}/2.4))",
+            track(&|m| m.rotation.to_radians(), "(on-1)"),
+            f64::to_radians(turning)
+        );
         let corner = |dx: f64, dy: f64| {
             let (u, v) = (dx * f64::from(cw) / 2.0, dy * f64::from(ch) / 2.0);
-            let read = format!("st(0,{scale});st(1,{angle});");
+            let read = format!("st(1,{angle});st(0,{scale});");
             (
                 format!("{read}{mx:.2}+({u:.2}*cos(ld(1))+{v:.2}*sin(ld(1)))/ld(0)"),
                 format!("{read}{my:.2}+({v:.2}*cos(ld(1))-{u:.2}*sin(ld(1)))/ld(0)"),
@@ -500,16 +532,18 @@ pub fn overlay_filters(
     }
     chain.add(format!("setpts=PTS-STARTPTS+{start:.6}/TB"));
 
-    let place = |at: f64, own: &str, whole: u32| format!("({:.3}-{own}/2)", at * f64::from(whole));
-    let (x, y) = (place(layer.place.x, "w", size.0), place(layer.place.y, "h", size.1));
-    let own = (f64::from(w), f64::from(h));
-    let spot = (layer.place.x * f64::from(size.0) - own.0 / 2.0, layer.place.y * f64::from(size.1) - own.1 / 2.0);
+    let now = format!("((t-{start:.6})*{fps})");
+    let (wide, tall) = (f64::from(size.0), f64::from(size.1));
+    let x = format!("({}-w/2)", track(&|m| m.x * wide, &now));
+    let y = format!("({}-h/2)", track(&|m| m.y * tall, &now));
     let (mut dx, mut dy) = (Vec::new(), Vec::new());
-    for (side, done) in [
-        (arrival, format!("(t-{start:.4})/{motion:.4}")),
-        (departure, format!("({:.4}-t)/{motion:.4}", start + length)),
+    for (side, done, point) in [
+        (arrival, format!("(t-{start:.4})/{motion:.4}"), first),
+        (departure, format!("({:.4}-t)/{motion:.4}", start + length), last),
     ] {
         if motion > 0.0 && matches!(side, Entrance::Left | Entrance::Right | Entrance::Up | Entrance::Down) {
+            let own = (f64::from(w) * point.size, f64::from(h) * point.size);
+            let spot = (point.x * wide - own.0 / 2.0, point.y * tall - own.1 / 2.0);
             let (a, b) = slide(side, &done, spot, own);
             dx.push(a);
             dy.push(b);

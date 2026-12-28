@@ -1,17 +1,19 @@
 import { useEffect, useRef } from "react";
-import { fitText } from "../../domain/card";
+import { cardSvg, fitText } from "../../domain/card";
 import { alignLabel, backingLabel, figureLabel, fontLabel } from "../../domain/labels";
 import type { Size } from "../../domain/picture";
 import type { Align, Backing, Card, Figure, Layer, Patch } from "../../domain/types";
 import { DraftArea, RangeField, Select, Tabs } from "../../ui/controls";
 import { Swatches } from "../../ui/Swatches";
-import { cardSvg } from "../../domain/card";
+import { CodeSettings } from "./CodeSettings";
+import type { Playback } from "./playback";
 import { figurePatch, isStroke, PICTOGRAMS, TEXT_STYLES } from "./figures";
 
 interface Props {
   layer: Layer;
   card: Card;
   frame: Size;
+  playback: Playback;
   onDraft: (change: Patch<"layer"> | null) => void;
   onSave: (change: Patch<"layer">) => void;
 }
@@ -22,6 +24,7 @@ const percent = (v: number) => `${Math.round(v * 100)} %`;
 
 /** Ce qui est écrit ou dessiné sur le calque. */
 export function CardSettings(props: Props) {
+  if (props.card.code) return <CodeSettings {...props} code={props.card.code} />;
   return props.card.figure === "text" ? <TextSettings {...props} /> : <DrawingSettings {...props} />;
 }
 
@@ -70,7 +73,7 @@ function TextSettings({ layer, card, frame, onDraft, onSave }: Props) {
 function DrawingSettings({ layer, card, frame, onDraft, onSave }: Props) {
   const figures = Object.keys(figureLabel) as (keyof typeof figureLabel)[];
   const backings: Partial<Record<Backing, string>> = card.figure === "icon" ? backingLabel : { none: backingLabel.none, outline: backingLabel.outline };
-  const choose = (figure: Exclude<Figure, "text">, path?: string, title = "Dessin") => onSave({ ...figurePatch(card, figure, frame, path), title });
+  const choose = (figure: Exclude<Figure, "text" | "code">, path?: string, title = "Dessin") => onSave({ ...figurePatch(card, figure, frame, path), title });
   const stroke = isStroke(card.figure);
   return (
     <>

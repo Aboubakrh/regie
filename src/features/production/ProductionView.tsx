@@ -2,7 +2,7 @@ import { FilmSlate, Plus } from "@phosphor-icons/react";
 import { useJobs, useLibrary, useMediaUrls, useRecords, type MediaUrls, useScriptStats } from "../../data/hooks";
 import { shortDate, today } from "../../domain/dates";
 import { aspectRatio, isLate, jobLabel, statusLabel } from "../../domain/labels";
-import { clock, fileSize, isPicture, nextStep, productionOf, type Production } from "../../domain/timeline";
+import { clock, fileSize, isPicture, nextStep, productionOf, type Production, isFilled } from "../../domain/timeline";
 import type { Job } from "../../domain/types";
 import { Button, Progress } from "../../ui/controls";
 import { Empty, LoadError, Skeleton } from "../../ui/feedback";
@@ -118,9 +118,9 @@ function ProductionRow({ production, jobs, urls, onOpen }: RowProps) {
             return (
               <span
                 key={p.scene.id}
-                className={p.asset ? "filled" : p.scene.state}
+                className={isFilled(p) ? "filled" : p.scene.state}
                 title={`Plan ${p.number}. ${p.scene.narration}`}
-                style={{ flexGrow: p.scene.durationMs, backgroundImage: image && `url("${image}")` }}
+                style={{ flexGrow: p.scene.durationMs, backgroundImage: image && `url("${image}")`, backgroundColor: (!p.asset && p.scene.backdrop) || undefined }}
               />
             );
           })}

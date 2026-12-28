@@ -1,4 +1,5 @@
 import { placeScenes, type Placed } from "./timeline";
+import { shiftSteps } from "./code";
 import { shiftFraming } from "./picture";
 import type { Asset, Cue, Layer, Marker, Patch, Scene } from "./types";
 
@@ -36,12 +37,25 @@ export const clipsIn = (contentId: string, scenes: Scene[], cues: Cue[], layers:
 
 export const cuttable = (clip: Clip, time: number) => time - clip.start >= SMALLEST && clip.end - time >= SMALLEST;
 
+/** Quand le début d'un calque est coupé, ce qui s'y passe garde son moment dans la vidéo. */
+export const shiftLayer = ({ card, moves }: Pick<Layer, "card" | "moves">, by: number): Patch<"layer"> => ({
+  ...(moves.length > 0 ? { moves: shiftFraming(moves, by) } : {}),
+  ...(card?.code && by !== 0 ? { card: { ...card, code: shiftSteps(card.code, by) } } : {}),
+});
+
+/** Le bord gauche a été tiré : la fin n'a pas bougé, le début si. */
+export const trimmedLayer = (layer: Layer, change: Patch<"layer">): Patch<"layer"> => {
+  const { startMs, durationMs } = change;
+  if (startMs === undefined || durationMs === undefined || Math.abs(startMs + durationMs - layer.startMs - layer.durationMs) > 2) return change;
+  return { ...change, ...shiftLayer(layer, startMs - layer.startMs) };
+};
+
 /** Ce que devient un bloc quand on n'en garde que ce qui suit cet instant. */
 export function keepAfter(clip: Clip, time: number): Patch<"scene"> & Patch<"cue"> & Patch<"layer"> {
   const by = Math.round(time - clip.start);
   const inMs = clip.still ? clip.record.inMs : Math.round(clip.record.inMs + by * clip.speed);
   const durationMs = clip.record.durationMs - by;
-  return clip.type === "scene" ? { inMs, durationMs, framing: shiftFraming(clip.record.framing, by) } : { startMs: clip.record.startMs + by, inMs, durationMs };
+  return clip.type === "scene" ? { inMs, durationMs, framing: shiftFraming(clip.record.framing, by) } : { startMs: clip.record.startMs + by, inMs, durationMs, ...(clip.type === "layer" ? shiftLayer(clip.record, by) : {}) };
 }
 
 /** Un repère à sa place dans le montage. `on` est vide quand il n'est posé sur aucun bloc. */

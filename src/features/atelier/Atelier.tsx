@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import { BookmarkSimple, CaretLeft, CaretRight, FilmStrip, Plus, Scissors } from "@phosphor-icons/react";
+import { BookmarkSimple, CaretLeft, CaretRight, FilmStrip, Plus, Scissors, Stamp } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { gateway } from "../../data/gateway";
 import { recordsKey, useJobs, useMediaUrls, useRecords, useRemove, useSave, useVoiceSpans } from "../../data/hooks";
 import { aspectRatio } from "../../domain/labels";
-import { clipsOf, coverPlace, cuttable, keepAfter, pinMarker, placeMarkers, type Clip } from "../../domain/clips";
-import { PLAIN, WHOLE, arrange, fitIn, type Arrangement } from "../../domain/picture";
+import { clipsOf, coverPlace, cuttable, keepAfter, pinMarker, placeMarkers, trimmedLayer, type Clip } from "../../domain/clips";
+import { PLAIN, WHOLE, arrange, fitIn, repose, type Arrangement } from "../../domain/picture";
 import { coverKind, coverTitle, freeLane, guessTrack, isAnimated, isPicture, laneOf, lanesOf, placeCover, placeScenes, plainLane, positionBefore, totalDuration, type CoverKind } from "../../domain/timeline";
+import { refitLayer, refitScene } from "../../domain/formats";
 import { fitText } from "../../domain/card";
+import { settledAt, type Range } from "../../domain/passages";
+import { fitCode } from "../../domain/code";
 import { placeSound, suggestSounds, type Suggestion } from "../../domain/suggestions";
-import type { Asset, Content, Cue, Lane, Layer, Look, Marker, Patch, Scene, Track } from "../../domain/types";
+import type { Aspect, Asset, Content, Cue, Framing, Lane, Layer, Look, Marker, Patch, Scene, Track } from "../../domain/types";
 import { Button, IconButton } from "../../ui/controls";
 import { Splitter, usePanel } from "../../ui/panels";
 import { Empty, LoadError, Skeleton, useToast } from "../../ui/feedback";
@@ -26,8 +29,10 @@ import { fetchInto } from "../shelf/useKeep";
 import { setPreferences, usePreferences } from "../../ui/preferences";
 import { usePatch } from "../usePatch";
 import { useUndoableRemove } from "../useUndoableRemove";
+import { FormatView } from "./FormatView";
+import type { Subject } from "./FramingPad";
 import { Inspector } from "./Inspector";
-import { ARROW_CARD, TEXT_CARD, figurePatch, pace } from "./figures";
+import { ARROW_CARD, TEXT_CARD, figurePatch, pace, CODE_CARD } from "./figures";
 import { LayerHandles } from "./LayerHandles";
 import { LayerSettings } from "./LayerSettings";
 import { LibraryPanel } from "./LibraryPanel";
@@ -35,15 +40,17 @@ import { MarkerSettings } from "./MarkerSettings";
 import { MusicDialog } from "./MusicDialog";
 import { crossingMs } from "./crossing";
 import type { Probe } from "./Picture";
+import { SpeechPanel } from "./SpeechPanel";
 import { usePlayback, usePlaybackValue } from "./playback";
 import { FileViewer, RenderStage, Stage } from "./Stage";
 import { Timeline, laneId, type Selection } from "./Timeline";
+import { SaveTemplate, UseTemplate } from "./TemplateDialogs";
 import { toolFor, type Tool } from "./Tools";
 import { useCut } from "./useCut";
 import { useImport } from "./useImport";
 
-/** Trois façons de travailler sur la même ligne de temps. */
-export type Page = "atelier" | "image" | "sound";
+/** Quatre façons de travailler sur la même ligne de temps. */
+export type Page = "atelier" | "speech" | "image" | "sound";
 
 interface Props {
   content: Content;
@@ -107,10 +114,11 @@ function Workshop({ content, data, page, onPage, onRecord, asked, onShown }: Pro
   const [whole, setWhole] = useState(0);
   const copied = useRef<Clip | null>(null);
   const { magnet } = usePreferences();
-  const cut = useCut(content.id);
+  const { cut, extract } = useCut(content.id);
   const clips = clipsOf(placed, cues, layers, assets);
   /** À leur place dans le montage, même ceux qui suivent un bloc. */
   const markers = placeMarkers(content.markers, clips);
+  const [templating, setTemplating] = useState<"save" | "use" | null>(null);
   const [composing, setComposing] = useState(false);
   const [suggestions, setSuggestions] = useState<Suggestion[] | null>(null);
   const client = useQueryClient();
@@ -127,7 +135,7 @@ function Workshop({ content, data, page, onPage, onRecord, asked, onShown }: Pro
   const probe = useRef<Probe>(null);
   const importer = useImport(content.id, urls);
   const voice = useVoiceSpans(content.id, cues, content.lanes);
-  const [library, inspector, timeline] = [usePanel("library"), usePanel("inspector"), usePanel("timeline")];
+  const [library, inspector, timeline, speech] = [usePanel("library"), usePanel("inspector"), usePanel("timeline"), usePanel("speech")];
 
   const saveScene = useSave("scene");
   const saveCue = useSave("cue");
@@ -158,6 +166,10 @@ function Workshop({ content, data, page, onPage, onRecord, asked, onShown }: Pro
     playback.seek(wanted.start);
     setSelection({ type: "scene", id: asked.id });
   }, [asked]);
+  /** Format regardé, quand ce n’est pas celui de la vidéo. */
+  const [seen, setSeen] = useState<Aspect>(content.aspect);
+  useEffect(() => setSeen(content.aspect), [content.aspect]);
+  const elsewhere = seen !== content.aspect;
   const frame = { w: aspectRatio[content.aspect], h: 1 };
   const viewed = assets.find((a) => a.id === viewing);
   const render = jobs.find((j) => j.kind === "render");
@@ -269,20 +281,31 @@ function Workshop({ content, data, page, onPage, onRecord, asked, onShown }: Pro
     const seen = startMs + Math.min(durationMs / 2, (patch.motionMs ?? 300) + 100);
     if (playback.time < seen || playback.time >= startMs + durationMs) playback.seek(seen);
   };
-  const addCard = async (kind: "text" | "drawing") => {
+  const addCard = async (kind: "text" | "drawing" | "code") => {
     playback.pause();
     const startMs = Math.round(playback.time >= total ? Math.max(0, total - 3000) : playback.time);
     const left = total - startMs;
-    const durationMs = left > 500 ? Math.min(3000, left) : 3000;
+    const wanted = kind === "code" ? 9000 : 3000;
+    const durationMs = left > 500 ? Math.min(wanted, left) : wanted;
     const base = { startMs, durationMs, exit: "fade" as const };
+    if (kind === "code") {
+      const { size, ...place } = fitCode(CODE_CARD.code!, CODE_CARD.text, frame);
+      return addCover(undefined, kind, { ...base, title: "Code", card: { ...CODE_CARD, size }, ...place });
+    }
     if (kind === "drawing") return addCover(undefined, kind, { ...base, title: "Dessin", entrance: "write", motionMs: pace(ARROW_CARD, "write", durationMs), ...figurePatch(ARROW_CARD, "arrow", frame) });
     return addCover(undefined, kind, { ...base, title: "Texte", y: 0.3, entrance: "words", motionMs: pace(TEXT_CARD, "words", durationMs), ...(await fitText(TEXT_CARD, frame)) });
+  };
+  /** Sur un élément animé, le geste règle le point sous le curseur de lecture. */
+  const pose = (target: Layer, change: Patch<"layer">, done: boolean) => {
+    const next: Draft = { kind: "layer", id: target.id, change: repose(target, playback.time, change) };
+    if (done) commit(next);
+    else setDraft(next);
   };
   const arrangeLayer = (kind: Arrangement) => {
     if (!layer) return;
     const place = arrange(kind, frame);
     void history.together(async () => {
-      await patchLayer(layer.id, { ...place.layer, rotation: 0 });
+      await patchLayer(layer.id, { ...place.layer, rotation: 0, moves: [] });
       for (const p of placed) if (p.start < layer.startMs + layer.durationMs && p.end > layer.startMs) await patchScene(p.scene.id, { area: kind === "full" ? WHOLE : place.scene });
     });
   };
@@ -389,6 +412,39 @@ function Workshop({ content, data, page, onPage, onRecord, asked, onShown }: Pro
     if (!target && !(everywhere && clips.some((c) => cuttable(c, time)))) return nothing();
     const made = await cut(time, (c) => everywhere || c.id === target?.id);
     if (made && !everywhere) setSelection(made);
+  };
+  const changeAspect = (aspect: Aspect) => {
+    const from = content.aspect;
+    void history.together(async () => {
+      for (const p of placed) {
+        const change = refitScene(p.scene, from, aspect);
+        if (change.area) await patchScene(p.scene.id, change);
+      }
+      for (const l of layers) await patchLayer(l.id, refitLayer(l, from, aspect));
+      await patchContent(content.id, { aspect });
+    });
+  };
+  const follow = async (subject: Subject, everywhere: boolean) => {
+    playback.pause();
+    const targets = placed.filter((p) => p.asset?.category === "video" && (everywhere || p.scene.id === scene?.scene.id));
+    const found: [string, Framing[]][] = [];
+    let trouble: unknown = null;
+    // Un plan où il n'y a rien à suivre garde son cadrage.
+    for (const p of targets) await gateway.follow(p.scene.id, subject).then((framing) => found.push([p.scene.id, framing]), (e) => (trouble = e));
+    if (found.length === 0) return report(trouble ?? "Aucune vidéo à regarder");
+    await history.together(async () => {
+      for (const [id, framing] of found) await patchScene(id, { framing });
+    });
+    toast({ text: everywhere ? `Cadrage posé sur ${found.length} plan${found.length > 1 ? "s" : ""} sur ${targets.length}` : "Cadrage posé. Chaque point reste modifiable.", action: { label: "Annuler", run: () => void history.undo().catch(report) } });
+  };
+  const removePassages = async (wanted: Range[]) => {
+    playback.pause();
+    const gone = await extract(wanted);
+    if (gone.length === 0) return;
+    setSelection(null);
+    playback.seek(settledAt(Math.max(playback.time, gone[0].from), gone));
+    const saved = gone.reduce((sum, r) => sum + r.to - r.from, 0);
+    toast({ text: `${gone.length > 1 ? `${gone.length} passages retirés` : "Passage retiré"}, ${(saved / 1000).toFixed(1).replace(".", ",")} s de moins`, action: { label: "Annuler", run: () => void history.undo().catch(report) } });
   };
   const patchClip = (clip: Clip, change: ReturnType<typeof keepAfter>) => (clip.type === "scene" ? patchScene(clip.id, change) : clip.type === "cue" ? patchCue(clip.id, change) : patchLayer(clip.id, change));
   /** Garde ce qui est après ou avant le curseur. */
@@ -502,6 +558,8 @@ function Workshop({ content, data, page, onPage, onRecord, asked, onShown }: Pro
     const next = way > 0 ? markers.filter((m) => m.startMs > playback.time + 20).sort((a, b) => a.startMs - b.startMs)[0] : markers.filter((m) => m.startMs < playback.time - 20).sort((a, b) => b.startMs - a.startMs)[0];
     if (next) playback.seek(next.startMs);
   };
+  /** Pages où l’on règle le bloc choisi. */
+  const edits = page === "atelier" || page === "speech";
   const strips = [laneOf(content.lanes, "film", 0), ...rows];
   const shownStrips = strips.map((l) => (laneDraft && laneId(l) === laneId(laneDraft) ? laneDraft : l));
   const chosen = shownStrips.find((l) => laneId(l) === strip);
@@ -570,10 +628,12 @@ function Workshop({ content, data, page, onPage, onRecord, asked, onShown }: Pro
   return (
     <div
       className={`atelier page-${page} ${importer.over ? "receiving" : ""}`}
-      style={{ "--library": `${library.open ? library.size : 0}px`, "--inspector": `${inspector.open ? inspector.size : 0}px`, "--timeline": `${timeline.size}px` } as CSSProperties}
+      style={{ "--library": `${library.open ? library.size : 0}px`, "--inspector": `${inspector.open ? inspector.size : 0}px`, "--speech": `${speech.size}px`, "--timeline": `${timeline.size}px` } as CSSProperties}
       {...importer.dropZone}
     >
       {filming && <FilmDialog contentId={content.id} placed={placed} first={filming} onClose={() => setFilming(null)} />}
+      {templating === "save" && <SaveTemplate content={content} placed={placed} urls={urls} onClose={() => setTemplating(null)} />}
+      {templating === "use" && <UseTemplate content={content} filled={placed.length > 0} onClose={() => setTemplating(null)} />}
       {composing && (
         <MusicDialog
           contentId={content.id}
@@ -641,37 +701,40 @@ function Workshop({ content, data, page, onPage, onRecord, asked, onShown }: Pro
           setViewing(asset.id);
         }}
       />}
-      {library.open && page !== "sound" && <Splitter panel="library" />}
+      {page === "speech" && <SpeechPanel content={content} clips={clips} assets={assets} playback={playback} onRemove={removePassages} />}
+      {page === "speech" && <Splitter panel="speech" />}
+      {library.open && (page === "atelier" || page === "image") && <Splitter panel="library" />}
       {render && !renderHidden ? (
         <RenderStage job={render} aspect={content.aspect} urls={urls} onHide={() => setRenderHidden(true)} />
       ) : viewed ? (
         <FileViewer key={viewed.hash} asset={viewed} aspect={content.aspect} urls={urls} onClose={() => setViewing(null)} />
       ) : placed.length === 0 ? (
-        <NoScenes content={content} onAdd={() => void addScene(0)} />
+        <NoScenes content={content} onTemplate={() => setTemplating("use")} onAdd={() => void addScene(0)} />
       ) : (
         <Stage
-          content={content}
-          placed={shownPlaced}
+          content={elsewhere ? { ...content, aspect: seen } : content}
+          placed={elsewhere ? shownPlaced.map((p) => ({ ...p, scene: { ...p.scene, ...refitScene(p.scene, content.aspect, seen) } })) : shownPlaced}
           cues={cues}
           assets={assets}
           models={models}
           voice={voice}
           urls={urls}
           playback={playback}
-          layers={shownLayers}
+          layers={elsewhere ? shownLayers.map((l) => ({ ...l, ...refitLayer(l, content.aspect, seen) })) : shownLayers}
           mixer={mixer}
           probe={page === "image" && look ? show : undefined}
           probed={layer?.id}
           onPick={(id) => setSelection({ type: "layer", id })}
           tools={
             <>
+              <FormatView own={content.aspect} seen={seen} onSee={setSeen} />
               <IconButton label="Poser un repère ici (M)" icon={BookmarkSimple} onClick={addMarker} />
               {markers.length > 0 && <IconButton label="Repère précédent (Page haut)" icon={CaretLeft} onClick={() => jump(-1)} />}
               {markers.length > 0 && <IconButton label="Repère suivant (Page bas)" icon={CaretRight} onClick={() => jump(1)} />}
             </>
           }
-          handles={layer && page === "atelier" && (
-            <LayerHandles layer={shownLayers.find((l) => l.id === layer.id)!} playback={playback} onDraft={(change) => setDraft(change && { kind: "layer", id: layer.id, change })} onSave={(change) => commit({ kind: "layer", id: layer.id, change })} />
+          handles={layer && !elsewhere && page === "atelier" && (
+            <LayerHandles layer={shownLayers.find((l) => l.id === layer.id)!} playback={playback} onDraft={(change) => (change ? pose(layer, change, false) : setDraft(null))} onSave={(change) => pose(layer, change, true)} />
           )}
         />
       )}
@@ -695,11 +758,11 @@ function Workshop({ content, data, page, onPage, onRecord, asked, onShown }: Pro
       ) : (
         <OutputDetails content={content} onMaster={(masterVolume) => void patchContent(content.id, { masterVolume })} onLoudness={(loudness) => void patchContent(content.id, { loudness })} />
       ))}
-      {inspector.open && page === "atelier" && layer && (
+      {inspector.open && edits && layer && (
         <aside className="inspector" aria-label="Réglages">
           <LayerSettings
             key={layer.id}
-            layer={layer}
+            layer={shownLayers.find((l) => l.id === layer.id)!}
             asset={assets.find((a) => a.id === layer.assetId)}
             frame={frame}
             total={total}
@@ -707,6 +770,7 @@ function Workshop({ content, data, page, onPage, onRecord, asked, onShown }: Pro
             placed={placed}
             onDraft={(change) => setDraft(change && { kind: "layer", id: layer.id, change })}
             onSave={(change) => commit({ kind: "layer", id: layer.id, change })}
+            onPose={(change, done) => pose(layer, change, done)}
             onArrange={arrangeLayer}
             onLook={() => onPage("image")}
             onDelete={deleteSelection}
@@ -714,7 +778,7 @@ function Workshop({ content, data, page, onPage, onRecord, asked, onShown }: Pro
           />
         </aside>
       )}
-      {inspector.open && page === "atelier" && marker && (
+      {inspector.open && edits && marker && (
         <aside className="inspector" aria-label="Réglages">
           <MarkerSettings key={marker.id} marker={marker} on={nameOf(marker.on)} onSave={(change) => changeMarker(marker.id, change)} onDelete={deleteSelection} onClose={() => setSelection(null)} onPlay={() => {
             playback.pause();
@@ -723,12 +787,18 @@ function Workshop({ content, data, page, onPage, onRecord, asked, onShown }: Pro
           }} />
         </aside>
       )}
-      {inspector.open && page === "atelier" && !layer && !marker && <Inspector
+      {inspector.open && edits && !layer && !marker && <Inspector
         content={content}
         scene={scene && shownPlaced[scene.number - 1]}
         urls={urls}
         onDraftScene={(change) => setDraft(scene && change ? { kind: "scene", id: scene.scene.id, change } : null)}
         onSaveScene={(change) => scene && commit({ kind: "scene", id: scene.scene.id, change })}
+        onTemplate={(action) => {
+          playback.pause();
+          setTemplating(action);
+        }}
+        onAspect={changeAspect}
+        onFollow={follow}
         onLook={() => onPage("image")}
         cue={cue}
         lane={lane}
@@ -767,7 +837,10 @@ function Workshop({ content, data, page, onPage, onRecord, asked, onShown }: Pro
         reveal={asked}
         onAddLayer={(id, startMs, lane) => void obtain(id, (asset) => addLayer(asset, startMs, lane))}
         onAddCard={(kind) => void addCard(kind)}
-        onChangeLayer={(id, change) => void patchLayer(id, change)}
+        onChangeLayer={(id, change) => {
+          const former = layers.find((l) => l.id === id);
+          void patchLayer(id, former ? trimmedLayer(former, change) : change);
+        }}
         lanes={content.lanes}
         onAddLane={addLane}
         onMute={(target) => void setLane(target, { muted: !target.muted })}
@@ -807,7 +880,8 @@ function underVoice(asset: Asset, startMs: number, total: number): Patch<"cue"> 
   return { volume: 0.35, duck: 0.6, fadeInMs: 0, fadeOutMs: 1500, durationMs, repeat: durationMs > asset.durationMs };
 }
 
-function NoScenes({ content, onAdd }: { content: Content; onAdd: () => void }) {
+function NoScenes({ content, onAdd, onTemplate }: { content: Content; onAdd: () => void; onTemplate: () => void }) {
+  const templates = useRecords("template").data ?? [];
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const split = async () => {
@@ -832,6 +906,7 @@ function NoScenes({ content, onAdd }: { content: Content; onAdd: () => void }) {
       >
         <div className="buttons">
           {content.script && <Button variant="primary" icon={Scissors} disabled={busy} onClick={() => void split()}>Découper le script</Button>}
+          {templates.length > 0 && <Button icon={Stamp} onClick={onTemplate}>Partir d’un modèle</Button>}
           <Button icon={Plus} onClick={onAdd}>Ajouter un plan vide</Button>
         </div>
       </Empty>

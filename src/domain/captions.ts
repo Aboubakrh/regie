@@ -13,8 +13,9 @@ export function placeCaptions(placed: Placed[], cues: Cue[], assets: Asset[], la
   const all = heard
     .flatMap(({ asset, start, from, length, speed }) =>
       (asset?.captions ?? [])
-        .filter((c) => c.endMs > from && c.startMs < from + length && c.text.trim())
-        .map((c) => ({ startMs: Math.round((Math.max(c.startMs, from) - from) / speed) + start, endMs: Math.round((Math.min(c.endMs, from + length) - from) / speed) + start, text: c.text })),
+        .filter((c) => c.endMs > from && c.startMs < from + length)
+        .map((c) => ({ startMs: Math.round((Math.max(c.startMs, from) - from) / speed) + start, endMs: Math.round((Math.min(c.endMs, from + length) - from) / speed) + start, text: between(c, from, from + length, asset!.words) }))
+        .filter((c) => c.text.trim()),
     )
     .sort((a, b) => a.startMs - b.startMs);
   let end = 0;
@@ -23,6 +24,16 @@ export function placeCaptions(placed: Placed[], cues: Cue[], assets: Asset[], la
     end = Math.max(end, c.endMs);
     return line.startMs < line.endMs ? [line] : [];
   });
+}
+
+/** Ce qui est dit d'une ligne entre deux instants : une coupe emporte les mots avec elle. Même règle que `Caption::between`. */
+function between(line: Caption, from: number, to: number, heard: Caption[]): string {
+  if (from <= line.startMs && line.endMs <= to) return line.text;
+  const middle = (w: Caption) => Math.floor((w.startMs + w.endMs) / 2);
+  const words = wordsOf(line);
+  const exact = heard.map(middle).filter((m) => m >= line.startMs && m < line.endMs);
+  const at = exact.length === words.length ? exact : words.map(middle);
+  return words.filter((_, i) => at[i] >= from && at[i] < to).map((w) => w.text).join(" ");
 }
 
 /** Moment de chaque mot, estimé d'après sa longueur. */

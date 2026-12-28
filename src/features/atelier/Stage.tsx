@@ -2,12 +2,12 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type C
 import { DownloadSimple, FolderOpen, Pause, Play, SkipBack, X } from "@phosphor-icons/react";
 import { useStrip, useTreated, type MediaUrls } from "../../data/hooks";
 import { aspectRatio, sceneStateLabel } from "../../domain/labels";
-import { clock, isPicture, type Placed } from "../../domain/timeline";
+import { clock, isPicture, type Placed, isFilled } from "../../domain/timeline";
 import { gainAt, positionIn } from "../../domain/mix";
 import { placeCaptions, wordsOf } from "../../domain/captions";
 import { dress } from "../../domain/transitions";
 import { RAW } from "../../domain/voice";
-import { motionOf } from "../../domain/picture";
+import { motionOf, poseAt } from "../../domain/picture";
 import type { Aspect, Asset, CaptionEffect, Content, Cue, Job, Layer, Span } from "../../domain/types";
 import { Button, IconButton, Progress } from "../../ui/controls";
 import { gateway } from "../../data/gateway";
@@ -275,6 +275,7 @@ function Plan({ placed, role, playing, urls, playback, mixer, probe }: PlanProps
       </div>
     );
   }
+  if (isFilled(placed)) return <div className="plan-area" style={{ inset: 0, background: scene.backdrop }} />;
   return (
     <div className="viewer-card">
       <small>
@@ -311,10 +312,12 @@ function LayerView({ layer, asset, urls, playing, playback, mixer, probe, onPick
   useLayoutEffect(() => {
     const apply = () => {
       if (!ref.current) return;
-      const { opacity, dx, dy, scale, turn } = motionOf(layer, Math.min(playback.time, layer.startMs + layer.durationMs - 1));
-      ref.current.style.opacity = String((opacity * layer.opacity) / 100);
+      const time = Math.min(playback.time, layer.startMs + layer.durationMs - 1);
+      const { opacity, dx, dy, scale, turn } = motionOf(layer, time);
+      const pose = poseAt(layer, time);
+      ref.current.style.opacity = String((opacity * pose.opacity) / 100);
       // En parts de sa propre taille : le cadre n'a pas besoin d'être mesuré.
-      ref.current.style.transform = `translate(${(dx / layer.w) * 100}%, ${(dy / layer.h) * 100}%) rotate(${layer.rotation + turn}deg) scale(${scale})`;
+      ref.current.style.transform = `translate(${((pose.x - layer.x + dx) / layer.w) * 100}%, ${((pose.y - layer.y + dy) / layer.h) * 100}%) rotate(${pose.rotation + turn}deg) scale(${(scale * pose.w) / layer.w})`;
     };
     apply();
     return playback.subscribe(apply);

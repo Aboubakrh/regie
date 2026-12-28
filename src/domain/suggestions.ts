@@ -1,6 +1,6 @@
 /** Propose un bruitage là où quelque chose bouge à l'écran. */
 import { coverTitle, type Placed } from "./timeline";
-import type { Cue, Layer, SoundEffect, Transition } from "./types";
+import type { CodeAction, Cue, Layer, SoundEffect, Transition } from "./types";
 
 export interface Suggestion {
   id: string;
@@ -44,6 +44,14 @@ function arrival({ card, entrance, motionMs }: Layer): Idea | null {
   return null;
 }
 
+/** Ce qui arrive dans un éditeur de code. */
+const STEPS: Record<CodeAction, Idea> = {
+  write: { name: "Code tapé", options: ["frappe", "frappe-rapide", "machine"], volume: 0.7 },
+  mark: { name: "Ligne surlignée", options: ["clic-doux", "tac", "marqueur"], volume: 0.5 },
+  cut: { name: "Ligne retirée", options: ["tissu", "glisse-rapide", "tac"], volume: 0.5 },
+  result: { name: "Résultat", options: ["pop", "succes", "coche"], volume: 0.7 },
+};
+
 /** Deux bruits si proches n'en font qu'un, confus. */
 const CLOSE = 200;
 
@@ -55,6 +63,13 @@ export function suggestSounds(placed: Placed[], layers: Layer[], cues: Cue[], cr
     if (length > 0 && idea) found.push({ id: p.scene.id, reason: `${idea.name} vers le plan ${p.number}`, atMs: p.start + length / 2, options: idea.options, volume: idea.volume, lengthMs: null });
   });
   for (const layer of layers) {
+    for (const step of layer.card?.code?.steps ?? []) {
+      const at = layer.startMs + step.atMs;
+      const idea = STEPS[step.action];
+      if (step.atMs < 0 || step.atMs >= layer.durationMs) continue;
+      found.push({ id: `${layer.id}:${step.action}${step.atMs}`, reason: `${idea.name} : ${coverTitle(layer)}`, atMs: at, options: idea.options, volume: idea.volume, lengthMs: step.action === "write" ? Math.min(step.lengthMs, layer.durationMs - step.atMs) : null });
+    }
+    if (layer.card?.code) continue;
     const idea = arrival(layer);
     if (idea) found.push({ id: layer.id, reason: `${idea.name} : ${coverTitle(layer)}`, atMs: layer.startMs, options: idea.options, volume: idea.volume, lengthMs: idea.lengthMs ?? null });
   }

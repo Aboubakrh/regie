@@ -1,5 +1,5 @@
 import { AlignLeft, PaintBrush, Trash, X } from "@phosphor-icons/react";
-import { arrange, arrangementLabel, type Arrangement, type Size } from "../../domain/picture";
+import { arrange, arrangementLabel, poseAt, type Arrangement, type Pose, type Size } from "../../domain/picture";
 import { entranceLabel, idleLabel, keyLabel, modeLabel, shapeLabel } from "../../domain/labels";
 import { coverTitle } from "../../domain/timeline";
 import type { Asset, Entrance, Layer, Patch, Shape } from "../../domain/types";
@@ -7,7 +7,8 @@ import type { Placed } from "../../domain/timeline";
 import { Button, IconButton, RangeField, SecondsField, Select, Tabs, VolumeField } from "../../ui/controls";
 import { CardSettings } from "./CardSettings";
 import { pace } from "./figures";
-import type { Playback } from "./playback";
+import { MovesSettings } from "./MovesSettings";
+import { usePlaybackValue, type Playback } from "./playback";
 
 interface Props {
   layer: Layer;
@@ -18,6 +19,8 @@ interface Props {
   placed: Placed[];
   onDraft: (change: Patch<"layer"> | null) => void;
   onSave: (change: Patch<"layer">) => void;
+  /** Place, taille, angle ou opacité, au curseur de lecture si l’élément est animé. */
+  onPose: (change: Partial<Pose>, done: boolean) => void;
   /** Place le calque et les plans qu'il recouvre. */
   onArrange: (kind: Arrangement) => void;
   onLook: () => void;
@@ -30,8 +33,10 @@ const percent = (v: number) => `${Math.round(v * 100)} %`;
 const only = (labels: Record<Entrance, string>, kept: (key: Entrance) => boolean) =>
   Object.fromEntries(Object.entries(labels).filter(([key]) => kept(key as Entrance))) as Record<Entrance, string>;
 
-export function LayerSettings({ layer, asset, frame, total, playback, placed, onDraft, onSave: set, onArrange, onLook, onDelete, onClose }: Props) {
+export function LayerSettings({ layer, asset, frame, total, playback, placed, onDraft, onSave: set, onPose, onArrange, onLook, onDelete, onClose }: Props) {
   const { card } = layer;
+  const time = usePlaybackValue(playback, (p) => (layer.moves.length > 0 ? Math.round(p.time / 40) * 40 : 0));
+  const pose = poseAt(layer, time);
   const name = coverTitle(layer);
   const film = asset?.category === "video";
   const longest = film && !layer.repeat ? Math.max(300, asset.durationMs - layer.inMs) : undefined;
@@ -39,8 +44,8 @@ export function LayerSettings({ layer, asset, frame, total, playback, placed, on
   const shared = (p: Placed) => Math.min(p.end, layer.startMs + layer.durationMs) - Math.max(p.start, layer.startMs);
   const under = placed.reduce<Placed | undefined>((best, p) => (shared(p) > (best ? shared(best) : 0) ? p : best), undefined);
   /** Garde les proportions du calque. */
-  const sized = (w: number): Patch<"layer"> => ({ w, h: (layer.h * w) / layer.w });
-  const arrivals = only(entranceLabel, (key) => (key !== "write" || card !== null) && (key !== "words" || card?.figure === "text"));
+  const sized = (w: number) => ({ w, h: (layer.h * w) / layer.w });
+  const arrivals = only(entranceLabel, (key) => (key !== "write" || (card !== null && card.figure !== "code")) && (key !== "words" || card?.figure === "text"));
   const departures = only(entranceLabel, (key) => key !== "write" && key !== "words");
   /** Un texte qui s'écrit prend le temps d'être lu. */
   const enter = (entrance: Entrance) => {
@@ -53,7 +58,7 @@ export function LayerSettings({ layer, asset, frame, total, playback, placed, on
         <h2 className="ellipsis" title={name}>{name}</h2>
         <IconButton label="Fermer" icon={X} onClick={onClose} />
       </header>
-      {card ? <CardSettings layer={layer} card={card} frame={frame} onDraft={onDraft} onSave={set} /> : (
+      {card ? <CardSettings layer={layer} card={card} frame={frame} playback={playback} onDraft={onDraft} onSave={set} /> : (
         <div className="field">
           <span className="legend">Disposition</span>
           <div className="arrangements">
@@ -73,9 +78,10 @@ export function LayerSettings({ layer, asset, frame, total, playback, placed, on
           <p className="muted">Tu peux aussi tirer le calque sur l’image, et son coin pour l’agrandir.</p>
         </div>
       )}
-      {(!card || card.figure === "icon") && <RangeField label="Taille" value={layer.w} min={0.05} max={2} step={0.01} format={percent} onDraft={(w) => onDraft(sized(w))} onSave={(w) => set(sized(w))} />}
-      <RangeField label="Opacité" value={layer.opacity} min={0} max={100} step={1} format={(v) => `${v} %`} onDraft={(opacity) => onDraft({ opacity })} onSave={(opacity) => set({ opacity })} />
-      <RangeField label="Rotation" value={layer.rotation} min={-180} max={180} step={1} format={(v) => `${v}°`} onDraft={(rotation) => onDraft({ rotation })} onSave={(rotation) => set({ rotation })} />
+      {(!card || card.figure === "icon" || layer.moves.length > 0) && <RangeField label="Taille" value={pose.w} min={0.05} max={2} step={0.01} format={percent} onDraft={(w) => onPose(sized(w), false)} onSave={(w) => onPose(sized(w), true)} />}
+      <RangeField label="Opacité" value={Math.round(pose.opacity)} min={0} max={100} step={1} format={(v) => `${v} %`} onDraft={(opacity) => onPose({ opacity }, false)} onSave={(opacity) => onPose({ opacity }, true)} />
+      <RangeField label="Rotation" value={Math.round(pose.rotation)} min={-180} max={180} step={1} format={(v) => `${v}°`} onDraft={(rotation) => onPose({ rotation }, false)} onSave={(rotation) => onPose({ rotation }, true)} />
+      <MovesSettings layer={layer} playback={playback} onSave={set} />
       <Select label="Mélange avec l’image" value={layer.mode} options={modeLabel} onChange={(mode) => set({ mode })} />
       {!card && <Tabs<Shape> label="Forme" value={layer.shape} options={shapeLabel} onChange={(shape) => set({ shape })} />}
       {!card && <Select label="Fond à enlever" value={layer.key} options={keyLabel} onChange={(key) => set({ key })} />}

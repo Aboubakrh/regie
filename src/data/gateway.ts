@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { getVersion } from "@tauri-apps/api/app";
-import type { Aspect, Asset, CaptureState, Device, Dictation, EntityMap, Export, FilmingState, FoundPage, Grade, Job, Kind, Library, Loudness, Medium, Patch, Recipe, ScreenChoice, Settings, SoundEffect, Span, SpeechStatus, SyncStatus, Transfer, Treatment, VoiceLevel } from "../domain/types";
+import type { Applied, Aspect, Asset, CaptureState, Device, Dictation, EntityMap, Export, FilmingState, FoundPage, Framing, Grade, Job, Kind, Library, Loudness, Medium, Patch, Recipe, ScreenChoice, Settings, SoundEffect, Span, SpeechStatus, SyncStatus, Template, Transfer, Treatment, VoiceLevel } from "../domain/types";
 
 export const gateway = {
   list: <K extends Kind>(kind: K) => invoke<EntityMap[K][]>("list_records", { kind }),
@@ -80,6 +80,13 @@ export const gateway = {
   /** Ajoute ce qui est dit à la fin du script. */
   dictate: (contentId: string, assetId: string, language: string | null) => invoke<Dictation>("dictate", { contentId, assetId, language }),
   /** Renvoie le nombre de sous-titres. */
+  /** Écoute chaque mot, hésitations comprises. */
+  readWords: (contentId: string, assetId: string, language: string | null) => invoke<number>("read_words", { contentId, assetId, language }),
+  /** `kept` : plans repris avec leur image. */
+  saveTemplate: (contentId: string, title: string, kept: string[]) => invoke<Template>("save_template", { contentId, title, kept }),
+  applyTemplate: (contentId: string, templateId: string, withScript: boolean) => invoke<Applied>("apply_template", { contentId, templateId, withScript }),
+  /** Points de cadrage proposés : là où l’écran change, ou sur le visage. Rien n’est enregistré. */
+  follow: (sceneId: string, subject: "action" | "face") => invoke<Framing[]>("follow", { sceneId, subject }),
   caption: (contentId: string, assetId: string, language: string | null) => invoke<number>("caption", { contentId, assetId, language }),
   cancelTranscription: () => invoke<void>("cancel_transcription"),
   onSpeechChanged: (run: () => void) => listen("speech-changed", run),

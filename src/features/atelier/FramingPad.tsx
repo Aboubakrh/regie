@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
-import { ArrowsIn, Crosshair, Trash } from "@phosphor-icons/react";
-import type { MediaUrls } from "../../data/hooks";
+import { ArrowsIn, Crosshair, CursorClick, Trash, UserFocus } from "@phosphor-icons/react";
+import { useJobs, type MediaUrls } from "../../data/hooks";
 import { CENTERED, windowAt, windowOf, type Size } from "../../domain/picture";
 import { clock, type Placed } from "../../domain/timeline";
 import type { Framing, Patch } from "../../domain/types";
-import { Button, IconButton, RangeField } from "../../ui/controls";
+import { Button, IconButton, Progress, RangeField } from "../../ui/controls";
 import { useBoxSize } from "./Picture";
 import { usePlaybackValue, type Playback } from "./playback";
 
@@ -19,10 +19,16 @@ interface Props {
   playback: Playback;
   onDraft: (change: Patch<"scene"> | null) => void;
   onSave: (change: Patch<"scene">) => void;
+  /** Cherche où regarder, dans ce plan ou dans tous. */
+  onFollow: (subject: Subject, everywhere: boolean) => Promise<void>;
+  /** D'autres plans sont aussi des vidéos. */
+  several: boolean;
 }
 
+export type Subject = "action" | "face";
+
 /** Montre le fichier entier et le cadre à déplacer dessus. Plusieurs points font bouger le cadre pendant le plan. */
-export function FramingPad({ placed, target, urls, playback, onDraft, onSave }: Props) {
+export function FramingPad({ placed, target, urls, playback, onDraft, onSave, onFollow, several }: Props) {
   const { scene, start } = placed;
   const asset = placed.asset!;
   const box = useRef<HTMLDivElement>(null);
@@ -30,6 +36,8 @@ export function FramingPad({ placed, target, urls, playback, onDraft, onSave }: 
   const film = useRef<HTMLVideoElement>(null);
   const at = usePlaybackValue(playback, (p) => Math.min(scene.durationMs, Math.max(0, Math.round((p.time - start) / 40) * 40)));
   const playing = usePlaybackValue(playback, (p) => p.playing);
+  const [everywhere, setEverywhere] = useState(false);
+  const looking = useJobs().find((j) => j.kind === "watch");
   const [moving, setMoving] = useState<{ x: number; y: number } | null>(null);
   const points = [...scene.framing].sort((a, b) => a.atMs - b.atMs);
   const follows = points.length > 1;
@@ -116,7 +124,21 @@ export function FramingPad({ placed, target, urls, playback, onDraft, onSave }: 
         <Button icon={ArrowsIn} title="Avance doucement vers l’image pendant tout le plan" onClick={() => onSave({ framing: [{ ...now, atMs: 0 }, { ...now, zoom: Math.min(12, now.zoom * 1.25), atMs: scene.durationMs }] })}>Zoom lent</Button>
         {points.length > 0 && <Button onClick={() => onSave({ framing: [] })}>Recentrer</Button>}
       </div>
-      {!follows && <p className="muted">Pour suivre l’action : place le curseur de lecture plus loin, ajoute un point, puis déplace le cadre.</p>}
+      {asset.category === "video" && (
+        <div className="follow">
+          <span className="legend">Cadrage automatique</span>
+          {looking ? (
+            <Progress value={looking.progress} label="Régie regarde la vidéo" />
+          ) : (
+            <div className="buttons">
+              <Button icon={CursorClick} title="Pour un écran filmé : l’image s’approche là où quelque chose se passe, puis revient" onClick={() => void onFollow("action", everywhere)}>Suivre l’action</Button>
+              <Button icon={UserFocus} title="Face caméra : ton visage reste dans l’image, dans tous les formats" onClick={() => void onFollow("face", everywhere)}>Suivre le visage</Button>
+            </div>
+          )}
+          {several && !looking && <label className="check"><input type="checkbox" checked={everywhere} onChange={(e) => setEverywhere(e.target.checked)} /> Sur tous les plans filmés</label>}
+        </div>
+      )}
+      {!follows && <p className="muted">Ou à la main : place le curseur de lecture plus loin, ajoute un point, puis déplace le cadre.</p>}
       {follows && index === -1 && <p className="muted">Déplace le cadre ici pour créer un point.</p>}
     </div>
   );

@@ -7,7 +7,7 @@ use super::{
     entity::{Aspect, CaptionEffect, CaptionPlace, CaptionStyle, Fit},
     export::Export,
     grade::Table,
-    picture::{Area, Doses, Entrance, Framing, Idle, Key, Mode, Shape},
+    picture::{Area, Doses, Entrance, Framing, Idle, Key, Mode, Move, Shape},
     transcript::Caption,
     transition::{Blend, Transition},
 };
@@ -18,6 +18,8 @@ pub enum Source {
     Image(PathBuf),
     /// GIF, qui recommence tant que dure le plan.
     Loop(PathBuf),
+    /// Fond uni, « #RRGGBB ».
+    Plain(String),
     /// Plan pas encore produit : un fond uni tient sa place.
     Missing,
 }
@@ -90,16 +92,16 @@ pub struct Overlay {
     pub in_ms: u64,
     pub duration_ms: u64,
     pub repeat: bool,
-    /// Centre et taille, en fractions de l'écran.
-    pub place: Area,
-    pub rotation: f64,
-    pub opacity: f64,
+    /// Plus grande largeur et hauteur atteintes, en fractions de l'écran.
+    pub span: (f64, f64),
     pub mode: Mode,
     pub shape: Shape,
     pub key: Key,
     pub entrance: Entrance,
     pub exit: Entrance,
     pub idle: Idle,
+    /// Points du mouvement, dans l'ordre. Jamais vide : un seul point ne bouge pas.
+    pub moves: Vec<Move>,
     pub motion_ms: u64,
     pub finish: Finish,
 }
@@ -109,6 +111,7 @@ impl Overlay {
     pub fn arrival(&self) -> Entrance {
         match (self.entrance, &self.card) {
             (Entrance::Write | Entrance::Words, None) => Entrance::Fade,
+            (Entrance::Write | Entrance::Words, Some(card)) if card.figure == Figure::Code => Entrance::Fade,
             (Entrance::Words, Some(card)) if card.figure != Figure::Text => Entrance::Write,
             (entrance, _) => entrance,
         }

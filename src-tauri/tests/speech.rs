@@ -154,6 +154,41 @@ fn les_sous_titres_suivent_la_voix_jusque_dans_la_video() {
     assert_eq!(std::fs::read_dir(folder).unwrap().count(), 1, "le dossier de travail est effacé");
 }
 
+#[test]
+fn chaque_mot_garde_son_moment_et_les_sous_titres_suivent_la_coupe() {
+    let pc = pc("Linux");
+    let content = save(&pc, Kind::Content, None, json!({"title": "Docker", "script": "Bonjour les amis."}));
+    let voice = make(pc.dir.path(), "voix.wav", &["-f", "lavfi", "-i", "sine=frequency=200:duration=6"]);
+    let voice = pc.studio.import(Some(&content), &voice, "voix.wav").unwrap();
+    let voice_id = voice["id"].as_str().unwrap();
+    let speech = speech(&pc, Parrot("Bonjour euh les amis."), &pc.dir.path().join("voix.wav"));
+    assert_eq!(speech.read(&content, voice_id, None).unwrap(), 4);
+    speech.caption(&content, voice_id, None).unwrap();
+    let asset = pc.workspace.list(Kind::Asset).unwrap().into_iter().find(|a| a["id"] == voice["id"]).unwrap();
+    assert_eq!(asset["words"][1]["text"].as_str().unwrap().trim(), "euh");
+    // La voix importée s'est posée toute seule.
+    for cue in pc.workspace.list(Kind::Cue).unwrap() {
+        pc.workspace.remove(Kind::Cue, cue["id"].as_str().unwrap()).unwrap();
+    }
+    // L'hésitation est retirée : deux morceaux de voix, deux morceaux de phrase.
+    save(
+        &pc,
+        Kind::Scene,
+        None,
+        json!({"title": "Plan", "contentId": content, "backdrop": "#1B1C1E", "durationMs": 2_000}),
+    );
+    for (start, from, length) in [(0, 0, 480), (480, 1_000, 1_000)] {
+        let piece = json!({
+            "title": "voix", "contentId": content, "assetId": voice_id, "track": "voice",
+            "startMs": start, "inMs": from, "durationMs": length,
+        });
+        save(&pc, Kind::Cue, None, piece);
+    }
+    let montage = pc.studio.montage(&content, Export::new(&Default::default(), true)).unwrap();
+    let lines: Vec<_> = montage.captions.iter().map(|c| c.text.as_str()).collect();
+    assert_eq!(lines, ["Bonjour", "les amis."]);
+}
+
 /// Avec le vrai modèle : `REGIE_MODELE` et `REGIE_VOIX` donnent les fichiers.
 #[test]
 #[ignore = "demande le modèle de 574 Mo"]

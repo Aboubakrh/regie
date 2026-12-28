@@ -1,4 +1,5 @@
 import { useRef, useState, type PointerEvent } from "react";
+import { poseAt } from "../../domain/picture";
 import type { Layer, Patch } from "../../domain/types";
 import { useBoxSize } from "./Picture";
 import { usePlaybackValue, type Playback } from "./playback";
@@ -17,17 +18,19 @@ const snap = (v: number) => (Math.abs(v - 0.5) < MAGNET ? 0.5 : v);
 const limit = (v: number) => Math.min(2, Math.max(0.02, v));
 
 /** Cadre du calque choisi : on le tire pour le déplacer, par son coin pour l'agrandir. */
-export function LayerHandles({ layer, playback, onDraft, onSave }: Props) {
+export function LayerHandles({ layer: base, playback, onDraft, onSave }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const size = useBoxSize(ref);
   const [origin, setOrigin] = useState<{ x: number; y: number; layer: Layer; corner: boolean } | null>(null);
+  const time = usePlaybackValue(playback, (p) => (p.playing ? 0 : p.time));
+  const layer = { ...base, ...poseAt(base, time) };
   const visible = usePlaybackValue(playback, (p) => !p.playing && p.time >= layer.startMs && p.time < layer.startMs + layer.durationMs);
   const changed = (e: PointerEvent): Patch<"layer"> => {
     const { layer: from, corner, x, y } = origin!;
     const [dx, dy] = [(e.clientX - x) / size.w, (e.clientY - y) / size.h];
     if (!corner) return { x: snap(from.x + dx), y: snap(from.y + dy) };
     // Le centre reste en place : les deux côtés bougent ensemble.
-    if (from.card && !["text", "icon"].includes(from.card.figure)) return { w: limit(from.w + 2 * dx), h: limit(from.h + 2 * dy) };
+    if (from.moves.length === 0 && from.card && !["text", "icon", "code"].includes(from.card.figure)) return { w: limit(from.w + 2 * dx), h: limit(from.h + 2 * dy) };
     const grow = Math.max((from.w / 2 + dx) / (from.w / 2), (from.h / 2 + dy) / (from.h / 2));
     const w = Math.min(4, Math.max(0.05, from.w * grow));
     const card = from.card && { ...from.card, size: (from.card.size * w) / from.w };
@@ -58,7 +61,7 @@ export function LayerHandles({ layer, playback, onDraft, onSave }: Props) {
   return (
     <div ref={ref} className="handles">
       {visible && (
-        <div className="handles-box" style={{ left: percent(layer.x - layer.w / 2), top: percent(layer.y - layer.h / 2), width: percent(layer.w), height: percent(layer.h), transform: `rotate(${layer.rotation}deg)` }} onDoubleClick={() => document.querySelector<HTMLTextAreaElement>(".card-text textarea")?.focus()} {...handlers(false)}>
+        <div className="handles-box" style={{ left: percent(layer.x - layer.w / 2), top: percent(layer.y - layer.h / 2), width: percent(layer.w), height: percent(layer.h), transform: `rotate(${layer.rotation}deg)` }} onDoubleClick={() => document.querySelector<HTMLTextAreaElement>(".card-text textarea, .code-text textarea")?.focus()} {...handlers(false)}>
           <span {...handlers(true)} />
         </div>
       )}

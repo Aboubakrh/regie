@@ -1,10 +1,15 @@
 //! Atelier vidéo : fichiers, plans, sons et assemblage.
 mod export;
+mod follow;
 mod looks;
 mod picture;
 mod shelf;
 mod sound;
+mod templates;
 mod words;
+
+pub use follow::Subject;
+pub use templates::Applied;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -257,7 +262,7 @@ impl Studio {
                 "title": name, "contentId": content_id, "category": category, "origin": origin,
                 "hash": stored.hash, "size": stored.size, "durationMs": info.duration_ms,
                 "width": info.width, "height": info.height, "hasAudio": info.has_audio,
-                "version": version, "updatedAt": Utc::now(), "captions": [], "blend": blend,
+                "version": version, "updatedAt": Utc::now(), "captions": [], "words": [], "blend": blend,
             })),
         )?;
         let id = saved["id"].as_str().unwrap_or_default();

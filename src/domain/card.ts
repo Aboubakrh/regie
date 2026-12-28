@@ -1,8 +1,10 @@
 /** Textes et dessins posés sur la vidéo. Écrit le même SVG que `domain/card.rs` : l'atelier montre ce qui sera exporté. */
 import type { Card, CardFont, Entrance, Figure } from "./types";
+import { codeSvg } from "./code";
 import type { Size } from "./picture";
+import { color, escape, limit, linesOf, n } from "./svg";
 
-export const PLAIN_CARD: Card = { figure: "text", text: "", font: "sans", size: 0.08, color: "#FFFFFF", backing: "none", back: "#1E1C1B", align: "center", path: "", thickness: 0.012 };
+export const PLAIN_CARD: Card = { figure: "text", text: "", font: "sans", size: 0.08, color: "#FFFFFF", backing: "none", back: "#1E1C1B", align: "center", path: "", thickness: 0.012, code: null };
 
 /** Noms déclarés dans `styles.css`, sur les fichiers utilisés par l'export. */
 export const fontFamily: Record<CardFont, string> = { sans: "Regie Sans", serif: "Regie Serif", hand: "Regie Hand", code: "Regie Code" };
@@ -12,17 +14,11 @@ const MARGIN = 0.4;
 const BASELINE = 0.34;
 
 type Point = [number, number];
-const limit = (v: number, low: number, high: number) => Math.min(high, Math.max(low, v));
-const n = (v: number) => v.toFixed(2);
-const color = (hex: string, other: string) => (/^#[0-9a-f]{6}$/i.test(hex) ? hex : other);
-// eslint-disable-next-line no-control-regex
-const escape = (text: string) => text.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-export const linesOf = (text: string) => (text === "" ? [] : text.replace(/\r?\n$/, "").split("\n"));
 const piecesOf = (line: string, byWord: boolean) => (byWord ? (line.match(/[^ ]* |[^ ]+$/g) ?? []) : Array.from(line));
 export const wordCount = (text: string) => linesOf(text).reduce((sum, line) => sum + piecesOf(line, true).length, 0);
 
-/** `unit` : petit côté de la vidéo. `shown` va de 0, rien, à 1, tout. */
-export function cardSvg(card: Card, size: Size, unit: number, entrance: Entrance, shown: number): string {
+/** `unit` : petit côté de la vidéo. `shown` va de 0, rien, à 1, tout. `at` : millisecondes depuis le début du calque. */
+export function cardSvg(card: Card, size: Size, unit: number, entrance: Entrance, shown: number, at = 0): string {
   const { w, h } = size;
   const part = limit(shown, 0, 1);
   const small = Math.min(w, h);
@@ -33,6 +29,7 @@ export function cardSvg(card: Card, size: Size, unit: number, entrance: Entrance
     body += `<rect width="${n(w)}" height="${n(h)}" rx="${n(radius)}" fill="${color(card.back, "#1E1C1B")}"/>`;
   }
   if (card.figure === "text") body += textOf(card, size, letters, entrance === "words", part);
+  else if (card.figure === "code") body += card.code ? codeSvg(card.code, card.text, size, letters, fontFamily.code, at) : "";
   else if (card.figure === "icon") body += iconOf(card, size, part);
   else if (card.figure === "block") body += `<rect width="${n(w * part)}" height="${n(h)}" fill="${color(card.color, "#FFFFFF")}"/>`;
   else body += strokesOf(card, size, unit, part);

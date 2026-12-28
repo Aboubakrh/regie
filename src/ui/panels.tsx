@@ -6,6 +6,7 @@ import { setPreferences, usePreferences } from "./preferences";
 const PANELS = {
   menu: { label: "Menu", size: 208, min: 170, max: 340, side: "left" },
   library: { label: "Fichiers", size: 256, min: 200, max: 520, side: "left" },
+  speech: { label: "Paroles", size: 460, min: 300, max: 760, side: "left" },
   inspector: { label: "Réglages", size: 280, min: 220, max: 520, side: "right" },
   details: { label: "Fiche", size: 272, min: 220, max: 460, side: "right" },
   timeline: { label: "Ligne de temps", size: 340, min: 256, max: 680, side: "bottom" },

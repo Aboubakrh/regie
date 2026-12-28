@@ -1,5 +1,5 @@
 /** Mêmes formules que `domain/picture.rs` : l'atelier montre ce qui sera exporté. */
-import type { Area, Effect, EffectKind, Entrance, Fit, Framing, Grade, Layer } from "./types";
+import type { Area, Effect, EffectKind, Entrance, Fit, Framing, Grade, Layer, Move, Patch } from "./types";
 
 export const PLAIN: Grade = { exposure: 0, contrast: 0, highlights: 0, shadows: 0, saturation: 0, vibrance: 0, temperature: 0, tint: 0, fade: 0, filter: "none", strength: 100, lut: null };
 export const isPlain = (grade: Grade) => (Object.keys(PLAIN) as (keyof Grade)[]).every((key) => key === "strength" || grade[key] === PLAIN[key]);
@@ -49,10 +49,10 @@ export function windowAt(framing: Framing[], fit: Fit, source: Size, target: Siz
 }
 
 /** Quand le début d'un plan est coupé, ses points de cadrage gardent leur image. */
-export const shiftFraming = (framing: Framing[], by: number): Framing[] => {
+export const shiftFraming = <T extends { atMs: number }>(framing: T[], by: number): T[] => {
   if (framing.length < 2 || by === 0) return framing;
-  const moved = framing.map((p) => ({ ...p, atMs: Math.round(p.atMs - by) }));
-  const passed = ordered(moved).filter((p) => p.atMs <= 0).at(-1);
+  const moved = framing.map((p) => ({ ...p, atMs: Math.round(p.atMs - by) })).sort((a, b) => a.atMs - b.atMs);
+  const passed = moved.filter((p) => p.atMs <= 0).at(-1);
   const kept = moved.filter((p) => p.atMs > 0);
   return passed ? [{ ...passed, atMs: 0 }, ...kept] : kept;
 };
@@ -85,7 +85,7 @@ export function dosesOf(effects: Effect[]): Doses {
 /** Arrivée possible pour ce calque : une photo ne s'écrit pas. */
 export function arrivalOf({ entrance, card }: Layer): Entrance {
   if (entrance !== "write" && entrance !== "words") return entrance;
-  if (!card) return "fade";
+  if (!card || card.figure === "code") return "fade";
   return entrance === "words" && card.figure !== "text" ? "write" : entrance;
 }
 
@@ -101,20 +101,58 @@ export interface Motion {
   shown: number;
 }
 
+/** Deux points plus proches que cela n'en font qu'un. */
+export const NEAR = 120;
+
+export type Pose = Pick<Layer, "x" | "y" | "w" | "h" | "rotation" | "opacity">;
+const posed = ({ w, h }: Layer, { x, y, size, rotation, opacity }: Omit<Move, "atMs">): Pose => ({ x, y, w: w * size, h: h * size, rotation, opacity });
+
+/** Place, taille, angle et opacité d'un calque à cet instant de la vidéo. */
+export function poseAt(layer: Layer, time: number): Pose {
+  if (layer.moves.length === 0) return layer;
+  const points = [...layer.moves].sort((a, b) => a.atMs - b.atMs);
+  const after = points.findIndex((p) => p.atMs > time - layer.startMs);
+  if (after === 0) return posed(layer, points[0]);
+  if (after === -1) return posed(layer, points.at(-1)!);
+  const [a, b] = [points[after - 1], points[after]];
+  const t = (time - layer.startMs - a.atMs) / (b.atMs - a.atMs);
+  const e = t * t * (3 - 2 * t);
+  const mix = (key: keyof Move) => a[key] + (b[key] - a[key]) * e;
+  return posed(layer, { x: mix("x"), y: mix("y"), size: mix("size"), rotation: mix("rotation"), opacity: mix("opacity") });
+}
+
+/** Change le point le plus proche de cet instant, ou en crée un. */
+export function withPoint(layer: Layer, atMs: number, change: Partial<Pose>): Move[] {
+  const near = layer.moves.filter((p) => Math.abs(p.atMs - atMs) <= NEAR).sort((a, b) => Math.abs(a.atMs - atMs) - Math.abs(b.atMs - atMs))[0];
+  const at = near?.atMs ?? Math.round(atMs);
+  const now = { ...poseAt(layer, layer.startMs + at), ...change };
+  const point: Move = { atMs: at, x: now.x, y: now.y, size: now.w / layer.w, rotation: now.rotation, opacity: now.opacity };
+  return [...layer.moves.filter((p) => p !== near), point].sort((a, b) => a.atMs - b.atMs);
+}
+
+/** Un geste sur un calque animé change le point sous le curseur, pas tout le calque. */
+export function repose(layer: Layer, time: number, change: Patch<"layer">): Patch<"layer"> {
+  if (layer.moves.length === 0) return change;
+  const { x, y, w, h, rotation, opacity } = change;
+  const kept = Object.fromEntries(Object.entries({ x, y, w, h, rotation, opacity }).filter(([, v]) => v !== undefined)) as Partial<Pose>;
+  return { moves: withPoint(layer, limit(time - layer.startMs, 0, layer.durationMs), kept) };
+}
+
 /** État d'un calque à cet instant : arrivée, départ et mouvement continu. Mêmes formules que `infrastructure/picture.rs`. */
 export function motionOf(layer: Layer, time: number): Motion {
   const motion = Math.min(layer.motionMs, 5000, layer.durationMs / 2);
   const since = time - layer.startMs;
   const state: Motion = { opacity: 1, dx: 0, dy: 0, scale: 1, turn: 0, shown: 1 };
-  const [left, top] = [layer.x - layer.w / 2, layer.y - layer.h / 2];
-  const pass = (side: Entrance, elapsed: number) => {
+  const pass = (side: Entrance, elapsed: number, moment: number) => {
+    const { x, y, w, h } = poseAt(layer, moment);
+    const [left, top] = [x - w / 2, y - h / 2];
     const rest = 1 - limit(elapsed / motion, 0, 1);
     const away = rest ** 3;
     const fade = (length: number) => (state.opacity *= limit(elapsed / length, 0, 1));
     if (side === "fade") fade(motion);
-    if (side === "left") state.dx -= (left + layer.w) * away;
+    if (side === "left") state.dx -= (left + w) * away;
     if (side === "right") state.dx += (1 - left) * away;
-    if (side === "up") state.dy -= (top + layer.h) * away;
+    if (side === "up") state.dy -= (top + h) * away;
     if (side === "down") state.dy += (1 - top) * away;
     if (side === "pop") state.scale *= Math.max(0.05, 1 - 2.70158 * away + 1.70158 * rest ** 2);
     if (side === "grow") state.scale *= Math.max(0.05, 1 - away);
@@ -126,9 +164,9 @@ export function motionOf(layer: Layer, time: number): Motion {
     }
   };
   if (motion > 0) {
-    pass(arrivalOf(layer), since);
+    pass(arrivalOf(layer), since, layer.startMs);
     // Un texte ne s'efface pas lettre après lettre.
-    pass(layer.exit === "write" || layer.exit === "words" ? "fade" : layer.exit, layer.durationMs - since);
+    pass(layer.exit === "write" || layer.exit === "words" ? "fade" : layer.exit, layer.durationMs - since, layer.startMs + layer.durationMs);
   }
   const seconds = since / 1000;
   if (layer.idle === "zoom") state.scale *= 1 + (0.15 * since) / layer.durationMs;

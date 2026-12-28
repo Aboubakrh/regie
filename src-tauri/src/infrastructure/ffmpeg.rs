@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use super::{
     card,
+    face::Faces,
     graph::{Prepared, args, loudness_args, render_args, strip_args},
     picture::{card_steps, overlay_size, shape_mask, table_name},
     subtitles::Subtitles,
@@ -20,6 +21,7 @@ use super::{
 use crate::{
     application::ports::{MediaInfo, MediaTools, OnProgress, WAVE_RATE},
     domain::{
+        attention::{self, Change},
         console::{Loudness, correction},
         entity::{Aspect, Category},
         error::{Error, Result},
@@ -94,6 +96,13 @@ fn failed(e: impl ToString) -> Error {
 
 pub(super) fn seconds(ms: u64) -> String {
     format!("{}.{:03}", ms / 1_000, ms % 1_000)
+}
+
+/// Petite taille de même forme, dont le plus grand côté fait au plus `side`.
+fn reduced((w, h): (u32, u32), side: u32) -> (u32, u32) {
+    let scale = f64::from(side) / f64::from(w.max(h).max(1));
+    let small = |v: u32| ((f64::from(v) * scale).round() as u32).max(16);
+    (small(w), small(h))
 }
 
 /// Écrit à côté puis renomme : un aperçu visible est toujours complet.
@@ -228,6 +237,49 @@ impl Ffmpeg {
             path.clone_from(&known[path]);
         }
         Ok(montage)
+    }
+
+    /// Fait défiler un passage en petit et en gris. `see` reçoit l'instant et l'image.
+    fn watch(
+        &self,
+        source: &Path,
+        (from_ms, length_ms): (u64, u64),
+        fps: u32,
+        (w, h): (u32, u32),
+        progress: OnProgress,
+        see: &mut dyn FnMut(u64, &[u8]),
+    ) -> Result<()> {
+        let mut child = command(self.ffmpeg.as_deref().ok_or(Error::NoTools)?)
+            .args([
+                "-v",
+                "error",
+                "-nostdin",
+                "-threads",
+                "4",
+                "-ss",
+                &seconds(from_ms),
+                "-t",
+                &seconds(length_ms),
+                "-i",
+            ])
+            .arg(source)
+            .args(["-map", "0:v:0", "-vf", &format!("fps={fps},scale={w}:{h}:flags=area,format=gray")])
+            .args(["-f", "rawvideo", "pipe:1"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(failed)?;
+        let mut film = child.stdout.take().ok_or_else(|| failed("image illisible"))?;
+        let mut image = vec![0; (w * h) as usize];
+        let mut n = 0;
+        while film.read_exact(&mut image).is_ok() {
+            let at = n * 1_000 / u64::from(fps);
+            see(at, &image);
+            progress((at as f64 / length_ms.max(1) as f64).min(1.0));
+            n += 1;
+        }
+        let _ = child.wait();
+        if n == 0 { Err(failed("image illisible")) } else { Ok(()) }
     }
 
     /// Son en mono, seize bits.
@@ -414,6 +466,44 @@ impl MediaTools for Ffmpeg {
         atomically(target, |out| fs::write(out, peaks).map_err(failed))
     }
 
+    fn changes(
+        &self,
+        source: &Path,
+        size: (u32, u32),
+        from_ms: u64,
+        length_ms: u64,
+        progress: OnProgress,
+    ) -> Result<Vec<(u64, Change)>> {
+        let small = reduced(size, attention::ACTION_WIDTH);
+        let mut before: Vec<u8> = Vec::new();
+        let mut found = Vec::new();
+        self.watch(source, (from_ms, length_ms), attention::ACTION_FPS, small, progress, &mut |at, image| {
+            if !before.is_empty() {
+                found.push((at, attention::change(&before, image, (small.0 as usize, small.1 as usize))));
+            }
+            before.clear();
+            before.extend_from_slice(image);
+        })?;
+        Ok(found)
+    }
+
+    fn faces(
+        &self,
+        source: &Path,
+        size: (u32, u32),
+        from_ms: u64,
+        length_ms: u64,
+        progress: OnProgress,
+    ) -> Result<Vec<(u64, Option<(f64, f64)>)>> {
+        let small = reduced(size, attention::FACE_WIDTH);
+        let mut finder = Faces::new().map_err(failed)?;
+        let mut found = Vec::new();
+        self.watch(source, (from_ms, length_ms), attention::FACE_FPS, small, progress, &mut |at, image| {
+            found.push((at, finder.find(image, small)));
+        })?;
+        Ok(found)
+    }
+
     fn render(
         &self,
         montage: &Montage,
@@ -462,19 +552,23 @@ impl MediaTools for Ffmpeg {
             let frame = montage.size();
             let unit = f64::from(frame.0.min(frame.1));
             let steps = card_steps(layer, montage.fps());
-            let mut former: Option<(String, Vec<u8>)> = None;
-            for (i, shown) in steps.iter().enumerate() {
+            let size = overlay_size(layer, frame);
+            let mut former: Option<(String, PathBuf)> = None;
+            for (i, step) in steps.iter().enumerate() {
                 if cancel.load(Ordering::Relaxed) {
                     return Err(Error::Cancelled);
                 }
-                let svg = card::svg(card, overlay_size(layer, frame), unit, layer.arrival(), *shown);
-                // Entre deux lettres, l'image ne change pas.
-                let data = match former.take() {
-                    Some((same, data)) if same == svg => data,
-                    _ => card::png(&svg, overlay_size(layer, frame), &card.color)?,
-                };
-                write(format!("carte{n}-{i:04}.png"), data.clone())?;
-                former = Some((svg, data));
+                let svg = card::svg(card, size, unit, layer.arrival(), *step);
+                let name = format!("carte{n}-{i:04}.png");
+                // Entre deux lettres, l'image ne change pas : un lien suffit.
+                if let Some((same, path)) = &former
+                    && *same == svg
+                    && fs::hard_link(path, folder.path().join(&name)).is_ok()
+                {
+                    continue;
+                }
+                let path = write(name, card::png(&svg, size, &card.color)?)?;
+                former = Some((svg, path));
             }
             cards.push(format!("carte{n}-%04d.png"));
         }

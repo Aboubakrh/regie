@@ -7,7 +7,7 @@ use super::{Notice, Studio, failed, patch, speed_of};
 use crate::domain::{
     entity::{Asset, CaptionStyle, Kind, Track},
     error::{Error, Result},
-    transcript::{Caption, check_captions},
+    transcript::{Caption, Word, check_captions},
 };
 
 impl Studio {
@@ -59,18 +59,17 @@ impl Studio {
         let mut placed: Vec<Caption> = heard
             .iter()
             .filter_map(|(asset_id, start, from, length, speed)| {
-                Some((&assets.get(asset_id)?.captions, start, from, from + length, *speed))
+                Some((assets.get(asset_id)?, start, from, from + length, *speed))
             })
-            .flat_map(|(captions, start, from, end, speed)| {
+            .flat_map(|(asset, start, from, end, speed)| {
                 let placed = move |at: u64| ((at - from) as f64 / speed).round() as u64 + start;
-                captions.iter().filter(move |c| c.end_ms > *from && c.start_ms < end && !c.text.trim().is_empty()).map(
-                    move |c| Caption {
-                        start_ms: placed(c.start_ms.max(*from)),
-                        end_ms: placed(c.end_ms.min(end)),
-                        text: c.text.clone(),
-                    },
-                )
+                asset.captions.iter().filter(move |c| c.end_ms > *from && c.start_ms < end).map(move |c| Caption {
+                    start_ms: placed(c.start_ms.max(*from)),
+                    end_ms: placed(c.end_ms.min(end)),
+                    text: c.between(*from, end, &asset.words),
+                })
             })
+            .filter(|c| !c.text.trim().is_empty())
             .collect();
         placed.sort_by_key(|c| c.start_ms);
         // Deux voix qui se chevauchent : une seule ligne à la fois, comme dans l'aperçu.
@@ -82,6 +81,12 @@ impl Studio {
             shown
         });
         Ok(placed)
+    }
+
+    pub(crate) fn set_words(&self, asset_id: &str, words: &[Word]) -> Result<()> {
+        self.workspace.save(Kind::Asset, Some(asset_id.to_owned()), patch(json!({"words": words})))?;
+        (self.notify)(Notice::Records);
+        Ok(())
     }
 
     pub(crate) fn set_captions(&self, content_id: &str, asset_id: &str, captions: &[Caption]) -> Result<()> {

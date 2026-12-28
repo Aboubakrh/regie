@@ -8,8 +8,9 @@ use super::{
     console::{Band, Bus, flat},
     error::{Error, Result},
     grade::Grade,
-    picture::{Area, Effect, Entrance, Framing, Idle, Key, Mode, Shape},
-    transcript::Caption,
+    picture::{Area, Effect, Entrance, Framing, Idle, Key, Mode, Move, Shape},
+    template::Template,
+    transcript::{Caption, Word},
     transition::{Blend, Transition},
     voice::Treatment,
 };
@@ -29,6 +30,8 @@ pub enum Kind {
     Cue,
     /// Image ou vidéo posée par-dessus les plans.
     Layer,
+    /// Habillage de vidéo à reprendre.
+    Template,
 }
 
 impl Kind {
@@ -42,13 +45,24 @@ impl Kind {
             Kind::Asset => "asset",
             Kind::Cue => "cue",
             Kind::Layer => "layer",
+            Kind::Template => "template",
         }
     }
 
     pub fn parse(s: &str) -> Option<Self> {
-        [Kind::Content, Kind::Task, Kind::Routine, Kind::Resource, Kind::Scene, Kind::Asset, Kind::Cue, Kind::Layer]
-            .into_iter()
-            .find(|k| k.as_str() == s)
+        [
+            Kind::Content,
+            Kind::Task,
+            Kind::Routine,
+            Kind::Resource,
+            Kind::Scene,
+            Kind::Asset,
+            Kind::Cue,
+            Kind::Layer,
+            Kind::Template,
+        ]
+        .into_iter()
+        .find(|k| k.as_str() == s)
     }
 
     /// Complète les champs manquants et refuse les valeurs hors du modèle.
@@ -62,6 +76,7 @@ impl Kind {
             Kind::Asset => through::<Asset>(values),
             Kind::Cue => through::<Cue>(values),
             Kind::Layer => through::<Layer>(values),
+            Kind::Template => through::<Template>(values),
         }
     }
 }
@@ -403,6 +418,8 @@ pub struct Scene {
     pub speed: f64,
     /// Points de cadrage dans le temps du plan. Vide : centré.
     pub framing: Vec<Framing>,
+    /// Fond uni d'un plan sans fichier, « #RRGGBB ». Vide : aucun.
+    pub backdrop: String,
     pub area: Area,
     pub grade: Grade,
     pub effects: Vec<Effect>,
@@ -428,6 +445,7 @@ impl Default for Scene {
             transition_asset: None,
             speed: 1.0,
             framing: Vec::new(),
+            backdrop: String::new(),
             area: Area::default(),
             grade: Grade::default(),
             effects: Vec::new(),
@@ -479,6 +497,8 @@ pub struct Asset {
     pub version: u32,
     /// Ce qui est dit dans ce fichier, ligne par ligne.
     pub captions: Vec<Caption>,
+    /// Chaque mot entendu, hésitations comprises, pour monter en lisant.
+    pub words: Vec<Word>,
     /// Présent pour un modèle de transition importé.
     pub blend: Option<Blend>,
     pub updated_at: Option<DateTime<Utc>>,
@@ -577,6 +597,8 @@ pub struct Layer {
     pub entrance: Entrance,
     pub exit: Entrance,
     pub idle: Idle,
+    /// Vide : le calque reste à sa place.
+    pub moves: Vec<Move>,
     /// Durée de l'arrivée et du départ.
     pub motion_ms: u64,
     pub volume: f64,
@@ -610,6 +632,7 @@ impl Default for Layer {
             entrance: Entrance::Fade,
             exit: Entrance::Fade,
             idle: Idle::None,
+            moves: Vec::new(),
             motion_ms: 300,
             volume: 0.0,
             repeat: false,

@@ -4,22 +4,24 @@ import { SidebarSimple } from "@phosphor-icons/react";
 import { setPreferences, usePreferences } from "./preferences";
 
 const PANELS = {
-  menu: { label: "Menu", size: 208, min: 170, max: 340, side: "left" },
+  nav: { label: "Menu", size: 208, min: 170, max: 340, side: "left", closed: true },
   library: { label: "Fichiers", size: 256, min: 200, max: 520, side: "left" },
   speech: { label: "Paroles", size: 460, min: 300, max: 760, side: "left" },
   inspector: { label: "Réglages", size: 280, min: 220, max: 520, side: "right" },
   details: { label: "Fiche", size: 272, min: 220, max: 460, side: "right" },
   timeline: { label: "Ligne de temps", size: 340, min: 256, max: 680, side: "bottom" },
-} as const;
+} as const satisfies Record<string, { label: string; size: number; min: number; max: number; side: string; closed?: boolean }>;
 export type PanelName = keyof typeof PANELS;
 
 export function usePanel(name: PanelName) {
   const { panels } = usePreferences();
   const saved = panels[name];
   const { size: usual, min, max } = PANELS[name];
+  /** Le menu s'ouvre sur ses icônes seules. */
+  const usually = !("closed" in PANELS[name]);
   const save = (change: { size?: number; open?: boolean }) =>
-    setPreferences({ panels: { ...panels, [name]: { size: usual, open: true, ...saved, ...change } } });
-  return { size: Math.min(max, Math.max(min, saved?.size ?? usual)), open: saved?.open ?? true, save };
+    setPreferences({ panels: { ...panels, [name]: { size: usual, open: usually, ...saved, ...change } } });
+  return { size: Math.min(max, Math.max(min, saved?.size ?? usual)), open: saved?.open ?? usually, save };
 }
 
 /** Bord à tirer. La taille n'est enregistrée qu'au relâchement. */
@@ -79,7 +81,7 @@ export function PanelToggle({ panel }: { panel: PanelName }) {
   const { open, save } = usePanel(panel);
   const text = `${open ? "Masquer" : "Afficher"} le volet ${label}`;
   return (
-    <button type="button" className="icon-button panel-toggle" aria-pressed={open} aria-label={text} title={text} onClick={() => save({ open: !open })}>
+    <button type="button" className="icon-button panel-toggle" aria-pressed={open} aria-label={text} data-tip={text} onClick={() => save({ open: !open })}>
       <SidebarSimple size={18} className={side === "right" ? "mirrored" : ""} aria-hidden />
     </button>
   );

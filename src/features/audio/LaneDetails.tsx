@@ -3,7 +3,7 @@ import { ArrowCounterClockwise, Waveform } from "@phosphor-icons/react";
 import { gateway } from "../../data/gateway";
 import { FLAT, plainLane } from "../../domain/timeline";
 import type { Band, Content, Lane, Loudness } from "../../domain/types";
-import { Button, RangeField, Select, VolumeField } from "../../ui/controls";
+import { Hint, IconButton, RangeField, Select, VolumeField } from "../../ui/controls";
 import { useToast } from "../../ui/feedback";
 import { Curve, HIGHEST, LOWEST, RANGE, decibels, laneName } from "./MixerView";
 import type { Mixer } from "./engine";
@@ -34,15 +34,16 @@ export function LaneDetails({ lane, lanes, mixer, onDraft, onSave }: LaneProps) 
   const options = { ...Object.fromEntries(Object.entries(PRESETS).map(([key, { label }]) => [key, label])), ...(known === "own" ? { own: "Mes réglages" } : {}) };
   return (
     <aside className="inspector" aria-label="Réglages de la piste">
-      <header><h2>{laneName(lane, lanes)}</h2></header>
+      <header>
+        <h2>{laneName(lane, lanes)}<Hint>La compression rapproche les passages faibles et les passages forts : la voix reste au même niveau.</Hint></h2>
+        <IconButton label="Remettre la piste à zéro" icon={ArrowCounterClockwise} onClick={() => onSave({ ...plainLane(lane.track, lane.index) })} />
+      </header>
       <Select label="Son prêt à l’emploi" value={known} options={options} onChange={(key) => PRESETS[key] && onSave(PRESETS[key].tone)} />
       <Equalizer lane={lane} mixer={mixer} onDraft={onDraft} onSave={onSave} />
       <RangeField label="Retirer les graves sous" value={lane.lowCut} min={0} max={400} step={5} format={(v) => (v === 0 ? "non" : `${v} Hz`)} onDraft={(lowCut) => onDraft({ lowCut })} onSave={(lowCut) => onSave({ lowCut })} />
       <RangeField label="Compression" value={lane.compression} min={0} max={100} step={1} format={(v) => (v === 0 ? "non" : `${v} %`)} onDraft={(compression) => onDraft({ compression })} onSave={(compression) => onSave({ compression })} />
-      <p className="muted">Elle rapproche les passages faibles et les passages forts : la voix reste au même niveau.</p>
       <RangeField label="Gauche ou droite" value={lane.pan} min={-100} max={100} step={5} format={(v) => (v === 0 ? "au centre" : v < 0 ? `${-v} % à gauche` : `${v} % à droite`)} onDraft={(pan) => onDraft({ pan })} onSave={(pan) => onSave({ pan })} />
       <VolumeField label="Volume" value={lane.volume} onSave={(volume) => onSave({ volume })} />
-      <Button icon={ArrowCounterClockwise} onClick={() => onSave({ ...plainLane(lane.track, lane.index) })}>Remettre la piste à zéro</Button>
     </aside>
   );
 }
@@ -140,11 +141,12 @@ export function OutputDetails({ content, onMaster, onLoudness }: { content: Cont
   const target = content.loudness === null ? "none" : String(content.loudness);
   return (
     <aside className="inspector" aria-label="Réglages de la sortie">
-      <header><h2>Sortie</h2></header>
+      <header>
+        <h2>Sortie<Hint>Les réseaux ramènent toutes les vidéos à peu près au même volume. En visant -14 LUFS, la tienne n’est ni trop faible ni écrasée. Ce réglage s’applique à l’export, pas pendant la lecture ici.</Hint></h2>
+        <IconButton label={busy ? "Mesure en cours" : "Mesurer le volume de la vidéo"} icon={Waveform} disabled={busy} onClick={() => void measure()} />
+      </header>
       <RangeField label="Volume de toute la vidéo" value={content.masterVolume} min={0} max={2} step={0.05} format={decibels} onSave={onMaster} />
       <Select label="Volume visé à l’export" value={target} options={target in TARGETS ? TARGETS : { ...TARGETS, [target]: `${target} LUFS` }} onChange={(key) => onLoudness(key === "none" ? null : Number(key))} />
-      <p className="muted">Les réseaux ramènent toutes les vidéos à peu près au même volume. En visant -14 LUFS, la tienne n’est ni trop faible ni écrasée. Ce réglage s’applique à l’export, pas pendant la lecture ici.</p>
-      <Button icon={Waveform} disabled={busy} onClick={() => void measure()}>{busy ? "Mesure en cours" : "Mesurer la vidéo"}</Button>
       {measured && (
         <dl className="measure" role="status">
           <div><dt>Volume perçu</dt><dd>{measured.lufs <= -69 ? "silence" : `${number(measured.lufs)} LUFS`}</dd></div>

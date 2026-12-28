@@ -23,7 +23,7 @@ export function SaveTemplate({ content, placed, urls, onClose }: { content: Cont
     setBusy(true);
     try {
       await gateway.saveTemplate(content.id, title, [...kept]);
-      toast({ text: `Modèle « ${title.trim()} » gardé. Il t’attend dans une vidéo sans plans, ou dans le volet Montage.` });
+      toast({ text: `Modèle « ${title.trim()} » gardé` });
       onClose();
     } catch (e) {
       toast({ text: String(e), tone: "error" });
@@ -31,15 +31,14 @@ export function SaveTemplate({ content, placed, urls, onClose }: { content: Cont
     }
   };
   return (
-    <Dialog title="Garder l’habillage" onClose={onClose}>
+    <Dialog title="Garder l’habillage" hint="Le modèle retient les textes, les dessins, les images posées dessus, la musique, les bruitages, les sous-titres, les volumes et le fondu de fin. Ta voix n’est pas reprise." onClose={onClose}>
       <form className="form" onSubmit={(e) => {
         e.preventDefault();
         void save();
       }}>
-        <p className="muted">Le modèle retient les textes, les dessins, les images posées dessus, la musique, les bruitages, les sous-titres, les volumes et le fondu de fin. Ta voix n’est pas reprise.</p>
         <Input label="Nom du modèle" value={title} placeholder="Par exemple : Explication en trois causes" onChange={(e) => setTitle(e.target.value)} />
         <div className="field">
-          <span className="legend">Coche les plans à reprendre avec leur image</span>
+          <span className="legend">Plans à reprendre</span>
           <ul className="template-scenes">
             {placed.map((p) => (
               <li key={p.scene.id}>
@@ -101,13 +100,13 @@ export function UseTemplate({ content, filled, onClose }: { content: Content; /*
     }
   };
   return (
-    <Dialog title="Reprendre un modèle" onClose={onClose}>
+    <Dialog title="Reprendre un modèle" hint={filled ? "Tes plans restent où ils sont. Le début du modèle se place avant, sa fin après, et ta musique est gardée." : "Les plans du milieu sont des emplacements à remplir. Si le script est écrit, il s’y découpe tout seul."} onClose={onClose}>
       <form className="form" onSubmit={(e) => {
         e.preventDefault();
         void apply();
       }}>
         {templates.length === 0 ? (
-          <p className="muted">Pas encore de modèle. Ouvre une vidéo dont tu aimes l’allure, puis « Garder l’habillage » dans le volet Montage.</p>
+          <p className="muted">Pas encore de modèle. Ouvre une vidéo dont tu aimes l’allure, puis garde son habillage depuis les réglages du montage.</p>
         ) : (
           <>
             <ul className="template-list">
@@ -122,15 +121,11 @@ export function UseTemplate({ content, filled, onClose }: { content: Content; /*
                 </li>
               ))}
             </ul>
-            {filled ? (
-              <p className="muted">Tes plans restent où ils sont. Le début du modèle se place avant, sa fin après, et ta musique est gardée.</p>
-            ) : content.script.trim() ? (
+            {!filled && content.script.trim() !== "" && (
               <label className="check">
                 <input type="checkbox" checked={withScript} onChange={(e) => setWithScript(e.target.checked)} />
-                Découper mon script en plans entre le début et la fin
+                Découper mon script au milieu
               </label>
-            ) : (
-              <p className="muted">Les plans du milieu sont des emplacements à remplir. Écris d’abord le script pour qu’il s’y découpe tout seul.</p>
             )}
           </>
         )}

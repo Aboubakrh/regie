@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { BookmarkSimple, Copy, DownloadSimple, File, FilmStrip, FolderOpen, FolderSimple, ImageSquare, Microphone, Monitor, MusicNotes, Play, Plus, SpeakerHigh, Sparkle, Stack, Trash, VideoCamera, type Icon } from "@phosphor-icons/react";
+import { BookmarkSimple, BookmarksSimple, Copy, DownloadSimple, File, FilmStrip, FolderOpen, FolderSimple, Globe, ImageSquare, Microphone, Monitor, MusicNotes, Play, Plus, Sparkle, SpeakerHigh, Stack, Trash, VideoCamera, type Icon } from "@phosphor-icons/react";
 import { gateway } from "../../data/gateway";
 import { useLibrary, type MediaUrls } from "../../data/hooks";
 import { jobLabel } from "../../domain/labels";
@@ -45,8 +45,9 @@ interface Props {
   onSuggest: () => void;
 }
 
-const PLACES = { video: "Vidéo", effects: "Sons", mine: "Biblio", online: "En ligne" };
+const PLACES = { video: "Fichiers de la vidéo", effects: "Bruitages de Régie", mine: "Ma bibliothèque", online: "Chercher en ligne" };
 type Place = keyof typeof PLACES;
+const PLACE_ICONS: Record<Place, Icon> = { video: FilmStrip, effects: SpeakerHigh, mine: BookmarksSimple, online: Globe };
 /** Reste sur la même partie quand on passe d'une page à l'autre. */
 let lastPlace: Place = "video";
 
@@ -68,7 +69,7 @@ export function LibraryPanel(props: Props) {
   };
   return (
     <section className="library" aria-label="Fichiers">
-      <Tabs label="Où chercher" value={place} options={PLACES} onChange={(next) => {
+      <Tabs label="Où chercher" value={place} options={PLACES} icons={PLACE_ICONS} onChange={(next) => {
         lastPlace = next;
         setPlace(next);
       }} />
@@ -107,24 +108,23 @@ function VideoFiles({ content, assets, used, jobs, uploads, urls, onImport, onRe
     gateway.openFolder(content.id, withFiles).catch((e) => toast({ text: String(e), tone: "error" }));
   return (
     <>
-      <div className="buttons">
-        <Button icon={Plus} onClick={onImport}>Importer</Button>
+      <div className="icon-row">
+        <Button icon={Plus} title="Ou glisse-les ici. « plan-03 » rejoint seul le plan 3" onClick={onImport}>Importer des fichiers</Button>
         <Button icon={FolderOpen} onClick={() => void openFolder(false)} title="Tout fichier enregistré dans ce dossier arrive ici tout seul">
-          Dossier
+          Ouvrir le dossier de la vidéo
         </Button>
-        <Button icon={VideoCamera} onClick={onFilm} title="Avec un téléphone Android branché en USB">Filmer</Button>
-        <Button icon={Monitor} onClick={onScreen} title="Enregistre l’écran de ce PC sur un plan">Mon écran</Button>
-        <Button icon={Microphone} onClick={onRecord}>Ma voix</Button>
-        <Button icon={MusicNotes} onClick={onCompose}>Musique</Button>
+        <Button icon={VideoCamera} onClick={onFilm} title="Avec un téléphone Android branché en USB">Filmer avec le téléphone</Button>
+        <Button icon={Monitor} onClick={onScreen} title="Enregistre l’écran de ce PC sur un plan">Filmer mon écran</Button>
+        <Button icon={Microphone} onClick={onRecord}>Enregistrer ma voix</Button>
+        <Button icon={MusicNotes} onClick={onCompose}>Composer une musique</Button>
+        {sources.length > 0 && <Button icon={DownloadSimple} title="Pour les ouvrir dans un autre logiciel" onClick={() => void openFolder(true)}>Copier les fichiers dans le dossier</Button>}
       </div>
       {library && !library.tools && (
         <p className="notice">ffmpeg manque sur ce PC : pas de miniatures ni d’export. Installe-le, puis relance Régie.</p>
       )}
       <Activity jobs={jobs.filter((j) => j.kind !== "render")} uploads={uploads} />
       {sources.length === 0 && jobs.length === 0 && uploads.length === 0 && (
-        <p className="muted">
-          Glisse ici tes rendus, ta voix, ta musique et tes images. Un fichier nommé « plan-03 » rejoint seul le plan 3.
-        </p>
+        <p className="muted">Glisse tes fichiers ici.</p>
       )}
       <Credits assets={sources.filter((a) => used.has(a.id))} />
       {sources.length > 1 && <FolderBar kind="asset" items={sources} open={open} onOpen={setOpen} />}
@@ -139,12 +139,6 @@ function VideoFiles({ content, assets, used, jobs, uploads, urls, onImport, onRe
             {renders.map((a) => <FileRow key={a.id} asset={a} used urls={urls} onView={() => onView(a)} />)}
           </ul>
         </>
-      )}
-      {sources.length > 0 && (
-        <button type="button" className="sync-line" onClick={() => void openFolder(true)}>
-          <DownloadSimple size={18} aria-hidden />
-          Copier les fichiers dans le dossier, pour un autre logiciel
-        </button>
       )}
     </>
   );

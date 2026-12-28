@@ -8,7 +8,7 @@ import {
   type ReactNode,
   type TextareaHTMLAttributes,
 } from "react";
-import type { Icon } from "@phosphor-icons/react";
+import { Question, type Icon } from "@phosphor-icons/react";
 
 /** Le clic ne transmet jamais son événement : il finirait pris pour une donnée. */
 interface ClickProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onClick"> {
@@ -18,15 +18,23 @@ interface ClickProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onCl
 interface ButtonProps extends ClickProps {
   variant?: "primary" | "plain" | "danger";
   icon?: Icon;
+  /** Garde les mots à côté de l'icône, quand ils portent une valeur ou un nom. */
+  worded?: boolean;
 }
 
-export function Button({ variant = "plain", icon: Glyph, children, onClick, ...rest }: ButtonProps) {
+/** Avec une icône, les mots passent dans l'info-bulle. Ils restent dans les fenêtres, où l'on décide. */
+export function Button({ variant = "plain", icon: Glyph, worded, title, children, onClick, ...rest }: ButtonProps) {
   return (
-    <button type="button" className={`button ${variant}`} {...rest} onClick={() => onClick?.()}>
-      {Glyph && <Glyph size={17} aria-hidden />}
-      {children}
+    <button type="button" className={`button ${variant} ${Glyph && !worded ? "pictured" : ""}`} data-tip={title} {...rest} onClick={() => onClick?.()}>
+      {Glyph && <Glyph size={18} aria-hidden />}
+      {Glyph ? <span className="words">{children}</span> : children}
     </button>
   );
+}
+
+/** Une explication rangée derrière un point d'interrogation. */
+export function Hint({ children, icon: Glyph = Question }: { children: string; icon?: Icon }) {
+  return <button type="button" className="hint" aria-label={children} data-tip={children}><Glyph size={16} aria-hidden /></button>;
 }
 
 interface IconButtonProps extends ClickProps {
@@ -36,7 +44,7 @@ interface IconButtonProps extends ClickProps {
 
 export function IconButton({ label, icon: Glyph, onClick, ...rest }: IconButtonProps) {
   return (
-    <button type="button" className="icon-button" aria-label={label} title={label} {...rest} onClick={() => onClick?.()}>
+    <button type="button" className="icon-button" aria-label={label} data-tip={label} {...rest} onClick={() => onClick?.()}>
       <Glyph size={18} aria-hidden />
     </button>
   );
@@ -244,18 +252,23 @@ export function VolumeField(props: Pick<RangeProps, "label" | "value" | "onSave"
 interface TabsProps<T extends string> {
   label: string;
   value: T;
-  options: Record<T, string>;
+  options: Partial<Record<T, string>>;
+  /** Remplacent les mots, qui passent dans l'info-bulle. */
+  icons?: Record<T, Icon>;
   onChange: (value: T) => void;
 }
 
-export function Tabs<T extends string>({ label, value, options, onChange }: TabsProps<T>) {
+export function Tabs<T extends string>({ label, value, options, icons, onChange }: TabsProps<T>) {
   return (
-    <div className="tabs" role="group" aria-label={label}>
-      {(Object.entries(options) as [T, string][]).map(([key, text]) => (
-        <button type="button" key={key} aria-pressed={key === value} onClick={() => onChange(key)}>
-          {text}
-        </button>
-      ))}
+    <div className={`tabs ${icons ? "icons" : ""}`} role="group" aria-label={label}>
+      {(Object.entries(options) as [T, string][]).map(([key, text]) => {
+        const Glyph: Icon | undefined = icons?.[key];
+        return (
+          <button type="button" key={key} aria-pressed={key === value} aria-label={text} data-tip={Glyph && text} onClick={() => onChange(key)}>
+            {Glyph ? <Glyph size={18} weight={key === value ? "fill" : "regular"} aria-hidden /> : text}
+          </button>
+        );
+      })}
     </div>
   );
 }

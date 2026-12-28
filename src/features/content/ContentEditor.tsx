@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from "react";
-import { ArrowLeft, BookOpen, Copy, Export, FilmStrip, FolderSimple, Microphone, Plus, Trash } from "@phosphor-icons/react";
+import { ArrowLeft, Article, BookOpen, Copy, Export, FilmStrip, FolderSimple, Microphone, PaintBrush, Plus, Quotes, SlidersHorizontal, Trash, type Icon } from "@phosphor-icons/react";
 import { useJobs, useRecords, useSave, useScriptStats } from "../../data/hooks";
 import { DERIVATIONS, STATUSES, formatLabel, platformLabel, statusLabel, styleLabel } from "../../domain/labels";
 import type { Content, Status } from "../../domain/types";
@@ -17,6 +17,7 @@ import { useUndoableRemove } from "../useUndoableRemove";
 
 export type EditorTab = "text" | Page;
 const TABS: Record<EditorTab, string> = { text: "Texte", atelier: "Montage", speech: "Paroles", image: "Image", sound: "Son" };
+const TAB_ICONS: Record<EditorTab, Icon> = { text: Article, atelier: FilmStrip, speech: Quotes, image: PaintBrush, sound: SlidersHorizontal };
 
 interface Props {
   id: string;
@@ -65,11 +66,11 @@ export function ContentEditor({ id, tab, onTab, onOpen, onBack }: Props) {
       <header className="view-head">
         <IconButton label="Retour" icon={ArrowLeft} onClick={onBack} />
         <h1>{content.title}</h1>
-        {isVideo && <Tabs label="Partie du contenu" value={tab} options={TABS} onChange={onTab} />}
+        {isVideo && <Tabs label="Partie du contenu" value={tab} options={TABS} icons={TAB_ICONS} onChange={onTab} />}
         <div className="end">
           {(page === "atelier" || page === "image") && <PanelToggle panel="library" />}
           <PanelToggle panel={inAtelier ? "inspector" : "details"} />
-          <Button icon={BookOpen} title="Lire le script en plein écran, ou l’enregistrer" aria-label="Lire" onClick={() => setReading("read")}><span className="wide-only">Lire</span></Button>
+          <Button icon={BookOpen} title="En plein écran, comme un livre ou un prompteur" onClick={() => setReading("read")}>Lire le script</Button>
           {!inAtelier && <Button icon={Microphone} title="Parler au lieu d’écrire" onClick={() => setDictating(true)}>Dicter</Button>}
           {inAtelier ? <ExportButton content={content} onShow={(sceneId) => {
             onTab("atelier");
@@ -110,7 +111,7 @@ export function ContentEditor({ id, tab, onTab, onOpen, onBack }: Props) {
           <DateInput label="Date prévue" value={content.scheduledFor} onChange={(scheduledFor) => set({ scheduledFor })} />
           <div className="field">
             <span className="legend">Dossier</span>
-            <Button icon={FolderSimple} onClick={() => setFiling(true)}><span className="ellipsis">{content.folder || "Aucun"}</span></Button>
+            <Button worded icon={FolderSimple} onClick={() => setFiling(true)}><span className="ellipsis">{content.folder || "Aucun"}</span></Button>
           </div>
           <Select label="Plateforme" value={content.platform} options={platformLabel} onChange={(platform) => set({ platform })} />
           <Select label="Format" value={content.format} options={formatLabel} onChange={(format) => set({ format })} />
@@ -204,6 +205,7 @@ function Versions({ content, all, onOpen }: { content: Content; all: Content[]; 
         {missing.map(({ label, platform, format }) => (
           <Button
             key={label}
+            worded
             icon={Plus}
             aria-label={`Créer : ${label}`}
             disabled={save.isPending}

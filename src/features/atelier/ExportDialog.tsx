@@ -5,7 +5,7 @@ import { useRecords, useRemove, useSettings } from "../../data/hooks";
 import { aspectLabel, qualityLabel } from "../../domain/labels";
 import { clock, laneVolume, placeScenes, isFilled } from "../../domain/timeline";
 import type { Aspect, Content, Export, Quality } from "../../domain/types";
-import { Button, Input, Select, Tabs } from "../../ui/controls";
+import { Button, Hint, Input, Select, Tabs } from "../../ui/controls";
 import { Dialog } from "../../ui/Dialog";
 import { useToast } from "../../ui/feedback";
 import { history } from "../history";
@@ -106,7 +106,7 @@ export function ExportDialog({ content, onClose, onShow }: { content: Content; o
   const seconds = (ms: number) => (ms / 1000).toFixed(1).replace(".", ",");
   const blocked = kind === "video" && (missing > 0 || aspects.length === 0);
   return (
-    <Dialog title="Exporter" onClose={onClose}>
+    <Dialog title="Exporter" hint={HINTS[kind]} onClose={onClose}>
       <form
         className="form"
         onSubmit={(e) => {
@@ -115,7 +115,6 @@ export function ExportDialog({ content, onClose, onShow }: { content: Content; o
         }}
       >
         <Tabs label="Fichier à produire" value={kind} options={KINDS} onChange={setKind} />
-        <p className="muted">{HINTS[kind]}</p>
         {kind === "video" && (
           <>
             <div className="form-pair">
@@ -125,7 +124,7 @@ export function ExportDialog({ content, onClose, onShow }: { content: Content; o
               <Select label="Format" value={choice.codec} options={CODECS} onChange={(codec) => set({ codec })} />
             </div>
             <fieldset className="formats field">
-              <legend>Formats, un fichier chacun</legend>
+              <legend>Formats<Hint>Un fichier par format, l’un après l’autre. Regarde chaque format avant, avec les boutons sous l’image du montage. « Suivre le visage » garde la personne dans le cadre partout.</Hint></legend>
               {(Object.keys(aspectLabel) as Aspect[]).map((aspect) => (
                 <label key={aspect} className="check">
                   <input type="checkbox" checked={aspects.includes(aspect)} onChange={(e) => setAspects((Object.keys(aspectLabel) as Aspect[]).filter((a) => (a === aspect ? e.target.checked : aspects.includes(a))))} />
@@ -133,8 +132,7 @@ export function ExportDialog({ content, onClose, onShow }: { content: Content; o
                 </label>
               ))}
             </fieldset>
-            {aspects.some((a) => a !== content.aspect) && <p className="muted">Regarde chaque format avant, avec les boutons sous l’image du montage. « Suivre le visage », dans les réglages d’un plan, garde la personne dans le cadre partout.</p>}
-            <p className="muted">{aspects.length > 1 && "Les vidéos sortent l’une après l’autre."}{choice.side > 1080 && " L’export sera nettement plus long."}</p>
+            {choice.side > 1080 && <p className="muted">L’export sera nettement plus long.</p>}
           </>
         )}
         {kind !== "draft" && (

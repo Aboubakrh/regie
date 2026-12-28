@@ -1,14 +1,20 @@
-import { AlignLeft, PaintBrush, Trash, X } from "@phosphor-icons/react";
+import { AlignLeft, AppWindow, Circle, Clock, CrosshairSimple, PaintBrush, Path, Square, SquaresFour, Trash, X } from "@phosphor-icons/react";
+import { useState } from "react";
 import { arrange, arrangementLabel, poseAt, type Arrangement, type Pose, type Size } from "../../domain/picture";
 import { entranceLabel, idleLabel, keyLabel, modeLabel, shapeLabel } from "../../domain/labels";
 import { coverTitle } from "../../domain/timeline";
 import type { Asset, Entrance, Layer, Patch, Shape } from "../../domain/types";
 import type { Placed } from "../../domain/timeline";
-import { Button, IconButton, RangeField, SecondsField, Select, Tabs, VolumeField } from "../../ui/controls";
+import { Button, Hint, IconButton, RangeField, SecondsField, Select, Tabs, VolumeField } from "../../ui/controls";
 import { CardSettings } from "./CardSettings";
 import { pace } from "./figures";
 import { MovesSettings } from "./MovesSettings";
 import { usePlaybackValue, type Playback } from "./playback";
+
+type Part = "look" | "motion" | "time";
+const PARTS: Record<Part, string> = { look: "Apparence", motion: "Mouvement", time: "Durée et son" };
+/** Reste sur la même page de réglages d'un élément à l'autre. */
+let lastPart: Part = "look";
 
 interface Props {
   layer: Layer;
@@ -35,6 +41,11 @@ const only = (labels: Record<Entrance, string>, kept: (key: Entrance) => boolean
 
 export function LayerSettings({ layer, asset, frame, total, playback, placed, onDraft, onSave: set, onPose, onArrange, onLook, onDelete, onClose }: Props) {
   const { card } = layer;
+  const [part, setPart] = useState<Part>(lastPart);
+  const show = (next: Part) => {
+    lastPart = next;
+    setPart(next);
+  };
   const time = usePlaybackValue(playback, (p) => (layer.moves.length > 0 ? Math.round(p.time / 40) * 40 : 0));
   const pose = poseAt(layer, time);
   const name = coverTitle(layer);
@@ -56,11 +67,19 @@ export function LayerSettings({ layer, asset, frame, total, playback, placed, on
     <>
       <header>
         <h2 className="ellipsis" title={name}>{name}</h2>
-        <IconButton label="Fermer" icon={X} onClick={onClose} />
+        <span className="head-tools">
+          {under && <IconButton label={`Même début et même fin que le plan ${under.number}`} icon={AlignLeft} onClick={() => set({ startMs: under.start, durationMs: Math.min(under.end - under.start, longest ?? Infinity) })} />}
+          <IconButton label="Commencer au curseur de lecture" icon={CrosshairSimple} onClick={() => set({ startMs: Math.round(playback.time) })} />
+          <IconButton label="Supprimer (Suppr)" icon={Trash} onClick={onDelete} />
+          <IconButton label="Fermer" icon={X} onClick={onClose} />
+        </span>
       </header>
+      <Tabs<Part> label="Réglages de l’élément" value={part} options={PARTS} icons={{ look: card ? PaintBrush : SquaresFour, motion: Path, time: Clock }} onChange={show} />
+      {part === "look" && (
+        <>
       {card ? <CardSettings layer={layer} card={card} frame={frame} playback={playback} onDraft={onDraft} onSave={set} /> : (
         <div className="field">
-          <span className="legend">Disposition</span>
+          <span className="legend">Disposition<Hint>Tu peux aussi tirer l’élément sur l’image, et son coin pour l’agrandir.</Hint></span>
           <div className="arrangements">
             {(Object.keys(arrangementLabel) as Arrangement[]).map((kind) => {
               const { scene, layer: spot } = arrange(kind, frame);
@@ -75,38 +94,44 @@ export function LayerSettings({ layer, asset, frame, total, playback, placed, on
               );
             })}
           </div>
-          <p className="muted">Tu peux aussi tirer le calque sur l’image, et son coin pour l’agrandir.</p>
         </div>
       )}
       {(!card || card.figure === "icon" || layer.moves.length > 0) && <RangeField label="Taille" value={pose.w} min={0.05} max={2} step={0.01} format={percent} onDraft={(w) => onPose(sized(w), false)} onSave={(w) => onPose(sized(w), true)} />}
       <RangeField label="Opacité" value={Math.round(pose.opacity)} min={0} max={100} step={1} format={(v) => `${v} %`} onDraft={(opacity) => onPose({ opacity }, false)} onSave={(opacity) => onPose({ opacity }, true)} />
       <RangeField label="Rotation" value={Math.round(pose.rotation)} min={-180} max={180} step={1} format={(v) => `${v}°`} onDraft={(rotation) => onPose({ rotation }, false)} onSave={(rotation) => onPose({ rotation }, true)} />
-      <MovesSettings layer={layer} playback={playback} onSave={set} />
-      <Select label="Mélange avec l’image" value={layer.mode} options={modeLabel} onChange={(mode) => set({ mode })} />
-      {!card && <Tabs<Shape> label="Forme" value={layer.shape} options={shapeLabel} onChange={(shape) => set({ shape })} />}
+      <Select label="Mélange" value={layer.mode} options={modeLabel} onChange={(mode) => set({ mode })} />
+      {!card && <Tabs<Shape> label="Forme" value={layer.shape} options={shapeLabel} icons={{ rect: Square, rounded: AppWindow, circle: Circle }} onChange={(shape) => set({ shape })} />}
       {!card && <Select label="Fond à enlever" value={layer.key} options={keyLabel} onChange={(key) => set({ key })} />}
       {!card && <Button icon={PaintBrush} onClick={onLook}>Couleurs et effets</Button>}
+        </>
+      )}
+      {part === "motion" && (
+        <>
       <div className="form-pair">
         <Select label="Arrivée" value={layer.entrance} options={arrivals} onChange={enter} />
         <Select label="Départ" value={layer.exit} options={departures} onChange={(exit) => set({ exit })} />
         <Select label="Pendant" value={layer.idle} options={idleLabel} onChange={(idle) => set({ idle })} />
+        <SecondsField label="Mouvement (s)" value={layer.motionMs} max={5000} onSave={(motionMs) => set({ motionMs })} />
+      </div>
+      <MovesSettings layer={layer} playback={playback} onSave={set} />
+        </>
+      )}
+      {part === "time" && (
+        <>
+      <div className="form-pair">
         <SecondsField label="Début (s)" value={layer.startMs} onSave={(startMs) => set({ startMs })} />
         <SecondsField label="Durée (s)" value={layer.durationMs} min={300} max={longest} onSave={(durationMs) => set({ durationMs })} />
-        <SecondsField label="Mouvement (s)" value={layer.motionMs} max={5000} onSave={(motionMs) => set({ motionMs })} />
         {film && !layer.repeat && <SecondsField label="Commence à (s)" value={layer.inMs} max={Math.max(0, asset.durationMs - 300)} onSave={(inMs) => set({ inMs, durationMs: Math.min(layer.durationMs, asset.durationMs - inMs) })} />}
       </div>
       {film && (
         <label className="check">
           <input type="checkbox" checked={layer.repeat} onChange={(e) => set(e.target.checked ? { repeat: true, inMs: 0, durationMs: Math.max(300, total - layer.startMs) } : { repeat: false, durationMs: Math.min(layer.durationMs, asset.durationMs) })} />
-          Répéter jusqu’à la fin de la vidéo
+          Répéter jusqu’à la fin
         </label>
       )}
       {asset?.hasAudio && <VolumeField label="Son du calque" value={layer.volume} onSave={(volume) => set({ volume })} />}
-      <div className="buttons">
-        {under && <Button icon={AlignLeft} title="Même début et même fin que le plan en dessous" onClick={() => set({ startMs: under.start, durationMs: Math.min(under.end - under.start, longest ?? Infinity) })}>Caler sur le plan {under.number}</Button>}
-        <Button onClick={() => set({ startMs: Math.round(playback.time) })}>Placer au curseur</Button>
-        <Button icon={Trash} variant="danger" onClick={onDelete}>Supprimer</Button>
-      </div>
+        </>
+      )}
     </>
   );
 }

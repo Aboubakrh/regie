@@ -1,5 +1,5 @@
 import { useState, type DragEvent } from "react";
-import { CaretLeft, CaretRight, Plus } from "@phosphor-icons/react";
+import { CalendarDot, CaretLeft, CaretRight, Plus } from "@phosphor-icons/react";
 import { useRecords, useScriptStats } from "../../data/hooks";
 import { addDays, dayName, dayNumber, longDate, shortDate, today, weekOf } from "../../domain/dates";
 import { isLate, platformLabel, statusLabel } from "../../domain/labels";
@@ -26,7 +26,7 @@ export function WeekView({ onOpen, onCreate }: Props) {
       <header className="view-head">
         <h1>Semaine du {longDate(days[0])}</h1>
         <IconButton label="Semaine précédente" icon={CaretLeft} onClick={() => setAnchor(addDays(anchor, -7))} />
-        <Button onClick={() => setAnchor(now)} disabled={days.includes(now)}>
+        <Button icon={CalendarDot} onClick={() => setAnchor(now)} disabled={days.includes(now)}>
           Aujourd’hui
         </Button>
         <IconButton label="Semaine suivante" icon={CaretRight} onClick={() => setAnchor(addDays(anchor, 7))} />

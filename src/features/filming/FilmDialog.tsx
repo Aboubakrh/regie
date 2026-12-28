@@ -82,14 +82,13 @@ export function FilmDialog({ contentId, placed, first, onClose }: Props) {
   if (!current) return null;
   const done = state.taken?.sceneId === current.scene.id;
   return (
-    <Dialog title="Filmer avec le téléphone" onClose={onClose} wide>
+    <Dialog title="Filmer avec le téléphone" hint="Tu peux aussi filmer avec le bouton du téléphone : la vidéo arrive ici de la même façon. Une nouvelle prise remplace celle du plan, l’ancienne reste dans les fichiers." onClose={onClose} wide>
       <div className="film">
         <div className="film-phone">
           {phone.state === "ready" ? <PhoneScreen name={phone.wireless ? `${phone.name}, par Wi-Fi` : phone.name} /> : linking ? <Help link="searching" /> : <Help link={phone.state} />}
           {phone.state === "ready" && !phone.cableFree && (
             <>
-              <Button icon={WifiHigh} disabled={busy} onClick={() => change(gateway.freeCable())}>{linking ? "Liaison en cours" : "Filmer sans câble"}</Button>
-              <p className="muted">Passe par le Wi-Fi et libère le port USB, pour un micro par exemple.</p>
+              <Button icon={WifiHigh} title="Passe par le Wi-Fi et libère le port USB, pour un micro par exemple" disabled={busy} onClick={() => change(gateway.freeCable())}>{linking ? "Liaison en cours" : "Filmer sans câble"}</Button>
             </>
           )}
           {phone.state === "ready" && phone.cableFree && !phone.wireless && <p role="status">Le Wi-Fi est prêt : débranche le câble et mets ton micro.</p>}
@@ -112,7 +111,7 @@ export function FilmDialog({ contentId, placed, first, onClose }: Props) {
             ) : done ? (
               <p className="line"><Check size={18} aria-hidden /> {state.taken!.title} est sur ce plan.</p>
             ) : current.asset ? (
-              <p className="muted">Ce plan a déjà un fichier. Une nouvelle prise le remplace, l’ancien reste dans les fichiers.</p>
+              <p className="muted">Ce plan a déjà un fichier.</p>
             ) : null}
             {state.error && <p className="form-error" role="alert">{state.error}</p>}
           </div>
@@ -123,7 +122,6 @@ export function FilmDialog({ contentId, placed, first, onClose }: Props) {
             {done && index < placed.length - 1 && <Button icon={CaretRight} disabled={busy} onClick={() => go(1)}>Plan suivant</Button>}
             {phone.state === "ready" && <Button icon={ArrowsClockwise} disabled={busy} onClick={() => void attempt(gateway.filmingCamera())}>Rouvrir la caméra</Button>}
           </div>
-          <p className="muted">Tu peux aussi filmer avec le bouton du téléphone : la vidéo arrive ici de la même façon.</p>
         </div>
       </div>
     </Dialog>

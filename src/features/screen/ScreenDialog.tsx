@@ -40,7 +40,7 @@ export function ScreenDialog({ contentId, target, onClose }: Props) {
   };
   const named = (all: Device[]) => Object.fromEntries(all.map(({ id, name }) => [id, name]));
   return (
-    <Dialog title="Filmer l’écran" onClose={onClose}>
+    <Dialog title="Filmer l’écran" hint="Pour TikTok, grossis ton éditeur (police 22 à 24) et garde une fenêtre étroite. Tu choisiras ensuite la partie à montrer. Pour arrêter, rouvre Régie ou utilise son icône près de l’horloge." onClose={onClose}>
       {!choice ? (
         <div className="stack" role="status" aria-label="Chargement"><Skeleton height={34} /><Skeleton height={34} /></div>
       ) : (
@@ -63,8 +63,6 @@ export function ScreenDialog({ contentId, target, onClose }: Props) {
             <input type="checkbox" checked={hide} onChange={(e) => setHide(e.target.checked)} />
             Cacher Régie pendant l’enregistrement
           </label>
-          <p className="muted">Pour TikTok, grossis ton éditeur (police 22 à 24) et garde une fenêtre étroite. Tu choisiras ensuite la partie à montrer.</p>
-          <p className="muted">Pour arrêter : rouvre Régie, ou utilise son icône près de l’horloge{choice.askedBySystem ? ", ou le bouton de partage de ton bureau" : ""}.</p>
           <div className="buttons">
             <Button variant="primary" icon={Record} disabled={!choice.askedBySystem && !source} onClick={start}>Commencer</Button>
             <Button onClick={onClose}>Annuler</Button>

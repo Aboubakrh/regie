@@ -67,7 +67,7 @@ export function Sidebar({ section, onChange, narrow }: { section: Section; onCha
     <nav className="sidebar" aria-label="Navigation principale">
       <div className="brand">
         <span className="nav-label">Régie</span>
-        {!narrow && <PanelToggle panel="menu" />}
+        {!narrow && <PanelToggle panel="nav" />}
       </div>
       <div className="nav">
         {ITEMS.map(([id, Glyph]) => (

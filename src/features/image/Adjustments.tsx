@@ -2,7 +2,7 @@ import { useEffect, useRef, type RefObject } from "react";
 import { ArrowCounterClockwise, CopySimple, Eye } from "@phosphor-icons/react";
 import { PLAIN, isPlain } from "../../domain/picture";
 import type { Grade, Look } from "../../domain/types";
-import { Button, RangeField } from "../../ui/controls";
+import { IconButton, RangeField } from "../../ui/controls";
 import { Empty } from "../../ui/feedback";
 import { ImageSquare } from "@phosphor-icons/react";
 import type { Probe } from "../atelier/Picture";
@@ -57,17 +57,19 @@ export function Adjustments({ name, look, probe, comparing, onCompare, onDraft, 
   const plain = isPlain(grade) && look.effects.length === 0;
   return (
     <aside className="inspector" aria-label="Réglages de l’image">
-      <header><h2 className="ellipsis">{name}</h2></header>
+      <header>
+        <h2 className="ellipsis">{name}</h2>
+        <span className="head-tools">
+          <IconButton label={comparing ? "Voir le résultat" : "Voir l’original"} icon={Eye} aria-pressed={comparing} disabled={plain && !comparing} onClick={() => onCompare(!comparing)} />
+          {onEverywhere && <IconButton label="Appliquer à tous les plans" icon={CopySimple} onClick={onEverywhere} />}
+          <IconButton label="Tout remettre à zéro" icon={ArrowCounterClockwise} disabled={plain} onClick={() => onSave({ grade: PLAIN, effects: [] })} />
+        </span>
+      </header>
       <Histogram probe={probe} />
-      <Button icon={Eye} aria-pressed={comparing} disabled={plain && !comparing} onClick={() => onCompare(!comparing)}>{comparing ? "Voir le résultat" : "Voir l’original"}</Button>
       <h3>Lumière</h3>
       {LIGHT.map(slider)}
       <h3>Couleur</h3>
       {COLOR.map(slider)}
-      <div className="buttons">
-        <Button icon={ArrowCounterClockwise} disabled={plain} onClick={() => onSave({ grade: PLAIN, effects: [] })}>Tout remettre à zéro</Button>
-        {onEverywhere && <Button icon={CopySimple} onClick={onEverywhere}>Appliquer à tous les plans</Button>}
-      </div>
     </aside>
   );
 }

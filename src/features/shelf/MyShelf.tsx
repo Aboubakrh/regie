@@ -53,7 +53,7 @@ export function MyShelf({ urls, onUse, onOverlay }: Props) {
       {isError && <LoadError error={error} retry={() => void refetch()} />}
       {!data && !isError && <SkeletonRows count={5} />}
       {data && mine.length === 0 && (
-        <p className="muted">Garde ici tes sons, logos et images préférés : ils servent dans toutes tes vidéos, sur tous tes PC. Le marque-page d’un fichier ou d’un bruitage l’ajoute aussi.</p>
+        <p className="muted">Garde ici tes sons, logos et images préférés, pour toutes tes vidéos.</p>
       )}
       {mine.length > 1 && <FolderBar kind="asset" items={mine} open={open} onOpen={setOpen} />}
       {mine.length > 0 && found.length === 0 && <p className="muted">Rien de ce nom ici.</p>}

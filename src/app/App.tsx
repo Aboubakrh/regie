@@ -15,6 +15,7 @@ import { TasksView } from "../features/tasks/TasksView";
 import { TransfersView } from "../features/transfers/TransfersView";
 import { WeekView } from "../features/week/WeekView";
 import { useToast } from "../ui/feedback";
+import { Tooltips } from "../ui/Tooltips";
 import { Splitter, useMedia, usePanel } from "../ui/panels";
 import { startPage } from "../ui/preferences";
 import type { Section } from "../domain/types";
@@ -22,7 +23,7 @@ import { Sidebar } from "./Sidebar";
 
 export function App() {
   const toast = useToast();
-  const menu = usePanel("menu");
+  const menu = usePanel("nav");
   // Petite fenêtre ou grand texte : le menu se réduit à ses icônes.
   const narrow = useMedia("(max-width: 940px)");
   const compact = narrow || !menu.open;
@@ -56,9 +57,9 @@ export function App() {
   const create = (date = "") => setNewContent(date);
 
   return (
-    <div className={`shell ${compact ? "compact" : ""}`} style={{ "--menu": `${menu.size}px` } as CSSProperties}>
+    <div className={`shell ${compact ? "compact" : ""}`} style={{ "--nav": `${menu.size}px` } as CSSProperties}>
       <Sidebar section={section} onChange={go} narrow={narrow} />
-      {!compact && <Splitter panel="menu" />}
+      {!compact && <Splitter panel="nav" />}
       <main className="view">
         {contentId ? (
           <ContentEditor key={contentId} id={contentId} tab={tab} onTab={setTab} onOpen={openText} onBack={() => setContentId(null)} />
@@ -79,6 +80,7 @@ export function App() {
         )}
       </main>
       <ScreenStatus />
+      <Tooltips />
       {newContent !== null && (
         <NewContentDialog
           date={newContent}

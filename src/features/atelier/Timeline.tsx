@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { Code, BookmarkSimple, ImageSquare, Intersect, PencilLine, Plus, SpeakerHigh, SpeakerSlash, TextT, type Icon } from "@phosphor-icons/react";
+import { BookmarkSimple, Code, FilmStrip, ImageSquare, Intersect, Microphone, MusicNotes, PencilLine, Plus, SpeakerHigh, SpeakerSlash, Stack, TextT, Waveform, type Icon } from "@phosphor-icons/react";
 import { useWaveform, type MediaUrls } from "../../data/hooks";
 import { effectLabel, entranceLabel, filterLabel, idleLabel, modeLabel, trackLabel, transitionLabel } from "../../domain/labels";
 import { clock, coverKind, coverNames, coverTitle, laneVolume, lanesOf, type CoverKind, type Placed, isFilled } from "../../domain/timeline";
@@ -42,6 +42,16 @@ const CHUNK = 600;
 const EDGE = 36;
 
 /** Partie de la ligne de temps à dessiner, en pixels. */
+const TRACK_ICONS: Record<Track, Icon> = { voice: Microphone, music: MusicNotes, sfx: Waveform };
+
+/** « Texte 2 » : l'icône du texte, puis 2. */
+function CoverGlyph({ name }: { name: string }) {
+  const [, word, number] = name.match(/^(.*?)(?: (\d+))?$/)!;
+  const kind = (Object.keys(coverNames) as CoverKind[]).find((k) => coverNames[k] === word);
+  const Glyph = kind ? COVER_ICONS[kind] : Stack;
+  return <span className="lane-name"><Glyph size={18} aria-label={name} />{number && <small>{number}</small>}</span>;
+}
+
 interface View {
   from: number;
   to: number;
@@ -240,25 +250,26 @@ export function Timeline(props: Props) {
       />
       <div className="track-names">
         <div className="ruler-tools"></div>
-        <div className="mark-name">{free.length > 0 && "Repères"}</div>
+        <div className="mark-name">{free.length > 0 && <span data-tip="Repères"><BookmarkSimple size={15} aria-label="Repères" /></span>}</div>
         <div className="track-name adds">
           <Button icon={TextT} title="Poser un texte au curseur (T)" onClick={() => props.onAddCard("text")}>Texte</Button>
           <Button icon={PencilLine} title="Poser une flèche, un cadre ou un pictogramme au curseur" onClick={() => props.onAddCard("drawing")}>Dessin</Button>
           <Button icon={Code} title="Poser un éditeur où ton code se tape tout seul" onClick={() => props.onAddCard("code")}>Code</Button>
         </div>
         {covers.slice(1).map((lane) => (
-          <div className={`track-name tall ${lane === activeCover ? "active" : ""}`} key={lane} title="Une piste plus haute passe par-dessus les autres"><span className="ellipsis">{names[lane]}</span></div>
+          <div className={`track-name tall ${lane === activeCover ? "active" : ""}`} key={lane} data-tip={`${names[lane]}. Une piste plus haute passe devant les autres`}><CoverGlyph name={names[lane]} /></div>
         ))}
         <div className={`track-name plans ${selection?.type === "scene" ? "active" : ""}`}>
-          Plans
-          <Button icon={Plus} onClick={props.onAddScene}>Plan</Button>
+          <span data-tip="Plans"><FilmStrip size={18} aria-label="Plans" /></span>
+          <IconButton label="Ajouter un plan" icon={Plus} onClick={props.onAddScene} />
         </div>
         {rows.map((lane) => {
+          const Glyph = TRACK_ICONS[lane.track];
           const several = rows.filter((l) => l.track === lane.track).length > 1;
           const name = `${trackLabel[lane.track]}${several ? ` ${lane.index + 1}` : ""}`;
           return (
             <div className="track-name" key={laneId(lane)}>
-              <button type="button" className="ellipsis" aria-pressed={selection?.type === "lane" && selection.id === laneId(lane)} title={`Régler la piste ${name}`} onClick={() => onSelect({ type: "lane", id: laneId(lane) })}>{name}</button>
+              <button type="button" className="lane-name" aria-pressed={selection?.type === "lane" && selection.id === laneId(lane)} aria-label={`Régler la piste ${name}`} data-tip={`Régler la piste ${name}`} onClick={() => onSelect({ type: "lane", id: laneId(lane) })}><Glyph size={18} aria-hidden />{several && <small>{lane.index + 1}</small>}</button>
               {lane.index === 0 && <IconButton label={`Ajouter une piste ${trackLabel[lane.track]}`} icon={Plus} onClick={() => props.onAddLane(lane.track)} />}
               <IconButton label={lane.muted ? `Remettre le son de ${name}` : `Couper le son de ${name}`} aria-pressed={lane.muted} icon={lane.muted ? SpeakerSlash : SpeakerHigh} onClick={() => props.onMute(lane)} />
             </div>
@@ -295,7 +306,6 @@ export function Timeline(props: Props) {
                 if (type === "asset") props.onAddLayer(id, snapped(timeAt(e.clientX), edges()), lane);
               }}
             >
-              {row === 0 && layers.length > 0 && <span className="track-hint">Piste libre : glisse un élément ici pour le passer devant</span>}
               {lane === 0 && layers.length === 0 && <span className="track-hint">Glisse ici une image, un GIF ou une vidéo à poser par-dessus les plans</span>}
               {layers.filter((l) => l.lane === lane).map((layer) => {
                 const asset = assets.find((a) => a.id === layer.assetId);

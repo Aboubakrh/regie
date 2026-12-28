@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
-import { ArrowsIn, Crosshair, CursorClick, Trash, UserFocus } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, ArrowsIn, Crosshair, CursorClick, Trash, UserFocus } from "@phosphor-icons/react";
 import { useJobs, type MediaUrls } from "../../data/hooks";
 import { CENTERED, windowAt, windowOf, type Size } from "../../domain/picture";
 import { clock, type Placed } from "../../domain/timeline";
 import type { Framing, Patch } from "../../domain/types";
-import { Button, IconButton, Progress, RangeField } from "../../ui/controls";
+import { Button, Hint, IconButton, Progress, RangeField } from "../../ui/controls";
 import { useBoxSize } from "./Picture";
 import { usePlaybackValue, type Playback } from "./playback";
 
@@ -78,7 +78,7 @@ export function FramingPad({ placed, target, urls, playback, onDraft, onSave, on
   const index = current ? points.indexOf(current) : -1;
   return (
     <div className="framing">
-      <span className="legend">Partie montrée</span>
+      <span className="legend">Partie montrée<Hint>{follows && index === -1 ? "Déplace le cadre ici pour créer un point." : "Tire le cadre. Pour suivre l’action à la main : avance le curseur de lecture, ajoute un point, puis déplace le cadre."}</Hint></span>
       <div
         ref={box}
         className="framing-pad"
@@ -122,7 +122,7 @@ export function FramingPad({ placed, target, urls, playback, onDraft, onSave, on
           Point à {clock(start + at)}
         </Button>
         <Button icon={ArrowsIn} title="Avance doucement vers l’image pendant tout le plan" onClick={() => onSave({ framing: [{ ...now, atMs: 0 }, { ...now, zoom: Math.min(12, now.zoom * 1.25), atMs: scene.durationMs }] })}>Zoom lent</Button>
-        {points.length > 0 && <Button onClick={() => onSave({ framing: [] })}>Recentrer</Button>}
+        {points.length > 0 && <Button icon={ArrowCounterClockwise} onClick={() => onSave({ framing: [] })}>Recentrer</Button>}
       </div>
       {asset.category === "video" && (
         <div className="follow">
@@ -135,11 +135,9 @@ export function FramingPad({ placed, target, urls, playback, onDraft, onSave, on
               <Button icon={UserFocus} title="Face caméra : ton visage reste dans l’image, dans tous les formats" onClick={() => void onFollow("face", everywhere)}>Suivre le visage</Button>
             </div>
           )}
-          {several && !looking && <label className="check"><input type="checkbox" checked={everywhere} onChange={(e) => setEverywhere(e.target.checked)} /> Sur tous les plans filmés</label>}
+          {several && !looking && <label className="check"><input type="checkbox" checked={everywhere} onChange={(e) => setEverywhere(e.target.checked)} /> Tous les plans filmés</label>}
         </div>
       )}
-      {!follows && <p className="muted">Ou à la main : place le curseur de lecture plus loin, ajoute un point, puis déplace le cadre.</p>}
-      {follows && index === -1 && <p className="muted">Déplace le cadre ici pour créer un point.</p>}
     </div>
   );
 }

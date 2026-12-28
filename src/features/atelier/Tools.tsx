@@ -8,7 +8,7 @@ import { history, useHistory } from "../history";
 export type Tool = "select" | "blade" | "marker" | "slip";
 
 const TOOLS: Record<Tool, { name: string; key: string; icon: Icon; hint: string }> = {
-  select: { name: "Choisir", key: "V", icon: Cursor, hint: "" },
+  select: { name: "Choisir", key: "V", icon: Cursor, hint: "Clique, glisse, ou tire un bord" },
   blade: { name: "Ciseaux", key: "C", icon: Scissors, hint: "Clique pour couper. Maj : toutes les pistes. Échap : finir." },
   marker: { name: "Repère", key: "R", icon: BookmarkSimple, hint: "Clique sur un bloc ou une piste. Tire : un passage. Échap : finir." },
   slip: { name: "Contenu", key: "G", icon: ArrowsHorizontal, hint: "Tire dans un bloc pour changer son passage. Échap : finir." },
@@ -46,11 +46,11 @@ export function ToolBar({ tool, chosen, deletable, zoomed, closest, onZoom, onTo
       </div>
       <div className="modes">
         {(Object.keys(TOOLS) as Tool[]).map((id) => {
-          const { name, key, icon: Glyph } = TOOLS[id];
+          const { name, key, icon: Glyph, hint } = TOOLS[id];
           return (
-            <button type="button" key={id} aria-pressed={tool === id} aria-label={`${name} (${key})`} title={`${name} (${key})`} onClick={() => onTool(id)}>
-              <Glyph size={17} aria-hidden />
-              <span>{name}</span>
+            <button type="button" key={id} aria-pressed={tool === id} aria-label={`${name} (${key})`} data-tip={`${name} (${key})`} data-more={hint} onClick={() => onTool(id)}>
+              <Glyph size={18} aria-hidden />
+              <span className="sr-only">{hint}</span>
             </button>
           );
         })}
@@ -65,7 +65,7 @@ export function ToolBar({ tool, chosen, deletable, zoomed, closest, onZoom, onTo
       <div>
         <IconButton label={magnet ? "Ne plus aimanter les bords (N)" : "Aimanter les bords (N)"} icon={Magnet} aria-pressed={magnet} onClick={() => setPreferences({ magnet: !magnet })} />
       </div>
-      <p className="ellipsis" role="status" title={TOOLS[tool].hint}>{TOOLS[tool].hint}</p>
+      <p />
       <div>
         <IconButton label="Voir plus large (Ctrl + molette)" icon={MagnifyingGlassMinus} disabled={!zoomed} onClick={() => onZoom(1 / 1.6)} />
         <IconButton label="Voir tout le montage (F)" icon={ArrowsOutLineHorizontal} disabled={!zoomed} onClick={() => onZoom(null)} />

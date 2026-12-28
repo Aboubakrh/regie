@@ -1,11 +1,11 @@
 import { useEffect, useRef } from "react";
-import { BoundingBox, CrosshairSimple, Eraser, Highlighter, Keyboard, Terminal, Trash, type Icon } from "@phosphor-icons/react";
+import { BoundingBox, CrosshairSimple, Eraser, Highlighter, Keyboard, Moon, Sun, Terminal, Trash, type Icon } from "@phosphor-icons/react";
 import { addStep, fitCode, followText, SMALL_LETTERS, typing } from "../../domain/code";
 import { codeActionLabel } from "../../domain/labels";
 import type { Size } from "../../domain/picture";
 import { linesOf } from "../../domain/svg";
 import type { Card, Code, CodeAction, CodeStep, Layer, Patch } from "../../domain/types";
-import { Button, DraftArea, IconButton, RangeField, SecondsField, Tabs } from "../../ui/controls";
+import { Button, DraftArea, Hint, IconButton, RangeField, SecondsField, Tabs } from "../../ui/controls";
 import { usePlaybackValue, type Playback } from "./playback";
 
 const ACTIONS: Record<CodeAction, { icon: Icon; hint: string }> = {
@@ -70,12 +70,11 @@ export function CodeSettings({ layer, card, code, frame, playback, onDraft, onSa
         <DraftArea label="Code" value={card.text} rows={6} wrap="off" spellCheck={false} placeholder="Colle ton code ici" onSave={(text) => change(text, { ...code, steps: followText(code.steps, card.text, text) })} />
       </div>
       <DraftArea label="Nom du fichier" singleLine value={code.name} placeholder="app.js" onSave={(name) => change(card.text, { ...code, name })} />
-      <Tabs label="Couleurs de l’éditeur" value={code.dark ? "dark" : "light"} options={{ light: "Clair", dark: "Sombre" }} onChange={(look) => onSave({ card: { ...card, code: { ...code, dark: look === "dark" } } })} />
+      <Tabs label="Couleurs de l’éditeur" value={code.dark ? "dark" : "light"} options={{ light: "Éditeur clair", dark: "Éditeur sombre" }} icons={{ light: Sun, dark: Moon }} onChange={(look) => onSave({ card: { ...card, code: { ...code, dark: look === "dark" } } })} />
       <RangeField label="Taille des lettres" value={card.size} min={0.015} max={0.08} step={0.001} format={(v) => `${Math.round(v * 1000) / 10} %`} onDraft={(size) => onDraft(sized(size))} onSave={(size) => onSave(sized(size))} />
       {card.size < SMALL_LETTERS && <p className="notice">Les lettres seront petites sur un téléphone. Raccourcis les lignes trop longues, ou montre le code en deux fois.</p>}
       <div className="field">
-        <span className="legend">Étapes</span>
-        <p className="muted">Sélectionne des lignes dans le code, place le curseur de lecture, puis choisis ce qui se passe.</p>
+        <span className="legend">Étapes<Hint>Sélectionne des lignes dans le code, place le curseur de lecture, puis choisis ce qui se passe.</Hint></span>
         <div className="code-actions">
           {(Object.keys(ACTIONS) as CodeAction[]).map((action) => (
             // Le clic ne doit pas faire perdre la sélection.

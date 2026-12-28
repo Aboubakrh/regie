@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { FilmStrip, Plus, Trash } from "@phosphor-icons/react";
+import { CopySimple, FilmStrip, Plus, Trash } from "@phosphor-icons/react";
 import { gateway } from "../../data/gateway";
 import { useMediaUrls, useStrip } from "../../data/hooks";
 import { blendLabel, transitionLabel } from "../../domain/labels";
 import type { Placed } from "../../domain/timeline";
 import { NATIVE } from "../../domain/transitions";
 import type { Aspect, Asset, Patch } from "../../domain/types";
-import { Button, IconButton, RangeField, Select } from "../../ui/controls";
+import { Button, Hint, IconButton, RangeField, Select } from "../../ui/controls";
 import { useToast } from "../../ui/feedback";
 import { usePatch } from "../usePatch";
 import { useUndoableRemove } from "../useUndoableRemove";
@@ -16,8 +16,6 @@ interface Props {
   placed: Placed;
   models: Asset[];
   aspect: Aspect;
-  /** Demande venue de la ligne de temps : ouvre et montre ce bloc. */
-  asked: object | null;
   /** Joue le passage dans l'aperçu. */
   onPreview: () => void;
   /** Donne la même transition à tous les autres plans. */
@@ -26,18 +24,12 @@ interface Props {
 
 const seconds = (ms: number) => `${(ms / 1000).toLocaleString("fr-FR", { minimumFractionDigits: 1 })} s`;
 
-export function TransitionSettings({ placed, models, aspect, asked, onPreview, onEverywhere }: Props) {
+export function TransitionSettings({ placed, models, aspect, onPreview, onEverywhere }: Props) {
   const { scene, number } = placed;
   const patch = usePatch("scene");
   const patchAsset = usePatch("asset");
   const remove = useUndoableRemove("asset");
   const toast = useToast();
-  const block = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    if (!asked || !block.current) return;
-    block.current.open = true;
-    block.current.scrollIntoView({ block: "start" });
-  }, [asked]);
   const [importing, setImporting] = useState(false);
   const model = scene.transition === "custom" ? models.find((m) => m.id === scene.transitionAsset) : undefined;
   const choose = (change: Patch<"scene">) => void patch(scene.id, change).then(onPreview);
@@ -51,9 +43,12 @@ export function TransitionSettings({ placed, models, aspect, asked, onPreview, o
   };
   const name = scene.transition === "custom" ? (model ? model.title : "modèle supprimé") : transitionLabel[scene.transition];
   return (
-    <details ref={block} className="fine transitions" open={scene.transition !== "none"}>
-      <summary>Transition : {name}</summary>
-      <p className="muted">{number === 1 ? "Le premier plan arrive depuis le noir." : `Du plan ${number - 1} au plan ${number}. La durée de la vidéo ne change pas.`}</p>
+    <div className="transitions">
+      <div className="line">
+        <strong className="ellipsis">{name}</strong>
+        <Hint>{number === 1 ? "Le premier plan arrive depuis le noir." : `Du plan ${number - 1} au plan ${number}. La durée de la vidéo ne change pas.`}</Hint>
+        {scene.transition !== "none" && <IconButton label="Mettre entre tous les plans" icon={CopySimple} onClick={onEverywhere} />}
+      </div>
       <div className="transition-grid">
         <button type="button" aria-pressed={scene.transition === "none"} onClick={() => choose({ transition: "none" })}>
           <span className="sample cut" aria-hidden />
@@ -67,8 +62,7 @@ export function TransitionSettings({ placed, models, aspect, asked, onPreview, o
         ))}
       </div>
       <div className="field">
-        <span className="legend">Mes modèles</span>
-        {models.length === 0 && <p className="muted">Vidéos de transition à fond noir, vert ou transparent, et masques en noir et blanc.</p>}
+        <span className="legend">Mes modèles<Hint>Vidéos de transition à fond noir, vert ou transparent, et masques en noir et blanc.</Hint></span>
         <div className="transition-grid">
           {models.map((asset) => (
             <ModelButton key={asset.id} asset={asset} aspect={aspect} pressed={model?.id === asset.id} onClick={() => choose({ transition: "custom", transitionAsset: asset.id })} />
@@ -83,12 +77,9 @@ export function TransitionSettings({ placed, models, aspect, asked, onPreview, o
         </div>
       )}
       {scene.transition !== "none" && (
-        <>
-          <RangeField label="Durée" value={scene.transitionMs} min={100} max={3000} step={100} format={seconds} onSave={(transitionMs) => choose({ transitionMs })} />
-          <Button onClick={onEverywhere}>Mettre entre tous les plans</Button>
-        </>
+        <RangeField label="Durée" value={scene.transitionMs} min={100} max={3000} step={100} format={seconds} onSave={(transitionMs) => choose({ transitionMs })} />
       )}
-    </details>
+    </div>
   );
 }
 

@@ -72,7 +72,6 @@ export function FolderBar({ kind, items, open, onOpen }: BarProps) {
       ))}
       <button type="button" className="new" disabled={items.length === 0} title="Nouveau dossier" onClick={() => setCreating(true)}>
         <FolderSimplePlus size={16} aria-hidden />
-        {names.length === 0 && "Nouveau dossier"}
       </button>
       {shown !== null && (
         <span className="folder-tools">

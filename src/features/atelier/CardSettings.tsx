@@ -1,3 +1,4 @@
+import { TextAlignLeft, TextAlignCenter, TextAlignRight } from "@phosphor-icons/react";
 import { useEffect, useRef } from "react";
 import { cardSvg, fitText } from "../../domain/card";
 import { alignLabel, backingLabel, figureLabel, fontLabel } from "../../domain/labels";
@@ -65,7 +66,7 @@ function TextSettings({ layer, card, frame, onDraft, onSave }: Props) {
       <RangeField label="Taille" value={card.size} min={0.02} max={0.4} step={0.005} format={(v) => `${Math.round(v * 1000) / 10} %`} onDraft={(size) => onDraft(sized(size))} onSave={(size) => onSave(sized(size))} />
       <Swatches label="Couleur du texte" value={card.color} options={COLORS} free onChange={(color) => onSave({ card: { ...card, color } })} />
       {card.backing !== "none" && <Swatches label={card.backing === "plate" ? "Couleur de la plaque" : "Couleur du contour"} value={card.back} options={BACKS} free onChange={(back) => onSave({ card: { ...card, back } })} />}
-      {card.text.includes("\n") && <Tabs<Align> label="Alignement" value={card.align} options={alignLabel} onChange={(align) => onSave({ card: { ...card, align } })} />}
+      {card.text.includes("\n") && <Tabs<Align> label="Alignement" value={card.align} options={alignLabel} icons={{ left: TextAlignLeft, center: TextAlignCenter, right: TextAlignRight }} onChange={(align) => onSave({ card: { ...card, align } })} />}
     </>
   );
 }

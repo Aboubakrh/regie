@@ -75,7 +75,7 @@ export function MusicDialog({ contentId, total, urls, onUse, onClose }: Props) {
   };
   const url = draft && urls.file(draft.hash);
   return (
-    <Dialog title="Créer une musique" onClose={onClose}>
+    <Dialog title="Créer une musique" hint="Musique originale, composée sur ton PC : tu peux l’utiliser dans tes vidéos sans licence." onClose={onClose}>
       <div className="form">
         <div className="genres" role="radiogroup" aria-label="Style">
           {(Object.entries(GENRES) as [Genre, (typeof GENRES)[Genre]][]).map(([id, { name, hint, bpm: usual }]) => (
@@ -101,7 +101,6 @@ export function MusicDialog({ contentId, total, urls, onUse, onClose }: Props) {
         </div>
         {url && <audio className="take-player" src={url} controls autoPlay />}
         {typeof state === "object" && <p className="form-error" role="alert">{state.error}</p>}
-        <p className="muted">Musique originale, composée sur ton PC : tu peux l’utiliser dans tes vidéos sans licence.</p>
         <div className="form-actions">
           <Button variant={draft ? "plain" : "primary"} icon={draft ? ArrowsClockwise : MusicNotes} disabled={state === "busy"} onClick={() => void compose()}>
             {state === "busy" ? "Composition en cours" : draft ? "Autre version" : "Composer"}

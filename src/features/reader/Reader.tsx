@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { CaretLeft, CaretRight, Microphone, Minus, Pause, Play, Plus, SkipBack, X } from "@phosphor-icons/react";
+import { BookOpen, CaretLeft, CaretRight, Microphone, Minus, Pause, Play, Plus, Scroll, SkipBack, X } from "@phosphor-icons/react";
 import { useScriptStats, useSettings } from "../../data/hooks";
 import type { Content } from "../../domain/types";
 import { Button, IconButton, RangeField, Tabs } from "../../ui/controls";
@@ -54,7 +54,7 @@ export function Reader({ content, recording, onClose }: Props) {
         <h1>{content.title}</h1>
         <span className="muted nowrap">{words} mots, {duration}</span>
         <div className="end">
-          <Tabs label="Présentation" value={mode} options={MODES} onChange={setMode} />
+          <Tabs label="Présentation" value={mode} options={MODES} icons={{ book: BookOpen, prompter: Scroll }} onChange={setMode} />
           <IconButton label="Texte plus petit" icon={Minus} disabled={size <= TEXT.min} onClick={() => resize(-TEXT.step)} />
           <IconButton label="Texte plus grand" icon={Plus} disabled={size >= TEXT.max} onClick={() => resize(TEXT.step)} />
           {!microphone && <Button icon={Microphone} onClick={() => setMicrophone(true)}>Enregistrer ma voix</Button>}

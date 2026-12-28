@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Scissors } from "@phosphor-icons/react";
+import { CopySimple, Ear, Scissors } from "@phosphor-icons/react";
 import { gateway } from "../../data/gateway";
 import type { Cue, Patch, Treatment } from "../../domain/types";
 import { RAW, VOICE_PRESETS, sameTreatment } from "../../domain/voice";
@@ -68,11 +68,11 @@ export function VoiceSettings({ cue, voices, playback, patch }: Props) {
         </label>
       </details>
       <div className="buttons">
-        {!sameTreatment(treatment, RAW) && <Button aria-pressed={original} title="Bascule entre ta voix d’origine et la voix traitée" onClick={() => playback.compare(!original)}>
+        {!sameTreatment(treatment, RAW) && <Button icon={Ear} aria-pressed={original} title="Bascule entre ta voix d’origine et la voix traitée" onClick={() => playback.compare(!original)}>
           {original ? "Tu entends l’original" : "Écouter l’original"}
         </Button>}
         <Button icon={Scissors} disabled={cutting} onClick={() => void cut()}>{cutting ? "Coupe en cours" : "Retirer les silences"}</Button>
-        {others.length > 0 && <Button onClick={() => others.forEach((v) => patch(v.id, { treatment }))}>Appliquer à toutes les voix</Button>}
+        {others.length > 0 && <Button icon={CopySimple} onClick={() => others.forEach((v) => patch(v.id, { treatment }))}>Appliquer à toutes les voix</Button>}
       </div>
     </>
   );

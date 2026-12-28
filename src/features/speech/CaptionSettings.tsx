@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ClosedCaptioning, TextAlignLeft } from "@phosphor-icons/react";
+import { ClosedCaptioning, Stop, TextAlignLeft } from "@phosphor-icons/react";
 import { gateway } from "../../data/gateway";
 import { useJobs, useSpeech } from "../../data/hooks";
 import { withText } from "../../domain/captions";
@@ -53,7 +53,7 @@ export function CaptionSettings({ content, asset, onSeek }: Props) {
           {job ? (
             <div className="line">
               <Progress value={job.progress} label="Transcription" />
-              <Button onClick={() => void gateway.cancelTranscription()}>Arrêter</Button>
+              <Button icon={Stop} onClick={() => void gateway.cancelTranscription()}>Arrêter</Button>
             </div>
           ) : (
             <>

@@ -43,9 +43,8 @@ export function SuggestDialog({ suggestions, urls, onPlace, onShow, onClose }: P
   };
   const nameOf = (id: string) => data?.find((e) => e.id === id)?.name ?? id;
   return (
-    <Dialog title="Sons proposés" onClose={onClose} wide>
+    <Dialog title="Sons proposés" hint="Décoche ce que tu ne veux pas. Chaque son est calé pour que son moment le plus fort tombe sur l’action." onClose={onClose} wide>
       <div className="form">
-        <p className="muted">Décoche ce que tu ne veux pas. Chaque son est calé pour que son moment le plus fort tombe sur l’action.</p>
         {isError && <LoadError error={error} retry={() => void refetch()} />}
         {!data && !isError && <SkeletonRows count={5} />}
         {data && (

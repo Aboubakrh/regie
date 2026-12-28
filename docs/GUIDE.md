@@ -10,11 +10,19 @@ Régie t'accompagne de l'idée à la vidéo publiée : tu écris, tu découpes e
 
 Tout s'enregistre seul. Après une suppression, un bouton **Annuler** reste affiché quelques secondes.
 
+### Retrouver le nom d'une icône
+
+L'interface montre des icônes, pour laisser la place à ton travail. Pose la souris sur une icône : son nom s'affiche, avec son raccourci et une précision quand il y en a. Ce guide écrit ce nom en gras. Avec le clavier, la touche Tab fait la même chose.
+
+Un petit point d'interrogation à côté d'un titre cache une explication : pose la souris dessus, ou clique.
+
+Pour revoir les noms du menu en permanence, clique sur l'icône tout en haut à gauche.
+
 ## Produire une vidéo
 
 1. Ouvre la vidéo, puis l'onglet **Montage**.
 2. Clique sur **Découper le script** : tu obtiens un plan par phrase, avec sa durée estimée.
-3. Ajoute tes fichiers avec **Importer**, ou travaille dans le dossier de la vidéo avec **Dossier**.
+3. Ajoute tes fichiers avec **Importer des fichiers**, ou travaille dans le dossier de la vidéo avec **Ouvrir le dossier de la vidéo**.
 4. Place chaque fichier sur son plan, ajoute la voix et la musique, puis lance la lecture.
 5. Clique sur **Exporter** pour obtenir le fichier à publier.
 
@@ -34,7 +42,7 @@ Prépare le téléphone une seule fois :
 2. Reviens dans **Paramètres**, ouvre **Options de développement** et active **Débogage USB**.
 3. Branche le téléphone au PC et touche **Autoriser** quand il le demande.
 
-Ensuite, dans le montage, choisis un plan et clique sur **Filmer**. Régie ouvre la caméra du téléphone et montre son image à côté du texte à dire. Lance et arrête la prise depuis le PC ou avec le bouton du téléphone : la vidéo est copiée en pleine qualité, et se place sur le plan. Passe au plan suivant, ou refais la prise.
+Ensuite, dans le montage, choisis un plan et clique sur **Filmer avec le téléphone**. Régie ouvre la caméra du téléphone et montre son image à côté du texte à dire. Lance et arrête la prise depuis le PC ou avec le bouton du téléphone : la vidéo est copiée en pleine qualité, et se place sur le plan. Passe au plan suivant, ou refais la prise.
 
 Un clic sur l'image agit comme un doigt sur le téléphone, par exemple pour changer de caméra. La vidéo reste aussi sur le téléphone. Régie ne touche pas à tes autres vidéos ni à tes photos.
 
@@ -43,7 +51,7 @@ Un clic sur l'image agit comme un doigt sur le téléphone, par exemple pour cha
 Le téléphone n'a qu'un port USB ? Passe par le Wi-Fi :
 
 1. Mets le téléphone et le PC sur le même Wi-Fi.
-2. Branche le câble, clique sur **Filmer**, puis sur **Filmer sans câble**.
+2. Branche le câble, clique sur **Filmer avec le téléphone**, puis sur **Filmer sans câble**.
 3. Quand Régie dit que le Wi-Fi est prêt, débranche le câble et mets ton micro à la place.
 
 Régie retrouve ensuite le téléphone toute seule. Refais ces étapes s'il a redémarré ou changé de réseau. Une longue vidéo se copie moins vite que par le câble : reste près de la box.
@@ -58,7 +66,7 @@ Désactive **Débogage USB** quand tu ne t'en sers pas : un PC autorisé peut co
 
 Pour montrer du code, un terminal ou une capture de paquets :
 
-1. Dans le montage, choisis le plan à remplir, puis clique sur **Mon écran**.
+1. Dans le montage, choisis le plan à remplir, puis clique sur **Filmer mon écran**.
 2. Choisis l'écran, ton micro si tu parles en même temps, et où ranger la vidéo. Sous Linux, c'est ton bureau qui demande quoi montrer : l'écran entier ou une seule fenêtre.
 3. Clique sur **Commencer**. Régie se cache.
 4. Pour arrêter, rouvre Régie ou utilise son icône près de l'horloge. La vidéo se place sur le plan.
@@ -120,11 +128,11 @@ Relis toujours le texte. Le français, l'anglais et les autres grandes langues s
 
 ### Lire le script
 
-**Lire** ouvre le script en plein écran. En mode **Livre**, tourne les pages avec les flèches du clavier. En mode **Prompteur**, le texte monte tout seul à ta vitesse de parole. Les boutons moins et plus changent la taille du texte.
+**Lire le script** l'ouvre en plein écran. En mode **Livre**, tourne les pages avec les flèches du clavier. En mode **Prompteur**, le texte monte tout seul à ta vitesse de parole. Les boutons moins et plus changent la taille du texte.
 
 ### Enregistrer ta voix
 
-1. Clique sur **Ma voix** dans le montage, ou sur **Enregistrer ma voix** pendant la lecture.
+1. Clique sur **Enregistrer ma voix**, dans le montage ou pendant la lecture du script.
 2. Choisis ton micro et parle un peu : la jauge doit bouger.
 3. Clique sur **Commencer**. Après le décompte, le texte défile pendant que tu parles.
 4. **Terminer** te laisse réécouter, refaire ou garder la prise.
@@ -161,7 +169,7 @@ Le moment de chaque mot est estimé d'après sa longueur : il peut avoir un lég
 ### Ajouter des fondus et des transitions
 
 1. Passe sur la rangée des plans : un bouton apparaît à chaque coupe. Clique dessus.
-2. Choisis une transition. Elle se joue tout de suite dans l'aperçu.
+2. L'onglet **Transition** du plan s'ouvre. Choisis-en une : elle se joue tout de suite dans l'aperçu.
 3. Règle sa durée. **Mettre entre tous les plans** la pose partout.
 
 La durée de la vidéo ne change pas : la voix reste calée. Sur le premier plan, la transition part du noir. Pour finir en fondu, règle **Fondu au noir à la fin** dans les réglages du montage, visibles quand rien n'est choisi.
@@ -235,7 +243,7 @@ La page **Contenus** a les mêmes dossiers, pour regrouper tes vidéos par séri
 
 Tout ce qui est au-dessus de la rangée **Plans** s'affiche par-dessus la vidéo. La piste du haut passe devant les autres. Il reste toujours une **piste libre** en haut : glisse un élément dessus pour le passer devant tout le reste.
 
-Chaque piste prend le nom de ce qu'elle contient : **Texte**, **Dessin** ou **Images**.
+L'icône de chaque piste dit ce qu'elle contient : **Texte**, **Dessin**, **Code** ou **Images**.
 
 **Une image, une vidéo ou un GIF animé** : glisse le fichier sur une piste, ou utilise **Poser par-dessus les plans** dans la liste. Un GIF recommence tout seul.
 
@@ -291,20 +299,20 @@ Ouvre **Son**, en haut de l'écran. Chaque piste a son curseur de volume et son 
 - Clique sur le nom d'une piste pour ses réglages. **Son prêt à l'emploi** propose Voix claire, Voix de radio, Musique derrière la voix et d'autres.
 - L'égaliseur a quatre points : à gauche les graves, à droite les aigus. Tire vers le haut pour renforcer.
 - **Compression** garde la voix au même niveau.
-- Dans **Sortie**, **Volume visé à l'export** règle la vidéo à la force attendue par les réseaux (-14 LUFS), et **Mesurer la vidéo** donne le volume actuel.
+- Dans **Sortie**, **Volume visé à l'export** règle la vidéo à la force attendue par les réseaux (-14 LUFS), et **Mesurer le volume de la vidéo** donne le volume actuel.
 
 ### Ajouter de la musique
 
 Tu as deux possibilités :
 
-- **Musique** compose un morceau original sur ton PC : techno, house, afro, trap, lo-fi ou ambiance. Choisis le tempo, l'énergie et la durée, écoute, demande une autre version si besoin.
-- **Importer** ajoute un morceau que tu possèdes déjà. Vérifie que tu as le droit de l'utiliser dans tes vidéos.
+- **Composer une musique** crée un morceau original sur ton PC : techno, house, afro, trap, lo-fi ou ambiance. Choisis le tempo, l'énergie et la durée, écoute, demande une autre version si besoin.
+- **Importer des fichiers** ajoute un morceau que tu possèdes déjà. Vérifie que tu as le droit de l'utiliser dans tes vidéos.
 
 La musique se place sous la voix : elle baisse quand tu parles, remonte pendant les pauses et finit en fondu. Clique dessus pour changer tout cela, ou pour la répéter jusqu'à la fin.
 
 ### Ajouter des bruitages
 
-À gauche du montage, ouvre **Sons**. Régie contient plus de soixante bruitages : clavier, souris, apparitions, glissements, notifications, réussite, erreur, chocs, papier, ambiances. Ils marchent sans Internet, et tu peux les utiliser partout sans licence : ils sont fabriqués par Régie.
+À gauche du montage, ouvre **Bruitages de Régie**. Régie contient plus de soixante bruitages : clavier, souris, apparitions, glissements, notifications, réussite, erreur, chocs, papier, ambiances. Ils marchent sans Internet, et tu peux les utiliser partout sans licence : ils sont fabriqués par Régie.
 
 - Clique sur le triangle pour écouter, puis glisse le son sur une piste, ou clique sur **+** pour le placer au curseur.
 - Cherche avec un mot simple, comme « porte », « argent » ou « bug ».
@@ -312,13 +320,13 @@ La musique se place sous la voix : elle baisse quand tu parles, remonte pendant 
 
 ### Laisser Régie proposer des sons
 
-Dans **Sons**, clique sur **Proposer des sons**. Régie regarde ton montage et propose un glissement sur une transition, un pop quand un texte apparaît, le clavier quand un texte se tape, un marqueur quand un dessin se trace, ou un son de réussite sur une coche.
+Dans **Bruitages de Régie**, clique sur **Proposer des sons**. Régie regarde ton montage et propose un glissement sur une transition, un pop quand un texte apparaît, le clavier quand un texte se tape, un marqueur quand un dessin se trace, ou un son de réussite sur une coche.
 
 Écoute, choisis une autre variante, décoche ce que tu ne veux pas, puis place le reste. Un seul **Annuler** retire tout. Régie ne propose rien là où tu as déjà mis un bruitage, ni sur un simple fondu.
 
 ### Garder tes fichiers préférés
 
-**Ma bibliothèque** réunit les sons, logos et images qui servent dans toutes tes vidéos. Tu la trouves dans le menu **Bibliothèque**, et dans **Biblio** à gauche du montage.
+**Ma bibliothèque** réunit les sons, logos et images qui servent dans toutes tes vidéos. Tu la trouves dans le menu **Bibliothèque**, et dans l'onglet du même nom à gauche du montage.
 
 - **Ajouter** ou un fichier glissé sur la page y range un fichier. Dans une vidéo, le marque-page d'un fichier l'y copie.
 - Le crayon change le nom et les étiquettes, comme « intro » ou « client ». La recherche les retrouve.
@@ -327,7 +335,7 @@ Dans **Sons**, clique sur **Proposer des sons**. Régie regarde ton montage et p
 
 ### Chercher en ligne
 
-**En ligne** cherche des bruitages, des musiques et des images gratuits. Tu peux écrire en français : les mots courants sont traduits. Écoute ou regarde, puis place le résultat ou garde-le dans ta bibliothèque.
+**Chercher en ligne** cherche des bruitages, des musiques et des images gratuits. Tu peux écrire en français : les mots courants sont traduits. Écoute ou regarde, puis place le résultat ou garde-le dans ta bibliothèque.
 
 - **Sans rien régler**, tu as 10 recherches par jour. Pour en avoir plus, crée un accès gratuit dans **Paramètres**, partie **Recherche en ligne**.
 - **Pour les vidéos**, et davantage d'images, colle au même endroit une clé Pixabay, gratuite aussi.
@@ -359,12 +367,12 @@ Chaque son, chaque plan et chaque piste a son volume, de 0 à 200 %. Au-delà de
 
 ### Repartir d'une vidéo réussie
 
-Quand une vidéo te plaît, clique à côté dans la ligne de temps pour voir le volet **Montage**, puis sur **Garder l'habillage**. Coche les plans qui reviennent à chaque fois, comme l'intro et la fin. Le modèle retient aussi les textes, les dessins, la musique, les bruitages, les sous-titres et les volumes. Ta voix n'est pas reprise.
+Quand une vidéo te plaît, clique à côté dans la ligne de temps pour voir le volet **Montage**, puis sur **Garder l'habillage comme modèle**. Coche les plans qui reviennent à chaque fois, comme l'intro et la fin. Le modèle retient aussi les textes, les dessins, la musique, les bruitages, les sous-titres et les volumes. Ta voix n'est pas reprise.
 
 Pour la vidéo suivante :
 
 - **Partir d'un modèle**, tant qu'elle n'a pas de plans : ton script se découpe entre le début et la fin, et la musique prend la bonne durée.
-- **Reprendre un modèle**, si elle est déjà montée : tes plans ne bougent pas, le début se place avant et la fin après.
+- **Reprendre un modèle de vidéo**, si elle est déjà montée : tes plans ne bougent pas, le début se place avant et la fin après.
 
 Les fichiers du modèle vont dans la bibliothèque commune, dossier « Modèles ». Ne les y supprime pas.
 
@@ -384,7 +392,7 @@ Sans autre choix, le fichier va dans le dossier de la vidéo, sous-dossier `Mont
 
 À la fin, la vidéo s'ouvre dans le montage. **Ouvrir le dossier** te montre le fichier, et **Enregistrer sous** en fait une copie où tu veux, par exemple sur une clé USB. **Enregistrer sous** marche aussi pour chaque fichier de la vidéo : ouvre-le d'abord depuis la liste de gauche.
 
-**Formats, un fichier chacun** sort la même vidéo en vertical, en carré et en horizontal. Les textes et les images se replacent tout seuls, et deux moitiés d'écran l'une sur l'autre passent côte à côte. Regarde chaque format avant, avec les trois boutons sous l'image du montage : rien ne change dans ta vidéo. Pour garder ton visage dans le cadre partout, utilise **Suivre le visage**.
+**Formats** sort la même vidéo en vertical, en carré et en horizontal. Les textes et les images se replacent tout seuls, et deux moitiés d'écran l'une sur l'autre passent côte à côte. Regarde chaque format avant, avec les trois boutons sous l'image du montage : rien ne change dans ta vidéo. Pour garder ton visage dans le cadre partout, utilise **Suivre le visage**.
 
 Coche **Ajouter les sous-titres dans un fichier SRT** pour les donner à YouTube.
 

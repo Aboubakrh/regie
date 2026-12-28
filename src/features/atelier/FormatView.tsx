@@ -11,7 +11,7 @@ export function FormatView({ own, seen, onSee }: { own: Aspect; seen: Aspect; on
       {(Object.keys(ICONS) as Aspect[]).map((aspect) => {
         const Glyph = ICONS[aspect];
         const label = aspect === own ? `${aspectLabel[aspect]}, le format de la vidéo` : `Voir en ${aspectLabel[aspect].toLowerCase()}. Rien ne change dans la vidéo`;
-        return <button type="button" key={aspect} className="icon-button" aria-pressed={seen === aspect} aria-label={label} title={label} onClick={() => onSee(aspect)}><Glyph size={18} aria-hidden /></button>;
+        return <button type="button" key={aspect} className="icon-button" aria-pressed={seen === aspect} aria-label={label} data-tip={label} onClick={() => onSee(aspect)}><Glyph size={18} aria-hidden /></button>;
       })}
     </div>
   );

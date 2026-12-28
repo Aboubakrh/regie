@@ -1,6 +1,6 @@
 import { Play, Trash, X } from "@phosphor-icons/react";
 import type { Marker } from "../../domain/types";
-import { Button, DraftArea, IconButton, SecondsField } from "../../ui/controls";
+import { DraftArea, Hint, IconButton, SecondsField } from "../../ui/controls";
 
 interface Props {
   /** À sa place dans le montage. */
@@ -17,18 +17,18 @@ export function MarkerSettings({ marker, on, onSave, onPlay, onDelete, onClose }
   return (
     <>
       <header>
-        <h2 className="ellipsis">Repère</h2>
-        <IconButton label="Fermer" icon={X} onClick={onClose} />
+        <h2>Repère<Hint>{`${on ? `Posé sur ${on} : il le suit quand tu le déplaces ou le coupes. ` : ""}Pour marquer tout un passage, tire son bord droit ou donne-lui une durée.`}</Hint></h2>
+        <span className="head-tools">
+          {marker.durationMs > 0 && <IconButton label="Lire ce passage" icon={Play} onClick={onPlay} />}
+          <IconButton label="Supprimer (Suppr)" icon={Trash} onClick={onDelete} />
+          <IconButton label="Fermer" icon={X} onClick={onClose} />
+        </span>
       </header>
       <DraftArea label="Nom" singleLine value={marker.title} onSave={(title) => title.trim() && onSave({ title: title.trim() })} />
       <div className="form-pair">
         <SecondsField label="Début (s)" value={marker.startMs} onSave={(startMs) => onSave({ startMs })} />
         <SecondsField label="Durée (s)" value={marker.durationMs} onSave={(durationMs) => onSave({ durationMs })} />
       </div>
-      {on && <p className="muted">Posé sur {on} : il le suit quand tu le déplaces ou le coupes.</p>}
-      <p className="muted">Pour marquer tout un passage, tire le bord droit du repère ou donne-lui une durée.</p>
-      {marker.durationMs > 0 && <Button icon={Play} onClick={onPlay}>Lire ce passage</Button>}
-      <Button variant="danger" icon={Trash} onClick={onDelete}>Supprimer le repère</Button>
     </>
   );
 }

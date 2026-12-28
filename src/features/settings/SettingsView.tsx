@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { ArrowSquareOut, FolderOpen, X } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, ArrowSquareOut, FolderOpen, X } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { gateway } from "../../data/gateway";
 import { settingsKey, useFonts, useSettings, useSpeech } from "../../data/hooks";
@@ -8,7 +8,7 @@ import { formatLabel, platformLabel, sectionLabel, styleLabel } from "../../doma
 import type { Quality, Settings } from "../../domain/types";
 import { LANGUAGES, languageName } from "../../domain/languages";
 import { ModelNotice } from "../speech/ModelNotice";
-import { Button, DraftArea, Input, Select } from "../../ui/controls";
+import { Button, DraftArea, Hint, Input, Select } from "../../ui/controls";
 import { LoadError, SkeletonRows, useToast } from "../../ui/feedback";
 import { DEFAULTS, ZOOM, setPreferences, usePreferences, type Theme } from "../../ui/preferences";
 import { FontPicker } from "./FontPicker";
@@ -36,12 +36,12 @@ export function SettingsView() {
   );
 }
 
-function Line({ title, text, children }: { title: string; text?: string; children: ReactNode }) {
+function Line({ title, text, note, children }: { title: string; /** Derrière le point d’interrogation. */ text?: string; /** Toujours visible. */ note?: string; children: ReactNode }) {
   return (
     <div className="row setting">
       <div className="grow">
-        <strong>{title}</strong>
-        {text && <div className="muted">{text}</div>}
+        <strong className="hinted">{title}{text && <Hint>{text}</Hint>}</strong>
+        {note && <div className="muted">{note}</div>}
       </div>
       <div className="setting-control">{children}</div>
     </div>
@@ -52,8 +52,7 @@ function Check({ title, text, checked, onChange }: { title: string; text: string
   return (
     <label className="row setting">
       <span className="grow">
-        <strong>{title}</strong>
-        <span className="muted block">{text}</span>
+        <strong className="hinted">{title}<Hint>{text}</Hint></strong>
       </span>
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
     </label>
@@ -193,7 +192,7 @@ function OnlineSettings({ settings, onChange }: { settings: Settings; onChange: 
   return (
     <section className="section">
       <header><h2>Recherche en ligne</h2></header>
-      <Line title="Sons et images, Openverse" text={settings.openverseId ? "Accès créé. Il marche dès que tu as cliqué sur le lien reçu par e-mail." : "Marche sans rien faire, avec 10 recherches par jour. Pour en avoir plus, crée un accès gratuit : ton adresse est envoyée à Openverse, qui t’écrit pour la vérifier."}>
+      <Line title="Sons et images, Openverse" note={settings.openverseId ? "Accès créé" : "10 recherches par jour"} text={settings.openverseId ? "Accès créé. Il marche dès que tu as cliqué sur le lien reçu par e-mail." : "Marche sans rien faire, avec 10 recherches par jour. Pour en avoir plus, crée un accès gratuit : ton adresse est envoyée à Openverse, qui t’écrit pour la vérifier."}>
         {settings.openverseId ? (
           <Button onClick={() => onChange({ openverseId: "", openverseSecret: "" })}>Retirer</Button>
         ) : (
@@ -206,7 +205,7 @@ function OnlineSettings({ settings, onChange }: { settings: Settings; onChange: 
           </form>
         )}
       </Line>
-      <Line title="Images et vidéos, Pixabay" text={settings.pixabayKey ? "Clé enregistrée sur ce PC." : "Crée un compte gratuit sur Pixabay, puis copie ici la clé affichée sur leur page."}>
+      <Line title="Images et vidéos, Pixabay" note={settings.pixabayKey ? "Clé enregistrée" : undefined} text={settings.pixabayKey ? "Clé enregistrée sur ce PC." : "Crée un compte gratuit sur Pixabay, puis copie ici la clé affichée sur leur page."}>
         {settings.pixabayKey ? (
           <Button onClick={() => onChange({ pixabayKey: "" })}>Retirer</Button>
         ) : (
@@ -229,9 +228,9 @@ function OnlineSettings({ settings, onChange }: { settings: Settings; onChange: 
 
 function Folder({ title, path, custom, onChoose, onReset }: { title: string; path: string; custom: boolean; onChoose: () => void; onReset: () => void }) {
   return (
-    <Line title={title} text={path}>
-      {custom && <Button onClick={onReset}>Par défaut</Button>}
-      <Button icon={FolderOpen} onClick={onChoose}>Changer</Button>
+    <Line title={title} note={path}>
+      {custom && <Button icon={ArrowCounterClockwise} onClick={onReset}>Remettre le dossier par défaut</Button>}
+      <Button icon={FolderOpen} onClick={onChoose}>Choisir un autre dossier</Button>
     </Line>
   );
 }

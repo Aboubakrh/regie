@@ -1,11 +1,12 @@
-import { ArrowsHorizontal, BookmarksSimple, CopySimple, FilmStrip, PaintBrush, Plus, Scissors, Stamp, Trash, X } from "@phosphor-icons/react";
+import { ArrowsHorizontal, Article, BookmarksSimple, CheckCircle, Circle, CircleHalf, CopySimple, Crop, CrosshairSimple, FilmStrip, Intersect, PaintBrush, Plus, Scissors, SpeakerHigh, Stamp, Trash, X, type Icon } from "@phosphor-icons/react";
+import { useEffect, useState } from "react";
 import { gateway } from "../../data/gateway";
 import type { MediaUrls } from "../../data/hooks";
 import { aspectLabel, aspectRatio, busLabel, fitLabel, sceneStateLabel, trackLabel } from "../../domain/labels";
 import { clock, freeLane, isPicture, nextStep, productionOf, type Placed } from "../../domain/timeline";
 import { WHOLE, withSpeed } from "../../domain/picture";
 import type { Area, Aspect, Asset, Content, Cue, Lane, Patch, SceneState } from "../../domain/types";
-import { Button, DraftArea, IconButton, RangeField, SecondsField, Select, Tabs, VolumeField } from "../../ui/controls";
+import { Button, DraftArea, Hint, IconButton, Progress, RangeField, SecondsField, Select, Tabs, VolumeField } from "../../ui/controls";
 import { Swatches } from "../../ui/Swatches";
 import { useToast } from "../../ui/feedback";
 import { CaptionLook } from "../speech/CaptionLook";
@@ -72,31 +73,57 @@ const PLACES: Record<string, { label: string; area: Area }> = {
 const BACKDROPS = { "": "Aucun", "#F3EFE4": "Papier", "#FBFAF6": "Blanc cassé", "#1B1C1E": "Noir", "#2E4A96": "Bleu", "#9E4230": "Brique" };
 const placeOf = (area: Area) => Object.entries(PLACES).find(([, p]) => p.area.x === area.x && p.area.y === area.y && p.area.w === area.w && p.area.h === area.h)?.[0] ?? "own";
 
+/** Reste sur la même page de réglages d'un plan à l'autre. */
+let lastPart: Part = "content";
+type Part = "content" | "frame" | "sound" | "transition";
+const PARTS: Record<Part, string> = { content: "Plan", frame: "Cadrage et vitesse", sound: "Son et sous-titres", transition: "Transition" };
+const PART_ICONS: Record<Part, Icon> = { content: Article, frame: Crop, sound: SpeakerHigh, transition: Intersect };
+const STATE_ICONS: Record<SceneState, Icon> = { todo: Circle, doing: CircleHalf, done: CheckCircle };
+
 function SceneSettings({ urls, onDraftScene, onSaveScene, onLook, content, playback, scene: placed, models, asked, onDetach, onEverywhere, onAddAfter, onDuplicate, onDelete, onClose, onFollow, placed: all }: Props & { scene: Placed }) {
   const patch = usePatch("scene");
   const { scene, asset, number } = placed;
   const set = (change: Patch<"scene">) => patch(scene.id, change);
+  const [part, setPart] = useState<Part>(lastPart);
+  const show = (next: Part) => {
+    lastPart = next;
+    setPart(next);
+  };
+  useEffect(() => {
+    if (asked) setPart("transition");
+  }, [asked]);
+  const { content: plan, frame, sound, transition } = PARTS;
+  const parts: Partial<Record<Part, string>> = { content: plan, ...(asset && { frame }), ...(asset?.hasAudio && { sound }), transition };
+  const shown = part in parts ? part : "content";
   return (
     <>
       <header>
         <h2>Plan {number}</h2>
-        <IconButton label="Fermer" icon={X} onClick={onClose} />
+        <span className="head-tools">
+          <IconButton label="Ajouter un plan après" icon={Plus} onClick={onAddAfter} />
+          <IconButton label="Dupliquer (Ctrl D)" icon={CopySimple} onClick={onDuplicate} />
+          <IconButton label="Supprimer (Suppr)" icon={Trash} onClick={onDelete} />
+          <IconButton label="Fermer" icon={X} onClick={onClose} />
+        </span>
       </header>
-      <Tabs<SceneState> label="Avancement du plan" value={scene.state} options={sceneStateLabel} onChange={(state) => set({ state })} />
+      <Tabs<Part> label="Réglages du plan" value={shown} options={parts} icons={PART_ICONS} onChange={show} />
+      {shown === "content" && (
+        <>
+      <Tabs<SceneState> label="Avancement du plan" value={scene.state} options={sceneStateLabel} icons={STATE_ICONS} onChange={(state) => set({ state })} />
       <DraftArea label="Ce qui est dit" value={scene.narration} onSave={(narration) => set({ narration })} />
       <DraftArea label="Ce qu’on voit" value={scene.direction} placeholder="Action, texte à l’écran, mouvement" onSave={(direction) => set({ direction })} />
       <div className="field">
-        <span className="legend">Fichier</span>
+        <span className="legend">Fichier{!asset && <Hint>Glisse un fichier sur le plan, ou utilise son bouton « Placer ».</Hint>}</span>
         {asset ? (
           <div className="attached">
             <span className="ellipsis" title={asset.title}>{asset.title}</span>
             <IconButton label="Retirer du plan" icon={X} onClick={() => set({ assetId: null, state: scene.backdrop ? "done" : "doing" })} />
           </div>
         ) : (
-          <p className="muted">Glisse un fichier sur le plan, ou utilise son bouton « Placer ».</p>
+          <p className="muted">Aucun</p>
         )}
       </div>
-      {!asset && <Swatches label="Ou un fond uni, pour un texte ou du code" value={scene.backdrop} options={BACKDROPS} free onChange={(backdrop) => set({ backdrop, state: backdrop ? "done" : "doing" })} />}
+      {!asset && <Swatches label="Ou un fond uni" value={scene.backdrop} options={BACKDROPS} free onChange={(backdrop) => set({ backdrop, state: backdrop ? "done" : "doing" })} />}
       <div className="form-pair">
         <SecondsField label="Durée (s)" value={scene.durationMs} min={300} onSave={(durationMs) => set({ durationMs })} />
         {asset?.category === "video" && (
@@ -111,21 +138,32 @@ function SceneSettings({ urls, onDraftScene, onSaveScene, onLook, content, playb
           </button>
         </p>
       )}
-      {asset?.category === "video" && (
-        <Select label="Vitesse" value={String(scene.speed)} options={(String(scene.speed) in SPEEDS ? SPEEDS : { ...SPEEDS, [scene.speed]: `×${scene.speed}` }) as Record<string, string>} onChange={(speed) => set(withSpeed(scene, Number(speed)))} />
+        </>
       )}
+      {shown === "frame" && (
+        <>
       {asset && <Select label="Cadrage" value={scene.fit} options={fitLabel} onChange={(fit) => set({ fit })} />}
       {asset && isPicture(asset) && urls.has(asset.hash) && (
         <FramingPad placed={placed} target={{ w: aspectRatio[content.aspect] * scene.area.w, h: scene.area.h }} urls={urls} playback={playback} onDraft={onDraftScene} onSave={onSaveScene} onFollow={onFollow} several={all.some((p) => p !== placed && p.asset?.category === "video")} />
       )}
       {asset && <Select label="Place à l’écran" value={placeOf(scene.area)} options={{ ...Object.fromEntries(Object.entries(PLACES).map(([key, { label }]) => [key, label])), ...(placeOf(scene.area) === "own" ? { own: "Autre" } : {}) }} onChange={(key) => PLACES[key] && set({ area: PLACES[key].area })} />}
       {asset && <Button icon={PaintBrush} onClick={onLook}>Couleurs et effets</Button>}
+      {asset?.category === "video" && (
+        <Select label="Vitesse" value={String(scene.speed)} options={(String(scene.speed) in SPEEDS ? SPEEDS : { ...SPEEDS, [scene.speed]: `×${scene.speed}` }) as Record<string, string>} onChange={(speed) => set(withSpeed(scene, Number(speed)))} />
+      )}
+        </>
+      )}
+      {shown === "sound" && (
+        <>
       {asset?.hasAudio && <VolumeField label="Son du plan" value={scene.volume} onSave={(volume) => set({ volume })} />}
       {asset?.hasAudio && <Button icon={Scissors} title="Le son devient un morceau à part, à couper, déplacer ou traiter" onClick={onDetach}>Détacher le son</Button>}
+      {asset?.hasAudio && scene.volume > 0 && <CaptionSettings content={content} asset={asset} onSeek={(at) => playback.seek(placed.start + (at - scene.inMs) / scene.speed)} />}
+        </>
+      )}
+      {shown === "transition" && (
       <TransitionSettings
         placed={placed}
         models={models}
-        asked={asked}
         aspect={content.aspect}
         onEverywhere={onEverywhere}
         onPreview={() => {
@@ -134,12 +172,7 @@ function SceneSettings({ urls, onDraftScene, onSaveScene, onLook, content, playb
           playback.playUntil(placed.start + scene.transitionMs + 400);
         }}
       />
-      {asset?.hasAudio && scene.volume > 0 && <CaptionSettings content={content} asset={asset} onSeek={(at) => playback.seek(placed.start + (at - scene.inMs) / scene.speed)} />}
-      <div className="buttons">
-        <Button icon={Plus} onClick={onAddAfter}>Plan après</Button>
-        <Button icon={CopySimple} onClick={onDuplicate}>Dupliquer</Button>
-        <Button icon={Trash} variant="danger" onClick={onDelete}>Supprimer</Button>
-      </div>
+      )}
     </>
   );
 }
@@ -156,7 +189,11 @@ function CueSettings({ content, cue, cues, assets, total, playback, onDelete, on
     <>
       <header>
         <h2 className="ellipsis" title={cue.title}>{cue.title}</h2>
-        <IconButton label="Fermer" icon={X} onClick={onClose} />
+        <span className="head-tools">
+          <IconButton label="Commencer au curseur de lecture" icon={CrosshairSimple} onClick={() => set({ startMs: Math.round(playback.time) })} />
+          <IconButton label="Supprimer (Suppr)" icon={Trash} onClick={onDelete} />
+          <IconButton label="Fermer" icon={X} onClick={onClose} />
+        </span>
       </header>
       <VolumeField label="Volume" value={cue.volume} onSave={(volume) => set({ volume })} />
       {cue.track === "voice" ? (
@@ -166,7 +203,7 @@ function CueSettings({ content, cue, cues, assets, total, playback, onDelete, on
           <RangeField label="Baisse sous la voix" value={cue.duck} min={0} max={1} step={0.05} format={(v) => (v === 0 ? "non" : `${Math.round(v * 100)} %`)} onSave={(duck) => set({ duck })} />
           <label className="check">
             <input type="checkbox" checked={cue.repeat} onChange={(e) => fill(e.target.checked)} />
-            Répéter jusqu’à la fin de la vidéo
+            Répéter jusqu’à la fin
           </label>
         </>
       )}
@@ -184,10 +221,6 @@ function CueSettings({ content, cue, cues, assets, total, playback, onDelete, on
         onSave={(inMs) => set({ inMs, ...(cue.repeat ? {} : { durationMs: Math.min(cue.durationMs, file - inMs) }) })}
       />
       <Select label="Piste" value={cue.track} options={trackLabel} onChange={(track) => set({ track, lane: freeLane(cues.filter((c) => c.id !== cue.id), track, cue.startMs, cue.startMs + cue.durationMs) })} />
-      <div className="buttons">
-        <Button onClick={() => set({ startMs: Math.round(playback.time) })}>Placer au curseur</Button>
-        <Button icon={Trash} variant="danger" onClick={onDelete}>Supprimer</Button>
-      </div>
     </>
   );
 }
@@ -198,15 +231,14 @@ function LaneSettings({ lane, content, cues, onLane, onClose }: Props & { lane: 
   return (
     <>
       <header>
-        <h2>Piste {busLabel[lane.track]} {lane.index + 1}</h2>
+        <h2>{busLabel[lane.track]} {lane.index + 1}<Hint>{used === 0 ? "Aucun son sur cette piste. Glisse un fichier dessus pour en poser un." : `${used} son${used > 1 ? "s" : ""} sur cette piste. Tire un son vers le haut ou le bas pour le changer de piste.`}</Hint></h2>
         <IconButton label="Fermer" icon={X} onClick={onClose} />
       </header>
       <VolumeField label="Volume de la piste" value={lane.volume} onSave={(volume) => onLane(lane, { volume })} />
       <label className="check">
         <input type="checkbox" checked={lane.muted} onChange={(e) => onLane(lane, { muted: e.target.checked })} />
-        Couper le son de la piste
+        Couper le son
       </label>
-      <p className="muted">{used === 0 ? "Aucun son sur cette piste. Glisse un fichier dessus pour en poser un." : `${used} son${used > 1 ? "s" : ""} sur cette piste. Tire un son vers le haut ou le bas pour le changer de piste.`}</p>
       {lane.index > 0 && used === 0 && last && <Button icon={Trash} variant="danger" onClick={() => onLane(lane, null)}>Retirer la piste</Button>}
     </>
   );
@@ -223,27 +255,25 @@ function Overview({ content, placed, cues, assets, playback, onAspect, onTemplat
   const gap = voiceEnd - planned;
   return (
     <>
-      <header><h2>Montage</h2></header>
+      <header>
+        <h2>Montage<Hint>Choisis un plan ou un son dans la ligne de temps pour le régler. Espace lance la lecture.</Hint></h2>
+        <span className="head-tools">
+          {placed.length > 0 && <IconButton label="Garder l’habillage comme modèle" icon={BookmarksSimple} onClick={() => onTemplate("save")} />}
+          <IconButton label="Reprendre un modèle de vidéo" icon={Stamp} onClick={() => onTemplate("use")} />
+        </span>
+      </header>
       <Select label="Format de l’image" value={content.aspect} options={aspectLabel} onChange={onAspect} />
-      <SecondsField label="Fondu au noir à la fin (s)" value={content.endingMs} max={5_000} onSave={(endingMs) => void patch(content.id, { endingMs })} />
+      <SecondsField label="Fondu de fin (s)" value={content.endingMs} max={5_000} onSave={(endingMs) => void patch(content.id, { endingMs })} />
       {assets.some((a) => a.captions.length > 0) && <CaptionLook content={content} />}
-      <div className="field">
-        <span className="legend">Modèle de vidéo</span>
-        <div className="buttons">
-          {placed.length > 0 && <Button icon={BookmarksSimple} title="Garde le début, la fin, les textes, la musique et les réglages pour tes prochaines vidéos" onClick={() => onTemplate("save")}>Garder l’habillage</Button>}
-          <Button icon={Stamp} title="Ajoute le début, la fin, les textes et la musique d’un modèle" onClick={() => onTemplate("use")}>Reprendre un modèle</Button>
-        </div>
-      </div>
       {placed.length > 0 && (
-        <p>
-          {clock(production.covered)} d’images prêtes sur {clock(production.total)}.
-          <br />
-          {nextStep(production)}.
-        </p>
+        <div className="ready" data-tip={`${clock(production.covered)} d’images prêtes sur ${clock(production.total)}`}>
+          <Progress value={production.total > 0 ? production.covered / production.total : 0} label="Images prêtes" />
+          <span>{nextStep(production)}</span>
+        </div>
       )}
       {production.hasVoice && placed.length > 0 && Math.abs(gap) > 200 && (
         <div className="notice">
-          <p>{gap > 0 ? `La voix dure ${clock(gap)} de plus que les plans.` : `Les plans durent ${clock(-gap)} de plus que la voix.`}</p>
+          <p>{gap > 0 ? `Voix plus longue de ${clock(gap)}` : `Plans plus longs de ${clock(-gap)}`}</p>
           <Button
             icon={ArrowsHorizontal}
             onClick={() => void gateway.fitToVoice(content.id).catch((e) => toast({ text: String(e), tone: "error" }))}
@@ -259,7 +289,6 @@ function Overview({ content, placed, cues, assets, playback, onAspect, onTemplat
           {now.scene.direction && <p className="muted">{now.scene.direction}</p>}
         </div>
       )}
-      <p className="muted">Choisis un plan ou un son dans la ligne de temps pour le régler. Espace lance la lecture.</p>
     </>
   );
 }

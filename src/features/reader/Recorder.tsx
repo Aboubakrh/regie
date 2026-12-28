@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowsClockwise, Check, Microphone, Pause, Stop } from "@phosphor-icons/react";
+import { ArrowsClockwise, Check, Microphone, Pause, Stop, Trash } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { gateway } from "../../data/gateway";
 import { useMediaUrls, useRecords, useRemove, useSave } from "../../data/hooks";
@@ -126,7 +126,7 @@ export function Recorder({ contentId, onRecording = ignore, onRedo = ignore, onT
             <>
               {state === "recording" ? <Button icon={Pause} onClick={pause}>Pause</Button> : <Button icon={Microphone} onClick={() => void record()}>Reprendre</Button>}
               <Button variant="primary" icon={Stop} onClick={finish}>Terminer</Button>
-              <Button variant="danger" onClick={discard}>Jeter la prise</Button>
+              <Button variant="danger" icon={Trash} onClick={discard}>Jeter la prise</Button>
             </>
           )}
         </>
@@ -160,7 +160,7 @@ function TakeReview({ take, contentId, onRedo, onNext }: { take: Asset; contentI
       <strong className="nowrap">{take.title.replace(/\.wav$/, "")}</strong>
       <audio className="take-player" src={urls.file(take.hash)} controls />
       <Button icon={ArrowsClockwise} onClick={onRedo}>Refaire</Button>
-      <Button icon={Microphone} onClick={onNext}>Garder et continuer</Button>
+      <Button worded icon={Microphone} onClick={onNext}>Garder et continuer</Button>
       {used ? (
         <span className="used"><Check size={17} aria-hidden /> C’est la voix du montage</span>
       ) : voices.length <= 1 ? (

@@ -1,7 +1,7 @@
 import { ArrowUUpLeft, Path, Trash } from "@phosphor-icons/react";
 import { NEAR, poseAt, withPoint } from "../../domain/picture";
 import type { Layer, Patch } from "../../domain/types";
-import { Button, IconButton } from "../../ui/controls";
+import { Button, Hint, IconButton } from "../../ui/controls";
 import { usePlaybackValue, type Playback } from "./playback";
 
 interface Props {
@@ -22,7 +22,12 @@ export function MovesSettings({ layer, playback, onSave }: Props) {
   };
   return (
     <div className="field">
-      <span className="legend">Mouvement libre</span>
+      <span className="legend">
+        Mouvement libre
+        <Hint>{points.length === 0
+          ? "L’élément glisse d’un point à l’autre, en changeant de place, de taille, d’angle et d’opacité."
+          : "Place le curseur de lecture, puis déplace, agrandis ou règle l’élément : le point se crée tout seul."}</Hint>
+      </span>
       {points.length > 0 && (
         <ul className="points" aria-label="Points du mouvement">
           {points.map((p) => (
@@ -37,11 +42,6 @@ export function MovesSettings({ layer, playback, onSave }: Props) {
         <Button icon={Path} disabled={current !== undefined} onClick={() => (points.length === 0 ? begin() : onSave({ moves: withPoint(layer, at, {}) }))}>{points.length === 0 ? "Animer cet élément" : "Point ici"}</Button>
         {points.length > 0 && <Button icon={ArrowUUpLeft} title="Retire tous les points, l’élément reste où il est maintenant" onClick={() => onSave({ ...poseAt(layer, playback.time), ...(layer.card ? { w: layer.w, h: layer.h } : {}), moves: [] })}>Arrêter</Button>}
       </div>
-      <p className="muted">
-        {points.length === 0
-          ? "Il glissera d’un point à l’autre, en changeant de place, de taille, d’angle et d’opacité."
-          : "Place le curseur de lecture, puis déplace, agrandis ou règle l’élément : le point se crée tout seul."}
-      </p>
     </div>
   );
 }

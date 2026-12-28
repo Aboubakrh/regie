@@ -1,10 +1,10 @@
-import { FilmSlate, Plus } from "@phosphor-icons/react";
+import { FilmSlate, HardDrive, Plus } from "@phosphor-icons/react";
 import { useJobs, useLibrary, useMediaUrls, useRecords, type MediaUrls, useScriptStats } from "../../data/hooks";
 import { shortDate, today } from "../../domain/dates";
 import { aspectRatio, isLate, jobLabel, statusLabel } from "../../domain/labels";
 import { clock, fileSize, isPicture, nextStep, productionOf, type Production, isFilled } from "../../domain/timeline";
 import type { Job } from "../../domain/types";
-import { Button, Progress } from "../../ui/controls";
+import { Button, Hint, Progress } from "../../ui/controls";
 import { Empty, LoadError, Skeleton } from "../../ui/feedback";
 import { LiveImage } from "../atelier/Stage";
 
@@ -38,7 +38,7 @@ export function ProductionView({ onOpen, onCreate }: Props) {
       <header className="view-head">
         <h1>En production</h1>
         <div className="end">
-          {library && library.usedBytes > 0 && <span className="muted">{fileSize(library.usedBytes)} de fichiers sur ce PC</span>}
+          {library && library.usedBytes > 0 && <Hint icon={HardDrive}>{`${fileSize(library.usedBytes)} de fichiers sur ce PC`}</Hint>}
           <Button variant="primary" icon={Plus} onClick={onCreate} title="Ctrl + N">Nouveau contenu</Button>
         </div>
       </header>

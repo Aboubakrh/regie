@@ -70,13 +70,12 @@ export function OnlineShelf({ urls, onUse, onOverlay }: Props) {
       }}>
         <Input label="Chercher en ligne" hideLabel type="search" maxLength={100} placeholder={HINTS[draft.medium]} value={draft.text} onChange={(e) => setDraft({ ...draft, text: e.target.value })} />
         <Select label="Genre de fichier" hideLabel value={draft.medium} options={MEDIA} onChange={(medium) => search({ ...draft, medium })} />
-        <Button type="submit" variant="primary" icon={MagnifyingGlass} disabled={draft.text.trim().length < 2 || isFetching}>Chercher</Button>
+        <Button type="submit" variant="primary" icon={MagnifyingGlass} title={draft.medium === "music" ? "Ces musiques demandent de citer l’auteur. Régie garde la phrase à copier" : undefined} disabled={draft.text.trim().length < 2 || isFetching}>Chercher</Button>
       </form>
-      {draft.medium === "music" && <p className="muted">Ces musiques demandent de citer l’auteur. Régie garde la phrase à copier.</p>}
-      {!pixabay && (draft.medium === "sound" || draft.medium === "image") && (
+            {!pixabay && (draft.medium === "sound" || draft.medium === "image") && (
         <label className="check muted">
           <input type="checkbox" checked={draft.credited} onChange={(e) => setDraft({ ...draft, credited: e.target.checked })} />
-          Aussi ceux où l’auteur doit être cité
+          Avec auteur à citer
         </label>
       )}
       {draft.medium === "video" && settings && !settings.pixabayKey && (

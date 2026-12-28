@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { DownloadSimple, FolderOpen, Pause, Play, SkipBack, X } from "@phosphor-icons/react";
+import { ArrowLeft, DownloadSimple, FolderOpen, Pause, Play, SkipBack, X } from "@phosphor-icons/react";
 import { useStrip, useTreated, type MediaUrls } from "../../data/hooks";
 import { aspectRatio, sceneStateLabel } from "../../domain/labels";
 import { clock, isPicture, type Placed, isFilled } from "../../domain/timeline";
@@ -406,7 +406,7 @@ function Transport({ playback, playing, children }: { playback: Playback; playin
         {playing ? <Pause size={20} weight="fill" aria-hidden /> : <Play size={20} weight="fill" aria-hidden />}
       </button>
       <span className="time">
-        {now} <span className="muted">sur {total}</span>
+        {now} <span className="muted">/ {total}</span>
       </span>
       {children}
     </div>
@@ -456,8 +456,8 @@ export function RenderStage({ job, aspect, urls, onHide }: { job: Job; aspect: A
       <div className="transport">
         <span className="time">Export {percent} %</span>
         <Progress value={job.progress} label="Export" />
-        <Button onClick={onHide}>Continuer le montage</Button>
-        <Button variant="danger" onClick={() => void gateway.cancelRender(job.contentId!)}>Annuler</Button>
+        <Button icon={ArrowLeft} title="L’export continue pendant ce temps" onClick={onHide}>Continuer le montage</Button>
+        <Button variant="danger" icon={X} onClick={() => void gateway.cancelRender(job.contentId!)}>Annuler l’export</Button>
       </div>
     </div>
   );

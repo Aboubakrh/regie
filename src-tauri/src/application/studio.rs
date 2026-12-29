@@ -198,6 +198,26 @@ impl Studio {
         self.bring(content_id, path, name, true)
     }
 
+    /// Un téléphone donne souvent le même nom à des vidéos différentes : aucune n'en remplace une autre.
+    pub fn import_from_phone(&self, content_id: &str, path: &Path, name: &str) -> Result<Value> {
+        self.content(content_id)?;
+        if category_of(name) == Category::File {
+            return Err(Error::Invalid("Envoie une vidéo, une image ou un son".into()));
+        }
+        let used: HashSet<String> = self
+            .all::<Asset>(Kind::Asset)?
+            .into_iter()
+            .filter(|(_, a)| a.content_id.as_deref() == Some(content_id))
+            .map(|(_, a)| a.title)
+            .collect();
+        let (stem, extension) = name.rsplit_once('.').unwrap_or((name, ""));
+        let title = (1..)
+            .map(|n| if n == 1 { name.to_owned() } else { format!("{stem} {n}.{extension}") })
+            .find(|t| !used.contains(t))
+            .ok_or(Error::NotFound)?;
+        self.bring(Some(content_id), path, &title, false)
+    }
+
     /// `auto` : le fichier peut rejoindre seul le plan ou la piste que son nom désigne.
     fn bring(&self, content_id: Option<&str>, path: &Path, name: &str, auto: bool) -> Result<Value> {
         let _guard = lock(&self.importing);

@@ -162,6 +162,12 @@ export function startDemo() {
       case "list_fonts": return ["Cantarell", "DejaVu Serif", "Georgia", "Noto Sans"];
       case "plugin:app|version": return "démo";
       case "sync_status": return status;
+      case "list_phones": return [{ id: "p", name: "Téléphone Android 7B", seenAt: new Date().toISOString() }];
+      case "invite_phone": {
+        // Un dessin qui ressemble à un code, sans rien contenir.
+        const cells = Array.from({ length: 41 * 41 }, (_, i) => [i % 41, Math.floor(i / 41)]).filter(([x, y]) => (x * 7 + y * 13 + x * y) % 5 < 2);
+        return { url: "", address: "http://192.168.1.20:47616", size: 41, path: cells.map(([x, y]) => `M${x} ${y}h1v1h-1z`).join(""), firewall: "sudo ufw allow from 192.168.1.0/24 to any port 47616 proto tcp" };
+      }
       case "open_pairing": return "482915";
       case "pair_device": throw "Code incorrect ou expiré";
     }

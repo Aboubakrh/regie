@@ -579,3 +579,20 @@ export interface Settings {
   receivedPath: string;
   projectsPath: string;
 }
+
+/** Téléphone accepté pour ouvrir Régie sur le réseau local. */
+export interface Phone {
+  id: string;
+  name: string;
+  seenAt: string;
+}
+
+export interface PhoneInvitation {
+  url: string;
+  address: string;
+  /** Côté du code QR, en carrés, et tracé des carrés noirs. */
+  size: number;
+  path: string;
+  /** Commande qui ouvre le pare-feu de ce PC, s'il est actif. */
+  firewall: string | null;
+}

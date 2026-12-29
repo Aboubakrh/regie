@@ -1,10 +1,9 @@
 /** Seul fichier qui parle à Rust. Le reste de l'interface passe par `hooks`. */
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { getVersion } from "@tauri-apps/api/app";
-import type { Applied, Aspect, Asset, CaptureState, Device, Dictation, EntityMap, Export, FilmingState, FoundPage, Framing, Grade, Job, Kind, Library, Loudness, Medium, Patch, Recipe, ScreenChoice, Settings, SoundEffect, Span, SpeechStatus, SyncStatus, Template, Transfer, Treatment, VoiceLevel } from "../domain/types";
+import { invoke, listen } from "./transport";
+import type { Applied, Aspect, Asset, CaptureState, Device, Dictation, EntityMap, Export, FilmingState, FoundPage, Framing, Grade, Job, Kind, Library, Loudness, Medium, Patch, Phone, PhoneInvitation, Recipe, ScreenChoice, Settings, SoundEffect, Span, SpeechStatus, SyncStatus, Template, Transfer, Treatment, VoiceLevel } from "../domain/types";
 
 export const gateway = {
   list: <K extends Kind>(kind: K) => invoke<EntityMap[K][]>("list_records", { kind }),
@@ -79,7 +78,6 @@ export const gateway = {
   importVoice: (contentId: string, path: string) => invoke<Asset>("import_voice", { contentId, path }),
   /** Ajoute ce qui est dit à la fin du script. */
   dictate: (contentId: string, assetId: string, language: string | null) => invoke<Dictation>("dictate", { contentId, assetId, language }),
-  /** Renvoie le nombre de sous-titres. */
   /** Écoute chaque mot, hésitations comprises. */
   readWords: (contentId: string, assetId: string, language: string | null) => invoke<number>("read_words", { contentId, assetId, language }),
   /** `kept` : plans repris avec leur image. */
@@ -133,6 +131,12 @@ export const gateway = {
   setPeerShares: (id: string, shares: boolean) => invoke<void>("set_peer_shares", { id, shares }),
   forget: (id: string) => invoke<void>("forget_device", { id }),
   rename: (name: string) => invoke<void>("rename_device", { name }),
+
+  phones: () => invoke<Phone[]>("list_phones"),
+  invitePhone: () => invoke<PhoneInvitation>("invite_phone"),
+  closePhoneInvitation: () => invoke<void>("close_phone_invitation"),
+  dropPhone: (id: string) => invoke<void>("forget_phone", { id }),
+  onPhonesChanged: (run: () => void) => listen("phones-changed", run),
 
   onRecordsChanged: (run: () => void) => listen("records-changed", run),
   /** Fichiers glissés depuis le système. Sous Windows, ils passent par la page. */

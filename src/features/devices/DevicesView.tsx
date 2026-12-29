@@ -8,6 +8,7 @@ import type { Device, PeerStatus, SyncStatus } from "../../domain/types";
 import { Button, DraftArea, IconButton, Input } from "../../ui/controls";
 import { Dialog } from "../../ui/Dialog";
 import { LoadError, Skeleton, SkeletonRows, useToast } from "../../ui/feedback";
+import { Phones } from "./Phones";
 
 /** `target` est l'identifiant d'un PC détecté, ou `null` pour saisir l'adresse. */
 type Modal = { type: "show-code" } | { type: "enter-code"; target: Device | null } | { type: "forget"; peer: PeerStatus };
@@ -37,6 +38,7 @@ export function DevicesView() {
               <ThisDevice status={data} onShowCode={() => setModal({ type: "show-code" })} />
               <Peers peers={data.peers} onForget={(peer) => setModal({ type: "forget", peer })} />
               <Nearby status={data} onPair={(target) => setModal({ type: "enter-code", target })} />
+              <Phones />
             </>
           )}
         </div>

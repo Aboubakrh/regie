@@ -95,6 +95,9 @@ export function usePlaybackValue<T extends string | number | boolean>(playback: 
   return useSyncExternalStore(playback.subscribe, () => select(playback));
 }
 
+/** Lecteurs rendus muets parce que le navigateur refusait leur son. */
+const hushed = new WeakSet<HTMLMediaElement>();
+
 /** Garde un lecteur calé sur l'horloge du montage. */
 export function useFollow(
   ref: RefObject<HTMLMediaElement | null>,
@@ -115,6 +118,7 @@ export function useFollow(
     const media = ref.current;
     if (!media || !enabled) return;
     media.playbackRate = speed;
+    if (hushed.delete(media)) media.muted = false;
     let jumped = -Infinity;
     let asked = -1;
     const follow = () => {
@@ -138,7 +142,15 @@ export function useFollow(
         media.currentTime = seconds;
       }
       const finished = at / 1000 >= (media.duration || 0) - 0.04;
-      if (playing && media.paused && !finished) void media.play().catch(() => {});
+      if (playing && media.paused && !finished) {
+        media.play().catch((e: DOMException) => {
+          // Un iPhone refuse un son qu'aucun toucher n'a lancé : l'image, elle, peut continuer.
+          if (e.name !== "NotAllowedError" || media.muted) return;
+          hushed.add(media);
+          media.muted = true;
+          media.play().catch(() => {});
+        });
+      }
       if ((!playing || finished) && !media.paused) media.pause();
     };
     follow();

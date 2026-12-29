@@ -66,6 +66,10 @@ export function useScriptStats() {
   return (script: string) => scriptStats(script, rate);
 }
 
+/** Téléphones acceptés. */
+export const usePhones = () => useQuery({ queryKey: phonesKey, queryFn: gateway.phones, staleTime: 0 });
+const phonesKey = ["phones"] as const;
+
 export const useTransfers = () => useQuery({ queryKey: transfersKey, queryFn: gateway.transfers });
 /** Fabriqués et mesurés à la première demande. */
 export const useEffects = () => useQuery({ queryKey: ["effects"], queryFn: gateway.soundEffects });
@@ -184,6 +188,7 @@ export function useLiveUpdates(onMessage: (text: string) => void) {
       gateway.onTransfersChanged(() => void client.invalidateQueries({ queryKey: transfersKey })),
       gateway.onMessage(onMessage),
       gateway.onScreenChanged((state) => client.setQueryData(screenKey, state)),
+      gateway.onPhonesChanged(() => void client.invalidateQueries({ queryKey: phonesKey })),
       gateway.onSyncChanged(() => void client.invalidateQueries({ queryKey: syncKey })),
     ];
     return () => stops.forEach((stop) => void stop.then((off) => off()));

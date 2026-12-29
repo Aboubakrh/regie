@@ -18,8 +18,13 @@ use regie_lib::{
         workspace::Workspace,
     },
     infrastructure::{
-        ffmpeg::Ffmpeg, inbox::Inbox, media_server::MediaServer, sqlite::SqliteStore, sync_engine::SyncEngine,
-        vault::FileVault, web::Web,
+        ffmpeg::Ffmpeg,
+        inbox::Inbox,
+        media_server::{Files, MediaServer},
+        sqlite::SqliteStore,
+        sync_engine::SyncEngine,
+        vault::FileVault,
+        web::Web,
     },
 };
 use tempfile::TempDir;
@@ -32,6 +37,7 @@ pub struct Pc {
     pub preferences: Arc<Preferences>,
     pub vault: Arc<dyn MediaVault>,
     pub server: MediaServer,
+    pub files: Files,
     pub address: String,
     pub messages: Arc<Mutex<Vec<String>>>,
     pub dir: TempDir,
@@ -68,7 +74,8 @@ pub fn pc(name: &str) -> Pc {
     let catalog = Arc::new(Web::at("http://127.0.0.1:9", "http://127.0.0.1:9", false));
     let finder =
         Arc::new(Finder::new(studio.clone(), preferences.clone(), catalog, dir.path().join("recherches")).unwrap());
-    let server = MediaServer::start(vault.clone(), studio.clone(), finder).unwrap();
+    let files = Files { vault: vault.clone(), studio: studio.clone(), finder };
+    let server = MediaServer::start(files.clone()).unwrap();
     let transfers = Transfers::new(store.clone(), preferences.clone(), |_| {});
     let engine = SyncEngine::start(store, studio.clone(), transfers.clone(), |_| {}).unwrap();
     let status = serde_json::to_value(engine.status().unwrap()).unwrap();
@@ -81,6 +88,7 @@ pub fn pc(name: &str) -> Pc {
         preferences,
         vault,
         server,
+        files,
         address: format!("127.0.0.1:{port}"),
         messages,
         dir,

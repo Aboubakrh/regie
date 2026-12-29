@@ -3466,6 +3466,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "qrcodegen"
+version = "1.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4339fc7a1021c9c1621d87f5e3505f2805c8c105420ba2f2a4df86814590c142"
+
+[[package]]
 name = "quick-xml"
 version = "0.42.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3591,14 +3597,16 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "regie"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "chrono",
  "fontdb",
  "hkdf 0.13.0",
+ "hmac 0.13.0",
  "libc",
  "mdns-sd",
  "png",
+ "qrcodegen",
  "rand",
  "resvg",
  "rusqlite",

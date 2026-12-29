@@ -668,7 +668,7 @@ fn prepare(stream: &TcpStream) -> io::Result<()> {
 }
 
 /// Adresse de l'interface principale. Aucun paquet n'est envoyé.
-fn local_ip() -> Option<std::net::IpAddr> {
+pub(super) fn local_ip() -> Option<std::net::IpAddr> {
     let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
     socket.connect("192.0.2.1:9").ok()?;
     Some(socket.local_addr().ok()?.ip())

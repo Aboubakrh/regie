@@ -425,6 +425,41 @@ Pour chaque PC, la case **Partager mes contenus** décide de ce qui circule.
 
 Le partage a lieu seulement si la case est cochée des deux côtés. La décocher arrête les échanges, mais n'efface pas ce qui a déjà été copié.
 
+## Utiliser ton téléphone
+
+Ton téléphone ou ta tablette, Android ou iPhone, ouvre Régie dans son navigateur. Il n'y a rien à installer. Ton PC garde les vidéos et fait l'export : il doit rester allumé avec Régie ouvert, et le téléphone doit être sur le même Wi-Fi.
+
+### Relier le téléphone
+
+1. Sur le PC, ouvre **Appareils** et clique sur **Relier un téléphone**.
+2. Vise le code avec l'appareil photo du téléphone, puis ouvre le lien.
+3. Garde la page dans tes favoris ou sur l'écran d'accueil : elle se rouvre sans nouveau code.
+
+Le code sert une seule fois, pendant 3 minutes. Pour retirer un téléphone, clique sur l'icône à côté de son nom dans **Appareils**.
+
+### Ce que tu peux faire
+
+- **Texte** : écrire ou corriger le script, l'accroche et la légende, puis copier la légende et les hashtags pour TikTok.
+- **Montage** : fais défiler la ligne avec le doigt, le curseur reste au milieu. Touche un plan, un texte ou un son pour le régler, le couper, le déplacer, le copier ou le supprimer.
+- **Plan** : envoie des vidéos ou des photos de ta galerie. Chacune devient un plan, juste après celui que tu regardes. Garde la page ouverte pendant l'envoi.
+- **Remplacer** : pose une vidéo du téléphone sur le plan choisi.
+- **Texte et son** : ajoute un texte et place-le avec le doigt, compose une musique, ajoute un bruitage, règle les volumes.
+- **Sous-titres** : crée-les, corrige chaque ligne et choisis leur style.
+- **Export** : lance l'export, suis son avancée, regarde la vidéo et télécharge-la dans le téléphone.
+
+Tout s'enregistre sur le PC au fur et à mesure, et les flèches du haut annulent ou rétablissent. Les dossiers, les paramètres, la suppression d'une vidéo entière et les réglages fins restent sur le PC.
+
+### Le téléphone n'ouvre pas la page
+
+- Vérifie qu'il est sur le Wi-Fi du PC, et pas en 4G ou 5G. Un Wi-Fi « invité » empêche souvent les appareils de se voir.
+- Sous Linux, un pare-feu actif bloque le téléphone. La fenêtre du code donne la commande à lancer une fois.
+- Sous Windows, autorise Régie sur les réseaux privés.
+- Si le PC a changé d'adresse sur le réseau, relie de nouveau le téléphone.
+
+### Rester en sécurité
+
+Seuls les téléphones qui ont lu le code peuvent entrer, et la porte se referme quand il n'y en a plus aucun. Ce qui passe entre le téléphone et le PC n'est pas chiffré : quelqu'un d'habile sur le même Wi-Fi pourrait le lire. Utilise ton Wi-Fi à toi, pas celui d'un café.
+
 ## Envoyer des fichiers
 
 1. Ouvre **Transferts** et choisis le PC qui doit recevoir, ou **Tous les PC**.

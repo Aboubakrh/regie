@@ -8,7 +8,7 @@ import { Button, RangeField, SecondsField, Tabs } from "../../ui/controls";
 import { Dialog } from "../../ui/Dialog";
 import { useToast } from "../../ui/feedback";
 
-const GENRES: Record<Genre, { name: string; hint: string; bpm: number }> = {
+export const GENRES: Record<Genre, { name: string; hint: string; bpm: number }> = {
   techno: { name: "Techno", hint: "Droite, hypnotique", bpm: 130 },
   house: { name: "House", hint: "Dansante, accords", bpm: 122 },
   afro: { name: "Afro", hint: "Percussions, balancement", bpm: 114 },

@@ -28,20 +28,26 @@ pub struct MediaServer {
     pub base_url: String,
 }
 
+/// Fichiers que Régie sait montrer, pour la fenêtre comme pour un téléphone.
+#[derive(Clone)]
+pub struct Files {
+    pub vault: Arc<dyn MediaVault>,
+    pub studio: Arc<Studio>,
+    pub finder: Arc<Finder>,
+}
+
 struct Context {
     token: String,
-    vault: Arc<dyn MediaVault>,
-    studio: Arc<Studio>,
-    finder: Arc<Finder>,
+    files: Files,
 }
 
 impl MediaServer {
-    pub fn start(vault: Arc<dyn MediaVault>, studio: Arc<Studio>, finder: Arc<Finder>) -> Result<Self> {
+    pub fn start(files: Files) -> Result<Self> {
         let server = Server::http("127.0.0.1:0").map_err(|e| Error::File(e.to_string()))?;
         let port = server.server_addr().to_ip().map(|a| a.port()).unwrap_or_default();
         let token = format!("{:032x}", rand::random::<u128>());
         let base_url = format!("http://127.0.0.1:{port}/{token}");
-        let context = Arc::new(Context { token, vault, studio, finder });
+        let context = Arc::new(Context { token, files });
         thread::spawn(move || {
             for request in server.incoming_requests() {
                 let context = context.clone();
@@ -55,7 +61,7 @@ impl MediaServer {
     }
 }
 
-fn header(name: &str, value: &str) -> Header {
+pub(super) fn header(name: &str, value: &str) -> Header {
     Header::from_bytes(name, value).expect("en-tête constant et valide")
 }
 
@@ -68,29 +74,8 @@ fn status(request: Request, code: u16, text: &str) -> io::Result<()> {
     )
 }
 
-impl Context {
-    fn answer(&self, request: Request) -> io::Result<()> {
-        let url = request.url().to_owned();
-        let (path, query) = url.split_once('?').unwrap_or((&url, ""));
-        let parts: Vec<&str> = path.trim_start_matches('/').split('/').collect();
-        let [token, kind, id] = parts[..] else {
-            return status(request, 404, "");
-        };
-        if token != self.token {
-            return status(request, 403, "");
-        }
-        match (request.method(), kind) {
-            (Method::Options, _) => status(request, 204, ""),
-            (Method::Post, "import") => self.upload(request, id, query),
-            (Method::Get | Method::Head, _) => match self.locate(kind, id) {
-                Some((file, mime)) => send_file(request, &file, mime),
-                None => status(request, 404, ""),
-            },
-            _ => status(request, 405, ""),
-        }
-    }
-
-    fn locate(&self, kind: &str, id: &str) -> Option<(PathBuf, &'static str)> {
+impl Files {
+    pub(super) fn locate(&self, kind: &str, id: &str) -> Option<(PathBuf, &'static str)> {
         match kind {
             "film" => {
                 let proxy = self.vault.preview(id, Preview::Proxy);
@@ -119,35 +104,70 @@ impl Context {
         }
     }
 
-    fn original(&self, hash: &str) -> Option<(PathBuf, &'static str)> {
-        typed(self.vault.path(hash)?)
-    }
-
-    /// Fichier glissé dans la fenêtre. Il arrive par morceaux, sans passer en mémoire.
-    fn upload(&self, mut request: Request, content_id: &str, query: &str) -> io::Result<()> {
-        let name = decode(query.strip_prefix("nom=").unwrap_or_default());
-        let Some(name) = Path::new(&name).file_name().map(|n| n.to_string_lossy().into_owned()) else {
-            return status(request, 400, "Nom de fichier absent");
-        };
+    /// Range d'abord l'envoi dans un fichier provisoire, sans passer en mémoire.
+    pub(super) fn receive<T>(&self, request: &mut Request, keep: impl FnOnce(&Path) -> Result<T>) -> Result<T> {
         let temporary = self.vault.temporary(&Uuid::now_v7().to_string());
         let expected = request.body_length().unwrap_or(0) as u64;
         let copied = File::create(&temporary).and_then(|mut f| io::copy(request.as_reader(), &mut f));
         let result = match copied {
-            Ok(n) if n == expected => if content_id == SHARED {
-                self.studio.import_shared(&temporary, &name)
-            } else {
-                self.studio.import(Some(content_id), &temporary, &name)
-            }
-            .map_err(|e| e.to_string()),
-            Ok(_) => Err("envoi interrompu".into()),
-            Err(e) => Err(e.to_string()),
+            Ok(n) if n == expected && n > 0 => keep(&temporary),
+            Ok(_) => Err(Error::File("envoi interrompu".into())),
+            Err(e) => Err(Error::File(e.to_string())),
         };
         let _ = fs::remove_file(&temporary);
-        match result {
-            Ok(asset) => status(request, 200, &asset.to_string()),
-            Err(e) => status(request, 422, &e),
+        result
+    }
+
+    fn original(&self, hash: &str) -> Option<(PathBuf, &'static str)> {
+        typed(self.vault.path(hash)?)
+    }
+}
+
+impl Context {
+    fn answer(&self, request: Request) -> io::Result<()> {
+        let url = request.url().to_owned();
+        let (path, query) = url.split_once('?').unwrap_or((&url, ""));
+        let parts: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+        let [token, kind, id] = parts[..] else {
+            return status(request, 404, "");
+        };
+        if token != self.token {
+            return status(request, 403, "");
+        }
+        match (request.method(), kind) {
+            (Method::Options, _) => status(request, 204, ""),
+            (Method::Post, "import") => self.upload(request, id, query),
+            (Method::Get | Method::Head, _) => match self.files.locate(kind, id) {
+                Some((file, mime)) => send_file(request, &file, mime, &[]),
+                None => status(request, 404, ""),
+            },
+            _ => status(request, 405, ""),
         }
     }
+
+    /// Fichier glissé dans la fenêtre. Il arrive par morceaux, sans passer en mémoire.
+    fn upload(&self, mut request: Request, content_id: &str, query: &str) -> io::Result<()> {
+        let Some(name) = name_in(query) else {
+            return status(request, 400, "Nom de fichier absent");
+        };
+        let result = self.files.receive(&mut request, |file| {
+            if content_id == SHARED {
+                self.files.studio.import_shared(file, &name)
+            } else {
+                self.files.studio.import(Some(content_id), file, &name)
+            }
+        });
+        match result {
+            Ok(asset) => status(request, 200, &asset.to_string()),
+            Err(e) => status(request, 422, &e.to_string()),
+        }
+    }
+}
+
+/// Nom du fichier envoyé, sans aucun dossier.
+pub(super) fn name_in(query: &str) -> Option<String> {
+    let name = decode(query.strip_prefix("nom=").unwrap_or_default());
+    Path::new(&name).file_name().map(|n| n.to_string_lossy().into_owned())
 }
 
 fn typed(path: PathBuf) -> Option<(PathBuf, &'static str)> {
@@ -156,7 +176,7 @@ fn typed(path: PathBuf) -> Option<(PathBuf, &'static str)> {
     Some((path, sniff(&start[..n])))
 }
 
-fn send_file(request: Request, path: &Path, mime: &str) -> io::Result<()> {
+pub(super) fn send_file(request: Request, path: &Path, mime: &str, extra: &[Header]) -> io::Result<()> {
     let Ok(mut file) = File::open(path) else {
         return status(request, 404, "");
     };
@@ -173,6 +193,7 @@ fn send_file(request: Request, path: &Path, mime: &str) -> io::Result<()> {
         // Un masque CSS exige cette autorisation. L'adresse contient déjà un jeton secret.
         header("Access-Control-Allow-Origin", "*"),
     ];
+    headers.extend_from_slice(extra);
     if range.is_some() {
         headers.push(header("Content-Range", &format!("bytes {start}-{end}/{size}")));
     }
@@ -212,7 +233,7 @@ fn sniff(start: &[u8]) -> &'static str {
     }
 }
 
-fn decode(text: &str) -> String {
+pub(super) fn decode(text: &str) -> String {
     let mut bytes = Vec::new();
     let mut rest = text.bytes();
     while let Some(b) = rest.next() {

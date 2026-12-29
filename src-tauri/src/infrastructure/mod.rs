@@ -9,6 +9,7 @@ pub mod inbox;
 pub mod media_server;
 pub mod microphone;
 pub mod model;
+pub mod phone_server;
 mod picture;
 pub mod screen;
 pub mod secure_channel;

@@ -53,6 +53,10 @@ npm run tauri dev
 
 Si le PC n'apparaît pas, utilise « Saisir une adresse ». Régie utilise le port TCP 47615, ou un autre s'il est occupé, et le port UDP 5353 pour la détection.
 
+## Monter depuis un téléphone
+
+Appareils, « Relier un téléphone », puis vise le code QR. La page est servie par le PC sur le port TCP 47616, seulement si un téléphone est accepté ou attendu. Chaque demande est signée avec une clé propre au téléphone, mais le trafic n'est pas chiffré : à réserver à son propre Wi-Fi.
+
 ## Envoyer des fichiers d'un PC à l'autre
 
 Une fois les PC associés, ouvre **Transferts** et choisis des fichiers ou un dossier (sous Linux, tu peux aussi les glisser dans la fenêtre). Ils arrivent dans `Téléchargements/Régie` sur l'autre PC, sans rien écraser. Si l'autre PC est éteint, l'envoi part à son retour ; après une coupure, il reprend où il en était. Les liens symboliques sont ignorés.

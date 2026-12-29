@@ -256,11 +256,16 @@ impl Studio {
 
     /// Enregistre une copie d'un fichier là où l'utilisateur le demande.
     pub fn save_copy(&self, asset_id: &str, target: &Path) -> Result<()> {
+        fs::copy(self.file_of(asset_id)?.0, target).map(|_| ()).map_err(failed)
+    }
+
+    /// Emplacement d'un fichier du coffre, et son nom.
+    pub fn file_of(&self, asset_id: &str) -> Result<(PathBuf, String)> {
         let asset: Asset = serde_json::from_value(self.find_value(Kind::Asset, asset_id)?).map_err(failed)?;
         let source = self
             .vault
             .path(&asset.hash)
             .ok_or_else(|| Error::Invalid("Ce fichier n’est pas encore sur ce PC".into()))?;
-        fs::copy(source, target).map(|_| ()).map_err(failed)
+        Ok((source, asset.title))
     }
 }

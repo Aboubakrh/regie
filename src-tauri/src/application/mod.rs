@@ -11,3 +11,6 @@ pub mod wav;
 pub mod speech;
 pub mod capture;
 pub mod filming;
+pub mod news;
+pub mod phones;
+pub mod remote;

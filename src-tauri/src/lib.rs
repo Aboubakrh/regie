@@ -9,10 +9,13 @@ use application::{
     capture::Captures,
     filming::Filming,
     jobs::Jobs,
+    news::{self, News},
     online::Finder,
+    phones::Phones,
     ports::{MediaTools, MediaVault, Store},
     preferences::Preferences,
     recording::Recordings,
+    remote::Remote,
     speech::Speech,
     studio::{Notice, Studio},
     transfers::{self, Transfers},
@@ -23,9 +26,10 @@ use infrastructure::{
     android::Android,
     ffmpeg::Ffmpeg,
     inbox::Inbox,
-    media_server::MediaServer,
+    media_server::{Files, MediaServer},
     microphone::FfmpegMicrophone,
     model::{self, WhisperModel},
+    phone_server::{self, PhoneServer},
     screen::{Monitor, SystemScreen},
     sqlite::SqliteStore,
     sync_engine::{Event, SyncEngine},
@@ -34,7 +38,7 @@ use infrastructure::{
     whisper::Whisper,
 };
 use interface::{background, commands};
-use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
+use tauri::{AppHandle, Emitter, Listener, Manager, RunEvent, WindowEvent};
 
 const ROUTINE_PERIOD: Duration = Duration::from_secs(15 * 60);
 
@@ -167,6 +171,10 @@ pub fn run() {
             commands::read_words,
             commands::cancel_transcription,
             commands::set_peer_shares,
+            commands::list_phones,
+            commands::invite_phone,
+            commands::close_phone_invitation,
+            commands::forget_phone,
         ])
         .build(tauri::generate_context!())
         .expect("impossible de démarrer l'application")
@@ -210,6 +218,14 @@ fn compose(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(preferences.clone());
     let store: Arc<dyn Store> = Arc::new(SqliteStore::open(&dir.join("regie.db"), &computer_name())?);
 
+    // Ce que la fenêtre apprend, les téléphones l'apprennent aussi.
+    let news = Arc::new(News::default());
+    app.manage(news.clone());
+    for topic in [news::RECORDS, news::MEDIA, news::JOBS, news::SPEECH] {
+        let news = news.clone();
+        app.listen_any(topic, move |_| news.changed(topic));
+    }
+
     let workspace = Arc::new(Workspace::new(store.clone()));
     app.manage(workspace.clone());
 
@@ -220,8 +236,14 @@ fn compose(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         let _ = handle.emit("jobs-changed", ());
     }));
     let handle = app.clone();
-    let studio =
-        Studio::start(workspace, store.clone(), vault.clone(), tools, jobs, preferences.clone(), move |notice| {
+    let studio = Studio::start(
+        workspace.clone(),
+        store.clone(),
+        vault.clone(),
+        tools,
+        jobs,
+        preferences.clone(),
+        move |notice| {
             let _ = match notice {
                 Notice::Records => {
                     if let Some(engine) = handle.try_state::<Arc<SyncEngine>>() {
@@ -231,16 +253,19 @@ fn compose(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                 }
                 Notice::Media => handle.emit("media-changed", ()),
                 Notice::Message(text) => {
+                    handle.state::<Arc<News>>().tell(text.clone());
                     background::tell(&handle, text);
                     Ok(())
                 }
             };
-        })?;
+        },
+    )?;
     app.manage(studio.clone());
     let finder =
         Arc::new(Finder::new(studio.clone(), preferences.clone(), Arc::new(Web::new()), dir.join("recherches"))?);
     app.manage(finder.clone());
-    app.manage(MediaServer::start(vault.clone(), studio.clone(), finder)?);
+    let files = Files { vault: vault.clone(), studio: studio.clone(), finder };
+    app.manage(MediaServer::start(files.clone())?);
     let handle = app.clone();
     app.manage(Filming::new(
         Arc::new(Android::new(dir.join("telephone.json"))),
@@ -267,7 +292,7 @@ fn compose(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         let _ = handle.emit("voice-level", level);
     }));
     let handle = app.clone();
-    app.manage(Speech::new(
+    let speech = Speech::new(
         studio.clone(),
         preferences.clone(),
         Arc::new(Whisper),
@@ -281,11 +306,12 @@ fn compose(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                 Err(e) => background::tell(&handle, e.to_string()),
             }
         },
-    ));
+    );
+    app.manage(speech.clone());
     Inbox::start(store.clone(), studio.clone());
 
     let handle = app.clone();
-    let transfers = Transfers::new(store.clone(), preferences, move |notice| {
+    let transfers = Transfers::new(store.clone(), preferences.clone(), move |notice| {
         let _ = match notice {
             transfers::Notice::Changed => handle.emit("transfers-changed", ()),
             transfers::Notice::Message(text) => {
@@ -297,7 +323,7 @@ fn compose(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(transfers.clone());
 
     let handle = app.clone();
-    app.manage(SyncEngine::start(store, studio, transfers, move |event| {
+    app.manage(SyncEngine::start(store, studio.clone(), transfers, move |event| {
         let _ = handle.emit(
             match event {
                 Event::Records => "records-changed",
@@ -306,6 +332,18 @@ fn compose(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             (),
         );
     })?);
+
+    let (handle, told, pages) = (app.clone(), app.clone(), app.clone());
+    let remote = Remote::new(workspace, studio, preferences, speech, move || {
+        handle.state::<Arc<SyncEngine>>().request_sync();
+        let _ = handle.emit("records-changed", ());
+    });
+    let phones = Arc::new(Phones::open(dir.join("telephones.json"), move || {
+        let _ = told.emit("phones-changed", ());
+    }));
+    app.manage(phones.clone());
+    let pages = move |path: &str| pages.asset_resolver().get(path.into()).map(|a| (a.bytes, a.mime_type));
+    app.manage(PhoneServer::new(phones, remote, news, files, Box::new(pages), phone_server::PORT)?);
 
     let handle = app.clone();
     thread::spawn(move || {

@@ -1,6 +1,6 @@
 [package]
 name = "regie"
-version = "0.17.0"
+version = "0.18.0"
 description = "Régie de contenu locale, synchronisée entre deux PC"
 authors = ["Aboubakrh développement"]
 edition = "2024"
@@ -29,6 +29,8 @@ spake2 = "0.4.0"
 thiserror = "2.0.24"
 hkdf = "0.13.0"
 sha2 = "0.11.3"
+hmac = "0.13"
+qrcodegen = "1.8"
 
 rand = "0.10.5"
 uuid = { version = "1.30.0", features = ["v5", "v7"] }

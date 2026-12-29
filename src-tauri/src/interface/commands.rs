@@ -16,7 +16,9 @@ use crate::{
         capture::{CaptureState, Captures, Request},
         filming::{Filming, FilmingState},
         jobs::Job,
+        news::{self, News},
         online::Finder,
+        phones::{PhoneView, Phones},
         ports::{Input, ScreenChoice},
         preferences::Preferences,
         recording::Recordings,
@@ -41,6 +43,7 @@ use crate::{
     },
     infrastructure::{
         media_server::MediaServer,
+        phone_server::{Invitation, PhoneServer},
         sync_engine::{SyncEngine, SyncStatus},
     },
 };
@@ -62,6 +65,7 @@ pub fn list_records(workspace: State<Arc<Workspace>>, kind: Kind) -> Result<Vec<
 pub fn save_record(
     workspace: State<Arc<Workspace>>,
     engine: Engine,
+    news: State<Arc<News>>,
     kind: Kind,
     id: Option<String>,
     patch: Map<String, Value>,
@@ -71,20 +75,35 @@ pub fn save_record(
         workspace.run_routines(chrono::Local::now().date_naive())?;
     }
     engine.request_sync();
+    news.changed(news::RECORDS);
     Ok(saved)
 }
 
 #[tauri::command(async)]
-pub fn remove_record(workspace: State<Arc<Workspace>>, engine: Engine, kind: Kind, id: String) -> Result<()> {
+pub fn remove_record(
+    workspace: State<Arc<Workspace>>,
+    engine: Engine,
+    news: State<Arc<News>>,
+    kind: Kind,
+    id: String,
+) -> Result<()> {
     workspace.remove(kind, &id)?;
     engine.request_sync();
+    news.changed(news::RECORDS);
     Ok(())
 }
 
 #[tauri::command(async)]
-pub fn restore_record(workspace: State<Arc<Workspace>>, engine: Engine, kind: Kind, id: String) -> Result<()> {
+pub fn restore_record(
+    workspace: State<Arc<Workspace>>,
+    engine: Engine,
+    news: State<Arc<News>>,
+    kind: Kind,
+    id: String,
+) -> Result<()> {
     workspace.restore(kind, &id)?;
     engine.request_sync();
+    news.changed(news::RECORDS);
     Ok(())
 }
 
@@ -579,4 +598,24 @@ pub fn color_table(studio: Atelier, grade: Grade) -> Result<tauri::ipc::Response
 #[tauri::command(async)]
 pub fn measure_loudness(studio: Atelier, content_id: String) -> Result<Loudness> {
     studio.loudness(&content_id)
+}
+
+#[tauri::command(async)]
+pub fn list_phones(phones: State<Arc<Phones>>) -> Vec<PhoneView> {
+    phones.list()
+}
+
+#[tauri::command(async)]
+pub fn invite_phone(server: State<PhoneServer>) -> Result<Invitation> {
+    server.invite()
+}
+
+#[tauri::command(async)]
+pub fn close_phone_invitation(server: State<PhoneServer>) {
+    server.close_invitation();
+}
+
+#[tauri::command(async)]
+pub fn forget_phone(server: State<PhoneServer>, id: String) -> Result<()> {
+    server.forget(&id)
 }

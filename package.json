@@ -1,7 +1,7 @@
 {
   "name": "regie",
   "private": true,
-  "version": "0.18.0",
+  "version": "0.18.1",
   "type": "module",
   "scripts": {
     "cartes": "rolldown scripts/cartes.ts --platform node -o node_modules/.cache/cartes.mjs && node node_modules/.cache/cartes.mjs",

@@ -606,8 +606,8 @@ pub fn list_phones(phones: State<Arc<Phones>>) -> Vec<PhoneView> {
 }
 
 #[tauri::command(async)]
-pub fn invite_phone(server: State<PhoneServer>) -> Result<Invitation> {
-    server.invite()
+pub fn invite_phone(server: State<PhoneServer>, anywhere: bool) -> Result<Invitation> {
+    server.invite(anywhere)
 }
 
 #[tauri::command(async)]

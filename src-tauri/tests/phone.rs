@@ -118,7 +118,7 @@ fn phone_server(pc: &Pc) -> (PhoneServer, Arc<News>, Arc<Phones>) {
 }
 
 fn open(server: &PhoneServer) -> (u16, String) {
-    let invitation = server.invite().unwrap();
+    let invitation = server.invite(false).unwrap();
     let (address, secret) = invitation.url.split_once("/#").unwrap();
     assert_eq!(address, invitation.address, "le secret ne s'affiche pas à côté du code");
     (address.rsplit(':').next().unwrap().parse().unwrap(), secret.to_owned())
@@ -183,6 +183,23 @@ fn la_porte_reste_fermee_sans_telephone() {
     let phone = Phone::pair(port, &secret, "Galaxy");
     server.close_invitation();
     assert_eq!(phone.call("list_jobs", json!({})).code, 200);
+}
+
+#[test]
+fn le_code_donne_l_adresse_tailscale_quand_elle_existe() {
+    let pc = pc("Linux");
+    let (server, _, _) = phone_server(&pc);
+    let home = server.invite(false).unwrap();
+    // Sans Tailscale, comme sur GitHub, le choix n'est pas proposé.
+    let Ok(away) = server.invite(true) else {
+        return assert!(!home.tailscale);
+    };
+    assert!(home.tailscale && away.tailscale);
+    assert_ne!(home.address, away.address);
+    assert!(away.firewall.is_none(), "Tailscale passe sans toucher au pare-feu");
+    let address = away.address.strip_prefix("http://").unwrap();
+    assert!(address.starts_with("100."));
+    assert!(TcpStream::connect(address).is_ok(), "Régie répond à cette adresse");
 }
 
 #[test]

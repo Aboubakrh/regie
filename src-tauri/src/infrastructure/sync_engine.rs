@@ -268,8 +268,12 @@ impl SyncEngine {
     /// Ouvre l'association et renvoie le code à saisir sur l'autre PC.
     pub fn open_pairing(&self, shares: bool) -> String {
         let code = format!("{:06}", rand::random_range(0..1_000_000));
-        *lock(&self.pairing) =
-            Some(PairingCode { code: code.clone(), expires: Instant::now() + CODE_LIFETIME, attempts: CODE_ATTEMPTS, shares });
+        *lock(&self.pairing) = Some(PairingCode {
+            code: code.clone(),
+            expires: Instant::now() + CODE_LIFETIME,
+            attempts: CODE_ATTEMPTS,
+            shares,
+        });
         code
     }
 
@@ -493,8 +497,7 @@ impl SyncEngine {
     fn welcome(&self, mut stream: TcpStream) -> Result<(Peer, SecureChannel)> {
         let mut id = [0; ID_LENGTH];
         stream.read_exact(&mut id)?;
-        let peer =
-            self.store.peers()?.into_iter().find(|p| p.device.id.as_bytes() == id).ok_or(Error::Rejected)?;
+        let peer = self.store.peers()?.into_iter().find(|p| p.device.id.as_bytes() == id).ok_or(Error::Rejected)?;
         let channel = SecureChannel::establish(stream, &peer.key, Role::Server).map_err(|_| Error::Rejected)?;
         Ok((peer, channel))
     }
@@ -669,7 +672,21 @@ fn prepare(stream: &TcpStream) -> io::Result<()> {
 
 /// Adresse de l'interface principale. Aucun paquet n'est envoyé.
 pub(super) fn local_ip() -> Option<std::net::IpAddr> {
+    ip_towards("192.0.2.1:9")
+}
+
+/// Adresse de ce PC dans Tailscale, joignable de partout par les appareils du même compte.
+pub(super) fn tailscale_ip() -> Option<std::net::IpAddr> {
+    // 100.100.100.100 est le service de Tailscale : sans lui, la route passe par le réseau habituel.
+    let ip = ip_towards("100.100.100.100:9")?;
+    let std::net::IpAddr::V4(v4) = ip else { return None };
+    let [a, b, ..] = v4.octets();
+    (a == 100 && (64..128).contains(&b) && Some(ip) != local_ip()).then_some(ip)
+}
+
+/// Adresse que ce PC utiliserait pour joindre `target`. Rien n'est envoyé.
+fn ip_towards(target: &str) -> Option<std::net::IpAddr> {
     let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
-    socket.connect("192.0.2.1:9").ok()?;
+    socket.connect(target).ok()?;
     Some(socket.local_addr().ok()?.ip())
 }

@@ -595,4 +595,6 @@ export interface PhoneInvitation {
   path: string;
   /** Commande qui ouvre le pare-feu de ce PC, s'il est actif. */
   firewall: string | null;
+  /** Tailscale est connecté : le téléphone peut aussi passer par lui. */
+  tailscale: boolean;
 }

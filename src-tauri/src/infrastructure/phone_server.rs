@@ -19,7 +19,7 @@ use tiny_http::{Method, Request, Response, Server};
 
 use super::{
     media_server::{Files, header, name_in, send_file},
-    sync_engine::local_ip,
+    sync_engine::{local_ip, tailscale_ip},
 };
 use crate::{
     application::{
@@ -53,6 +53,8 @@ pub struct Invitation {
     pub path: String,
     /// Commande qui ouvre le pare-feu de ce PC, s'il est actif.
     pub firewall: Option<String>,
+    /// Tailscale est connecté : le téléphone peut aussi passer par lui.
+    pub tailscale: bool,
 }
 
 struct Shared {
@@ -124,10 +126,16 @@ impl PhoneServer {
         }
     }
 
-    pub fn invite(&self) -> Result<Invitation> {
-        let ip = local_ip()
-            .filter(|ip| !ip.is_loopback())
-            .ok_or_else(|| Error::Invalid("Ce PC n’est relié à aucun réseau".into()))?;
+    /// `anywhere` : par Tailscale, hors de la maison aussi. Sinon par le Wi-Fi.
+    pub fn invite(&self, anywhere: bool) -> Result<Invitation> {
+        let away = tailscale_ip();
+        let ip = if anywhere {
+            away.ok_or_else(|| Error::Invalid("Tailscale n’est pas connecté sur ce PC".into()))?
+        } else {
+            local_ip()
+                .filter(|ip| !ip.is_loopback())
+                .ok_or_else(|| Error::Invalid("Ce PC n’est relié à aucun réseau".into()))?
+        };
         let port = self.start()?;
         let address = format!("http://{ip}:{port}");
         // Ce qui suit le dièse reste dans le téléphone : jamais envoyé au serveur.
@@ -136,7 +144,14 @@ impl PhoneServer {
         let size = code.size();
         let dark = (0..size).flat_map(|y| (0..size).map(move |x| (x, y))).filter(|(x, y)| code.get_module(*x, *y));
         let path = dark.map(|(x, y)| format!("M{x} {y}h1v1h-1z")).collect();
-        Ok(Invitation { url, address, size, path, firewall: firewall(ip, port) })
+        Ok(Invitation {
+            url,
+            address,
+            size,
+            path,
+            firewall: if anywhere { None } else { firewall(ip, port) },
+            tailscale: away.is_some(),
+        })
     }
 
     /// Referme la porte si personne n'est venu.

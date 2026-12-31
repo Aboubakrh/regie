@@ -427,7 +427,7 @@ Le partage a lieu seulement si la case est cochée des deux côtés. La décoche
 
 ## Utiliser ton téléphone
 
-Ton téléphone ou ta tablette, Android ou iPhone, ouvre Régie dans son navigateur. Il n'y a rien à installer. Ton PC garde les vidéos et fait l'export : il doit rester allumé avec Régie ouvert, et le téléphone doit être sur le même Wi-Fi.
+Ton téléphone ou ta tablette, Android ou iPhone, ouvre Régie dans son navigateur. Il n'y a rien à installer. Ton PC garde les vidéos et fait l'export : il doit rester allumé avec Régie ouvert, et le téléphone doit être sur le même Wi-Fi, ou passer par Tailscale.
 
 ### Relier le téléphone
 
@@ -449,6 +449,16 @@ Le code sert une seule fois, pendant 3 minutes. Pour retirer un téléphone, cli
 
 Tout s'enregistre sur le PC au fur et à mesure, et les flèches du haut annulent ou rétablissent. Les dossiers, les paramètres, la suppression d'une vidéo entière et les réglages fins restent sur le PC.
 
+### Monter hors de la maison
+
+Tailscale est un réseau privé et chiffré entre tes appareils. Avec lui, le téléphone retrouve ton PC de partout, même en 4G.
+
+1. Installe Tailscale sur le PC et sur le téléphone, avec le même compte.
+2. Dans **Appareils**, clique sur **Relier un téléphone**, puis choisis **Partout**.
+3. Vise le code, puis garde la page dans tes favoris. La même adresse marche aussi à la maison.
+
+Si ce téléphone était déjà relié par le Wi-Fi, il apparaît deux fois dans la liste : retire l'ancien. En 4G, envoyer des vidéos consomme ton forfait.
+
 ### Le téléphone n'ouvre pas la page
 
 - Vérifie qu'il est sur le Wi-Fi du PC, et pas en 4G ou 5G. Un Wi-Fi « invité » empêche souvent les appareils de se voir.
@@ -458,7 +468,7 @@ Tout s'enregistre sur le PC au fur et à mesure, et les flèches du haut annulen
 
 ### Rester en sécurité
 
-Seuls les téléphones qui ont lu le code peuvent entrer, et la porte se referme quand il n'y en a plus aucun. Ce qui passe entre le téléphone et le PC n'est pas chiffré : quelqu'un d'habile sur le même Wi-Fi pourrait le lire. Utilise ton Wi-Fi à toi, pas celui d'un café.
+Seuls les téléphones qui ont lu le code peuvent entrer, et la porte se referme quand il n'y en a plus aucun. Ce qui passe entre le téléphone et le PC n'est pas chiffré : quelqu'un d'habile sur le même Wi-Fi pourrait le lire. Utilise ton Wi-Fi à toi, pas celui d'un café. Par Tailscale, tout est chiffré.
 
 ## Envoyer des fichiers
 

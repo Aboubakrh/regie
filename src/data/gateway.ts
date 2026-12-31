@@ -133,7 +133,7 @@ export const gateway = {
   rename: (name: string) => invoke<void>("rename_device", { name }),
 
   phones: () => invoke<Phone[]>("list_phones"),
-  invitePhone: () => invoke<PhoneInvitation>("invite_phone"),
+  invitePhone: (anywhere: boolean) => invoke<PhoneInvitation>("invite_phone", { anywhere }),
   closePhoneInvitation: () => invoke<void>("close_phone_invitation"),
   dropPhone: (id: string) => invoke<void>("forget_phone", { id }),
   onPhonesChanged: (run: () => void) => listen("phones-changed", run),
